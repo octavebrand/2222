@@ -1,0 +1,337 @@
+import * as THREE from 'three';
+import { scene, H, rr, rp, mat, enableShadows, put } from './world.js';
+
+// ── DOUANIER ROUSSEAU TREES ───────────────────────────────────────────────────
+export function makeTree(x, z) {
+  const g   = new THREE.Group();
+  const tH  = rr(4, 10);
+  const tR  = rr(.18, .40);
+  const col = rp([0x2A6B20, 0x1E5A18, 0x3A7A28, 0x285A1A, 0x4A8A30, 0x1A4D14, 0x336622]);
+
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(tR * .65, tR * 1.15, tH, 7), mat(0x5A3A18));
+  trunk.position.y = tH * .5;
+  g.add(trunk);
+
+  const blobCount = 4 + Math.floor(Math.random() * 5);
+  for (let i = 0; i < blobCount; i++) {
+    const br   = rr(1.3, 3.0);
+    const blob = new THREE.Mesh(new THREE.IcosahedronGeometry(br, 1), mat(col));
+    blob.position.set(
+      (Math.random() - .5) * tH * .5,
+      tH * (.65 + Math.random() * .45),
+      (Math.random() - .5) * tH * .5
+    );
+    blob.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, 0);
+    blob.scale.set(1, rr(.65, 1.05), rr(.75, 1.2));
+    g.add(blob);
+  }
+
+  const leafCount = 2 + Math.floor(Math.random() * 4);
+  for (let i = 0; i < leafCount; i++) {
+    const lr   = rr(.9, 2.4);
+    const leaf = new THREE.Mesh(
+      new THREE.CircleGeometry(lr, 5),
+      new THREE.MeshPhongMaterial({ color: rp([0x3A8A20, 0x2A7018, 0x4A9A28, 0x228830, 0x5AAA30]),
+        side: THREE.DoubleSide, flatShading: true })
+    );
+    const angle = (i / leafCount) * Math.PI * 2;
+    leaf.position.set(
+      Math.cos(angle) * rr(.4, tH * .35),
+      tH * (.50 + Math.random() * .40),
+      Math.sin(angle) * rr(.4, tH * .35)
+    );
+    leaf.rotation.set(rr(-.8, .3), Math.random() * Math.PI * 2, rr(-.4, .4));
+    g.add(leaf);
+  }
+
+  put(g, x, z);
+  enableShadows(g);
+}
+
+// ── COLUMNS ───────────────────────────────────────────────────────────────────
+export function makeColumn(x, z) {
+  const g      = new THREE.Group();
+  const h      = rr(3, 9), r = rr(.22, .55);
+  const broken = Math.random() > .45;
+  const realH  = broken ? h * rr(.25, .75) : h;
+  const colMat = mat(rp([0xD8D0C0, 0xC8C0B0, 0xE0D8C8]));
+
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(r * .88, r, realH, 8), colMat);
+  shaft.position.y = realH * .5;
+  g.add(shaft);
+
+  if (!broken) {
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(r * 1.25, r * 1.05, r * .55, 8), mat(0xD0C8B8));
+    cap.position.y = realH + r * .25;
+    g.add(cap);
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(r * 1.2, r * 1.3, r * .4, 8), mat(0xCCC4B4));
+    base.position.y = r * .2;
+    g.add(base);
+  }
+  g.rotation.y = Math.random() * Math.PI * 2;
+  put(g, x, z);
+  enableShadows(g);
+}
+
+// ── TURRELL PORTALS ───────────────────────────────────────────────────────────
+export function makePortal(x, z) {
+  const g   = new THREE.Group();
+  const W   = rr(2.8, 5), H2 = rr(4, 7.5);
+  const col = rp([0x1A3A9A, 0xFF6611, 0x22AA66, 0xFF2255, 0x7733CC, 0xFFBB11, 0x33CCFF]);
+  const sm  = mat(0xDDD5C5);
+
+  [-W/2, W/2].forEach(px => {
+    const p = new THREE.Mesh(new THREE.CylinderGeometry(.18, .22, H2 + .3, 8), sm.clone());
+    p.position.set(px, H2 / 2, 0);
+    g.add(p);
+  });
+  const lintel = new THREE.Mesh(new THREE.CylinderGeometry(.15, .15, W + .3, 8), sm.clone());
+  lintel.rotation.z = Math.PI / 2;
+  lintel.position.set(0, H2, 0);
+  g.add(lintel);
+  const slab = new THREE.Mesh(new THREE.CylinderGeometry(W * .65, W * .7, .18, 8), sm.clone());
+  slab.position.y = .09;
+  g.add(slab);
+  const plane = new THREE.Mesh(
+    new THREE.PlaneGeometry(W - .1, H2 - .05),
+    new THREE.MeshBasicMaterial({ color: col, side: THREE.DoubleSide })
+  );
+  plane.position.set(0, H2 / 2, .05);
+  g.add(plane);
+  const pl = new THREE.PointLight(col, 3, 26);
+  pl.position.set(0, H2 / 2, 1.8);
+  g.add(pl);
+
+  g.rotation.y = Math.random() * Math.PI * 2;
+  put(g, x, z);
+  enableShadows(g);
+}
+
+// ── RUINED TEMPLES ────────────────────────────────────────────────────────────
+export function makeTemple(cx, cz) {
+  const g       = new THREE.Group();
+  const cols    = 4 + Math.floor(Math.random() * 3);
+  const rows    = 2;
+  const spacing = 2.8 + Math.random() * 1.2;
+  const colH    = rr(5, 9);
+  const colR    = rr(.28, .48);
+  const stoneMat = () => mat(rp([0xD8D0C0, 0xC8C0B0, 0xDDD5C5, 0xC5BDB0]));
+
+  for (let s = 0; s < 3; s++) {
+    const sw   = (cols * spacing * .5 + .8) + s * .35;
+    const sd   = (rows * spacing * .5 + .8) + s * .35;
+    const slab = new THREE.Mesh(
+      new THREE.CylinderGeometry(Math.max(sw, sd) * .85, Math.max(sw, sd) * .88, .22, 12),
+      stoneMat()
+    );
+    slab.scale.set(sw / Math.max(sw, sd), 1, sd / Math.max(sw, sd));
+    slab.position.y = s * .22;
+    g.add(slab);
+  }
+  const baseY = 3 * .22;
+
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      if (Math.random() < .15) continue;
+      const px = (c - (cols - 1) / 2) * spacing;
+      const pz = (r - (rows - 1) / 2) * spacing;
+      const broken = Math.random() < .45;
+      const h = broken ? colH * rr(.25, .75) : colH;
+      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(colR * .88, colR, h, 8), stoneMat());
+      shaft.position.set(px, baseY + h * .5, pz);
+      g.add(shaft);
+      if (!broken) {
+        const cap = new THREE.Mesh(new THREE.CylinderGeometry(colR * 1.3, colR * 1.05, colR * .5, 8), stoneMat());
+        cap.position.set(px, baseY + h + colR * .22, pz);
+        g.add(cap);
+      }
+      if (Math.random() < .25) {
+        const fallen = new THREE.Mesh(
+          new THREE.CylinderGeometry(colR * .85, colR * .85, colH * rr(.4, .9), 8), stoneMat()
+        );
+        fallen.rotation.z = Math.PI / 2 + (Math.random() - .5) * .3;
+        fallen.rotation.y = Math.random() * Math.PI * 2;
+        fallen.position.set(px + rr(-2, 2), baseY + colR * .8, pz + rr(-2, 2));
+        g.add(fallen);
+      }
+    }
+  }
+
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols - 1; c++) {
+      if (Math.random() < .4) continue;
+      const px = (c - (cols - 1) / 2) * spacing + spacing / 2;
+      const pz = (r - (rows - 1) / 2) * spacing;
+      const lintel = new THREE.Mesh(new THREE.CylinderGeometry(.18, .18, spacing + .1, 7), stoneMat());
+      lintel.rotation.z = Math.PI / 2;
+      lintel.position.set(px, baseY + colH + colR * .55, pz);
+      g.add(lintel);
+    }
+  }
+
+  for (let i = 0; i < 6 + Math.floor(Math.random() * 8); i++) {
+    const r2 = rr(.15, .9);
+    const d  = new THREE.Mesh(new THREE.IcosahedronGeometry(r2, 0), stoneMat());
+    d.position.set(rr(-cols * spacing * .7, cols * spacing * .7), r2 * .5, rr(-spacing * 2, spacing * 2));
+    d.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, Math.random() * Math.PI * .4);
+    d.scale.y = rr(.3, .7);
+    g.add(d);
+  }
+
+  g.rotation.y = Math.random() * Math.PI * 2;
+  g.position.set(cx, H(cx, cz), cz);
+  scene.add(g);
+  enableShadows(g);
+}
+
+// ── SPIRAL PLANT ──────────────────────────────────────────────────────────────
+export function makeSpiralPlant(x, z) {
+  const g     = new THREE.Group();
+  const turns = 3 + Math.floor(Math.random() * 3);
+  const col   = rp([0x2A7A30, 0x3A8A20, 0x1A6A25, 0x4A9A30]);
+  for (let i = 0; i < turns * 8; i++) {
+    const t    = i / (turns * 8);
+    const ang  = t * Math.PI * 2 * turns;
+    const rad  = t * 1.8;
+    const h    = t * 3.5;
+    const size = rr(.12, .3);
+    const leaf = new THREE.Mesh(
+      new THREE.CircleGeometry(size, 5),
+      new THREE.MeshPhongMaterial({ color: col, side: THREE.DoubleSide, flatShading: true })
+    );
+    leaf.position.set(Math.cos(ang) * rad, h, Math.sin(ang) * rad);
+    leaf.rotation.set(-.3, ang, -.2);
+    g.add(leaf);
+  }
+  put(g, x, z);
+}
+
+// ── MIRROR ────────────────────────────────────────────────────────────────────
+export function makeMirror(x, z) {
+  const g    = new THREE.Group();
+  const aged = Math.random() > .5;
+  const W    = rr(1.2, 2.2), H2 = rr(1.8, 3.2);
+  const frameMat = new THREE.MeshPhongMaterial({
+    color: aged ? rp([0x8B7355, 0x6B5535, 0x9B8365]) : rp([0xCCBB99, 0xDDCCAA, 0xC8B890]),
+    flatShading: true
+  });
+  [[0, H2/2, W/2+.06, .12, H2+.12, .12],
+   [0, H2/2, -W/2-.06, .12, H2+.12, .12],
+   [0, H2+.06, 0, W+.24, .12, .12],
+   [0, -.06, 0, W+.24, .12, .12]
+  ].forEach(([px, py, pz, fw, fh, fd]) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(fw, fh, fd), frameMat);
+    m.position.set(px, py, pz);
+    g.add(m);
+  });
+  const glass = new THREE.Mesh(
+    new THREE.PlaneGeometry(W, H2),
+    new THREE.MeshPhongMaterial({
+      color: aged ? 0x8899AA : 0xCCDDEE, emissive: aged ? 0x112233 : 0x334455,
+      emissiveIntensity: .3, transparent: true, opacity: aged ? .65 : .82, side: THREE.DoubleSide
+    })
+  );
+  glass.position.y = H2 / 2;
+  g.add(glass);
+  const leg = new THREE.Mesh(new THREE.CylinderGeometry(.06, .09, .4, 5), frameMat.clone());
+  leg.position.y = -.2;
+  g.add(leg);
+  if (aged) {
+    for (let i = 0; i < 5; i++) {
+      const lf = new THREE.Mesh(
+        new THREE.CircleGeometry(rr(.1, .25), 5),
+        new THREE.MeshPhongMaterial({ color: 0x2A6A20, side: THREE.DoubleSide, flatShading: true })
+      );
+      lf.position.set((Math.random()-.5)*W*.8, Math.random()*H2*.9, .07);
+      lf.rotation.set((Math.random()-.5)*.5, 0, Math.random()*Math.PI*2);
+      g.add(lf);
+    }
+  }
+  g.rotation.y = Math.random() * Math.PI * 2;
+  put(g, x, z);
+}
+
+// ── STAIRWAY ──────────────────────────────────────────────────────────────────
+export function makeStairway(x, z) {
+  const g      = new THREE.Group();
+  const steps  = 6 + Math.floor(Math.random() * 8);
+  const sw     = rr(2, 4), sh = rr(.22, .38), sd = rr(.45, .7);
+  const aged   = Math.random() > .4;
+  const smat   = () => new THREE.MeshPhongMaterial({
+    color: aged ? rp([0xB8A888, 0xA89878, 0xC8B898]) : rp([0xD8D0C0, 0xCCC4B4, 0xE0D8C8]),
+    flatShading: true
+  });
+  for (let i = 0; i < steps; i++) {
+    const step = new THREE.Mesh(new THREE.BoxGeometry(sw, sh, sd), smat());
+    step.position.set(0, sh * .5 + i * sh, i * sd);
+    g.add(step);
+    if (aged && Math.random() < .3) {
+      const chip = new THREE.Mesh(new THREE.IcosahedronGeometry(rr(.08, .22), 0), smat());
+      chip.position.set((Math.random()-.5)*sw*.7, sh*.5+i*sh+.1, i*sd+(Math.random()-.5)*sd*.4);
+      g.add(chip);
+    }
+  }
+  if (aged) {
+    for (let i = 0; i < 4; i++) {
+      const s    = Math.floor(Math.random() * steps);
+      const fern = new THREE.Mesh(
+        new THREE.CircleGeometry(rr(.2, .5), 5),
+        new THREE.MeshPhongMaterial({ color: rp([0x2A7A20, 0x3A8A28]), side: THREE.DoubleSide, flatShading: true })
+      );
+      fern.position.set((Math.random()-.5)*sw*.6, sh*.5+s*sh+.15, s*sd+(Math.random()-.5)*sd*.3);
+      fern.rotation.set(rr(-.4,.1), Math.random()*Math.PI*2, 0);
+      g.add(fern);
+    }
+  }
+  g.rotation.y = Math.random() * Math.PI * 2;
+  g.rotation.x = rr(-.05, .05);
+  put(g, x, z);
+}
+
+// ── SCREEN ────────────────────────────────────────────────────────────────────
+export function makeScreen(x, z) {
+  const g    = new THREE.Group();
+  const aged = Math.random() > .5;
+  const W    = rr(.8, 2.2), H2 = rr(.6, 1.6), d = rr(.15, .35);
+  const body = new THREE.Mesh(
+    new THREE.BoxGeometry(W, H2, d),
+    new THREE.MeshPhongMaterial({ color: aged ? 0x3A3530 : 0x222222, flatShading: true })
+  );
+  body.position.y = H2 * .5;
+  g.add(body);
+  const screen = new THREE.Mesh(
+    new THREE.PlaneGeometry(W * .88, H2 * .85),
+    new THREE.MeshPhongMaterial({
+      color: aged ? rp([0x112233, 0x111122, 0x221133]) : 0x080810,
+      emissive: aged ? 0x000000 : rp([0x001122, 0x110022, 0x002211]),
+      emissiveIntensity: aged ? 0 : .08,
+    })
+  );
+  screen.position.set(0, H2 * .5, d * .51);
+  g.add(screen);
+  const stand = new THREE.Mesh(
+    new THREE.CylinderGeometry(.04, .08, rr(.4, 1.2), 5),
+    new THREE.MeshPhongMaterial({ color: 0x2A2A28, flatShading: true })
+  );
+  stand.position.y = stand.geometry.parameters.height * -.5 - .05;
+  g.add(stand);
+  const base = new THREE.Mesh(
+    new THREE.CylinderGeometry(.25, .28, .06, 6),
+    new THREE.MeshPhongMaterial({ color: 0x222220, flatShading: true })
+  );
+  base.position.y = -stand.geometry.parameters.height - .08;
+  g.add(base);
+  if (aged) {
+    for (let i = 0; i < 4; i++) {
+      const lf = new THREE.Mesh(
+        new THREE.CircleGeometry(rr(.12, .3), 5),
+        new THREE.MeshPhongMaterial({ color: rp([0x2A7A20, 0x3A8A28, 0x1A5A18]), side: THREE.DoubleSide, flatShading: true })
+      );
+      lf.position.set((Math.random()-.5)*W, H2*(Math.random()*.9+.05), d*.5+.02);
+      lf.rotation.set(rr(-.3,.3), 0, Math.random()*Math.PI*2);
+      g.add(lf);
+    }
+  }
+  g.rotation.y = Math.random() * Math.PI * 2;
+  put(g, x, z);
+}

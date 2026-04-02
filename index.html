@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>SOFTBODY</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { overflow:hidden; touch-action:none; background:#FF9977; }
+  canvas { display:block; }
+  #hint {
+    position:fixed; bottom:28px; left:50%; transform:translateX(-50%);
+    font:9px 'Courier New',monospace; letter-spacing:.4em;
+    color:rgba(255,230,200,.5); text-transform:uppercase; pointer-events:none;
+  }
+  #joy {
+    position:fixed; bottom:48px; left:40px;
+    width:96px; height:96px; display:none; pointer-events:all; touch-action:none;
+  }
+  #joy-ring {
+    width:100%; height:100%; border-radius:50%;
+    border:1.5px solid rgba(255,210,170,.4); position:relative;
+  }
+  #joy-dot {
+    width:34px; height:34px; border-radius:50%;
+    background:rgba(255,210,170,.45); position:absolute;
+    top:50%; left:50%; transform:translate(-50%,-50%); pointer-events:none;
+  }
+  @media (pointer:coarse) { #joy { display:block; } #hint { display:none; } }
+
+  #dialogue {
+    position: fixed;
+    bottom: 52px;
+    left: 50%;
+    transform: translateX(-50%) translateY(12px);
+    max-width: 480px;
+    width: 88%;
+    padding: 18px 28px 16px;
+    pointer-events: all;
+    opacity: 0;
+    transition: opacity .7s ease, transform .7s ease;
+    text-align: center;
+    background: rgba(0, 0, 0, .38);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border-radius: 2px;
+  }
+  #dialogue.visible {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+  #dialogue-name {
+    font: 600 7.5px 'Courier New', monospace;
+    letter-spacing: .6em;
+    color: rgba(255, 210, 130, .45);
+    text-transform: uppercase;
+    margin-bottom: 11px;
+  }
+  #dialogue-line {
+    width: 1px; height: 22px;
+    background: linear-gradient(to bottom, transparent, rgba(255,210,130,.3), transparent);
+    margin: 0 auto 14px;
+  }
+  #dialogue-text {
+    font: 200 20px/1.9 'Helvetica Neue', Helvetica, Arial, sans-serif;
+    color: rgba(255, 248, 235, .93);
+    text-shadow: 0 0 40px rgba(0,0,0,.9), 0 0 80px rgba(0,0,0,.7);
+    letter-spacing: .06em;
+  }
+  #dialogue-close {
+    display: inline-block;
+    margin-top: 20px;
+    font: 7px 'Courier New', monospace;
+    letter-spacing: .6em;
+    color: rgba(255, 200, 130, .2);
+    text-transform: uppercase;
+    cursor: pointer;
+    pointer-events: all;
+    transition: color .4s;
+    padding: 4px 8px;
+  }
+  #dialogue-close:hover { color: rgba(255, 200, 130, .55); }
+
+  #proximity-hint {
+    position: fixed;
+    bottom: 52px;
+    left: 50%;
+    transform: translateX(-50%);
+    font: 7px 'Courier New', monospace;
+    letter-spacing: .55em;
+    color: rgba(255, 220, 160, 0);
+    text-transform: uppercase;
+    pointer-events: none;
+    transition: color .6s ease;
+  }
+  #proximity-hint.visible { color: rgba(255, 220, 160, .38); }
+</style>
+</head>
+<body>
+<div id="hint">WASD — marcher &nbsp;·&nbsp; souris — regarder</div>
+<div id="joy"><div id="joy-ring"><div id="joy-dot"></div></div></div>
+<div id="proximity-hint">approcher — E</div>
+<div id="dialogue">
+  <div id="dialogue-name"></div>
+  <div id="dialogue-line"></div>
+  <div id="dialogue-text"></div>
+  <span id="dialogue-close">· fermer ·</span>
+</div>
+<script type="module" src="/2222/main.js"></script>
+</body>
+</html>
