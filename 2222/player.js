@@ -1,26 +1,43 @@
 import * as THREE from 'three';
 import { scene, camera, renderer, H, BOUND, lerp } from './world.js';
+import { beatSin, beatImpulse } from './beat.js';
 
-// ── PLAYER MESH ───────────────────────────────────────────────────────────────
+// ── PLAYER MESH — deux formes emboîtées ivoire chaud ─────────────────────────
 const player = new THREE.Group();
 
-const body = new THREE.Mesh(
-  new THREE.BoxGeometry(.5, .7, .3),
-  new THREE.MeshPhongMaterial({ color: 0xEEDDBB, flatShading: true })
-);
-body.position.y = .75;
-player.add(body);
+// Forme extérieure — icosaèdre plus grand, wireframe-like flatShading
+const outerMat = new THREE.MeshPhongMaterial({
+  color: 0xFFF5E4,
+  emissive: 0xFFEED0,
+  emissiveIntensity: .55,
+  flatShading: true,
+  transparent: true,
+  opacity: .82,
+});
+const outerForm = new THREE.Mesh(new THREE.IcosahedronGeometry(.55, 1), outerMat);
+outerForm.position.y = .9;
+player.add(outerForm);
 
-const head = new THREE.Mesh(
-  new THREE.BoxGeometry(.38, .38, .38),
-  new THREE.MeshPhongMaterial({ color: 0xFFE8CC, flatShading: true })
-);
-head.position.y = 1.35;
-player.add(head);
+// Forme intérieure — octaèdre plus petit, plus lumineux
+const innerMat = new THREE.MeshPhongMaterial({
+  color: 0xFFFFFF,
+  emissive: 0xFFF8EE,
+  emissiveIntensity: 1.1,
+  flatShading: true,
+});
+const innerForm = new THREE.Mesh(new THREE.OctahedronGeometry(.28, 0), innerMat);
+innerForm.position.y = .9;
+player.add(innerForm);
 
+// Lumière ponctuelle émanante
+const playerLight = new THREE.PointLight(0xFFEECC, 1.2, 6);
+playerLight.position.y = .9;
+player.add(playerLight);
+
+// Ombre au sol
 const shadow = new THREE.Mesh(
-  new THREE.CircleGeometry(.38, 8),
-  new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: .16 })
+  new THREE.CircleGeometry(.32, 8),
+  new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: .13 })
 );
 shadow.rotation.x = -Math.PI / 2;
 scene.add(shadow);
@@ -159,3 +176,29 @@ export function movePlayer(dt) {
 
 // Getter pour que npc.js puisse lire la position sans import circulaire
 export function getPlayer() { return player; }
+
+// ── ANIMATION ─────────────────────────────────────────────────────────────────
+// Vitesse de rotation de base — les deux formes tournent en sens opposés
+const BASE_SPEED_OUTER = 0.4;
+const BASE_SPEED_INNER = 0.7;
+
+export function animatePlayerBob(dt) {
+  const pulse = 1 + beatImpulse() * 0.22;
+  const bob   = beatImpulse() * 0.10;
+
+  // Rotation continue — axe différent pour chaque forme
+  outerForm.rotation.y += dt * BASE_SPEED_OUTER;
+  outerForm.rotation.x += dt * BASE_SPEED_OUTER * 0.6;
+  innerForm.rotation.y -= dt * BASE_SPEED_INNER;
+  innerForm.rotation.z += dt * BASE_SPEED_INNER * 0.5;
+
+  // Pulse au beat — les deux formes se dilatent brièvement
+  outerForm.scale.setScalar(pulse);
+  innerForm.scale.setScalar(pulse * 0.85);
+
+  // Bob vertical léger
+  outerForm.position.y = .9 + bob;
+  innerForm.position.y = .9 + bob;
+  playerLight.position.y = .9 + bob;
+  playerLight.intensity = 1.2 + beatImpulse() * 0.8;
+}

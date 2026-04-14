@@ -1,11 +1,33 @@
 import * as THREE from 'three';
 import { scene, H, rr, _dummy } from './world.js';
+import { beatSin } from './beat.js';
+
+// Références aux meshes pour l'animation beat
+let _grassMesh = null;
+let _stemMesh  = null;
+let _petalMesh = null;
+
+export function animateVegetation() {
+  if (_grassMesh) {
+    const wave = beatSin() * 0.004;
+    _grassMesh.rotation.x = wave;
+    _grassMesh.rotation.z = wave * 0.5;
+  }
+  if (_stemMesh) {
+    const sway = -beatSin() * 0.012;
+    _stemMesh.rotation.x = sway;
+    _stemMesh.rotation.z = sway * 0.6;
+  }
+  if (_petalMesh) {
+    _petalMesh.rotation.x = -beatSin() * 0.010;
+  }
+}
 
 export function scatterGrass(count) {
   const BLADES    = count * 7;
   const geo       = new THREE.ConeGeometry(.04, 1, 3);
   const grassCols = [0x4A6B30, 0x5A7B3A, 0x3A5B28, 0x6A8B40, 0x304A20, 0x7A9B45];
-  const mesh = new THREE.InstancedMesh(geo,
+  const mesh      = new THREE.InstancedMesh(geo,
     new THREE.MeshPhongMaterial({ flatShading: true }), BLADES);
   mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   let idx = 0;
@@ -27,13 +49,14 @@ export function scatterGrass(count) {
   mesh.instanceMatrix.needsUpdate = true;
   if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
   scene.add(mesh);
+  _grassMesh = mesh;
 }
 
 export function scatterFerns(count) {
   const LEAVES   = count * 4;
   const geo      = new THREE.CircleGeometry(1, 6);
   const fernCols = [0x2A7A20, 0x3A8A28, 0x1A6018, 0x4A9A30, 0x228830, 0x3A7025];
-  const mesh = new THREE.InstancedMesh(geo,
+  const mesh     = new THREE.InstancedMesh(geo,
     new THREE.MeshPhongMaterial({ side: THREE.DoubleSide, flatShading: true }), LEAVES);
   let idx = 0;
   for (let p = 0; p < count; p++) {
@@ -73,7 +96,7 @@ export function scatterFlowers(count) {
   let pi = 0;
   for (let f = 0; f < count; f++) {
     const fx = rr(-68, 68), fz = rr(-68, 68), fy = H(fx, fz);
-    const h  = rr(.3, 1.1);
+    const h    = rr(.3, 1.1);
     const pCol = new THREE.Color(petalCols[Math.floor(Math.random()*petalCols.length)]);
     const pc   = 4 + Math.floor(Math.random() * 4);
     const pr   = rr(.08, .25);
@@ -99,13 +122,15 @@ export function scatterFlowers(count) {
     if (m.instanceColor) m.instanceColor.needsUpdate = true;
     scene.add(m);
   });
+  _stemMesh  = stemMesh;
+  _petalMesh = petalMesh;
 }
 
 export function scatterRocks(count) {
   const PIECES   = count * 2;
   const geo      = new THREE.IcosahedronGeometry(1, 0);
   const rockCols = [0xC8B89A, 0xB8A885, 0xD0C0A5, 0xA89070];
-  const mesh = new THREE.InstancedMesh(geo,
+  const mesh     = new THREE.InstancedMesh(geo,
     new THREE.MeshPhongMaterial({ flatShading: true }), PIECES);
   let idx = 0;
   for (let p = 0; p < count; p++) {

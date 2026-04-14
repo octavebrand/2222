@@ -145,12 +145,53 @@ export function makeGoddess(x, z) {
   enableShadows(g);
 
   const npc = {
-    mesh: g, orbData, mainLight,
+    mesh: g, orbData, mainLight, crownLight,
     name: 'La Déesse',
-    lines: ['Tu vois toutes ces lumières, je ne sais pas qui les a allumées, mais une d\'entre elles mène vers les profondeurs.', '…'],
+    lines: ['Les songes étaient déjà là avant le reste.', '…'],
     lineIndex: 0,
     type: 'immobile',
+    baseScale: 1,
   };
   npcs.push(npc);
   return npc;
+}
+
+// ── ANIMATION DES PNJ ─────────────────────────────────────────────────────────
+const _lookTarget = new THREE.Vector3();
+
+export function updateNPCs(dt, now, playerPos) {
+  for (const npc of npcs) {
+    // Particules orbitantes
+    if (npc.orbData) {
+      for (const o of npc.orbData) {
+        const a = o.phase + now * o.speed;
+        o.orb.position.set(Math.cos(a) * o.radius, o.height, Math.sin(a) * o.radius);
+      }
+    }
+
+    // Pulse doux et continu — respiration lente indépendante du BPM
+    if (npc.type === 'immobile') {
+      const pulse = 1 + Math.sin(now * 1.1) * 0.025;
+      npc.mesh.scale.setScalar(pulse);
+
+      // Lumière qui pulse doucement
+      if (npc.mainLight) {
+        npc.mainLight.intensity = 3.0 + Math.sin(now * 1.4) * 0.5;
+      }
+
+      // Se tourne vers le joueur à l'approche
+      const dx = playerPos.x - npc.mesh.position.x;
+      const dz = playerPos.z - npc.mesh.position.z;
+      const dist = Math.sqrt(dx*dx + dz*dz);
+
+      if (dist < 12) {
+        // Regarde le joueur — rotation Y seulement, doucement
+        const targetAngle = Math.atan2(dx, dz);
+        let df = targetAngle - npc.mesh.rotation.y;
+        while (df >  Math.PI) df -= Math.PI * 2;
+        while (df < -Math.PI) df += Math.PI * 2;
+        npc.mesh.rotation.y += df * Math.min(1, dt * 1.8);
+      }
+    }
+  }
 }

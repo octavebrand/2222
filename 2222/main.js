@@ -1,34 +1,34 @@
-import { renderer, scene, camera } from './world.js';
-import { updateDayNight, clouds }   from './sky.js';
-import { movePlayer, applyCamera }  from './player.js';
-import { npcs, updateNPCProximity } from './npc.js';
-import { updateStreaks }             from './streaks.js';
-import { populateWorld }             from './scatter.js';
+import { renderer, scene, camera }           from './world.js';
+import { updateDayNight, clouds }             from './sky.js';
+import { movePlayer, applyCamera,
+         animatePlayerBob, getPlayer }        from './player.js';
+import { npcs, updateNPCProximity,
+         updateNPCs }                         from './npc.js';
+import { updateStreaks }                       from './streaks.js';
+import { populateWorld }                       from './scatter.js';
+import { updateBeat }                          from './beat.js';
+import { animateVegetation }                   from './vegetation.js';
 
-// ── INIT ──────────────────────────────────────────────────────────────────────
 populateWorld();
 
-// ── LOOP ──────────────────────────────────────────────────────────────────────
 let prevT = 0;
 
 function loop(t) {
   requestAnimationFrame(loop);
-  const dt = Math.min((t - prevT) / 1000, .05);
+  const dt  = Math.min((t - prevT) / 1000, .05);
+  const now = t / 1000;
   prevT = t;
 
+  updateBeat(dt);
+
   movePlayer(dt);
+  animatePlayerBob(dt);
+  animateVegetation();
 
-  const now = t / 1000;
-  for (const npc of npcs) {
-    if (npc.orbData) {
-      for (const o of npc.orbData) {
-        const a = o.phase + now * o.speed;
-        o.orb.position.set(Math.cos(a) * o.radius, o.height, Math.sin(a) * o.radius);
-      }
-    }
-  }
-
+  const playerPos = getPlayer().position;
+  updateNPCs(dt, now, playerPos);
   updateNPCProximity();
+
   updateDayNight(dt);
 
   clouds.forEach(c => {
@@ -38,7 +38,6 @@ function loop(t) {
 
   updateStreaks(dt);
   applyCamera();
-
   renderer.render(scene, camera);
 }
 
