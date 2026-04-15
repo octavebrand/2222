@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { scene, H, rr, rp, enableShadows } from './world.js';
+import { scene, H, rr, rp, enableShadows, occupiedPositions } from './world.js';
 import { getPlayer } from './player.js';
 
 // ── DIALOGUE UI ───────────────────────────────────────────────────────────────
@@ -13,6 +13,9 @@ let dialogueOpen = false;
 let nearbyNPC    = null;
 export const npcs = [];
 
+// ── ÉTAT GLOBAL ───────────────────────────────────────────────────────────────
+export let danceMode = false;
+
 export function openDialogue(npc) {
   if (dialogueOpen) return;
   dialogueOpen = true;
@@ -25,7 +28,11 @@ export function openDialogue(npc) {
   npc.lineIndex++;
   const iv = setInterval(() => {
     dialogueTextEl.textContent += txt[i++];
-    if (i >= txt.length) clearInterval(iv);
+    if (i >= txt.length) {
+      clearInterval(iv);
+      // Callback après fin du texte (ex: activer danceMode, révéler un PNJ)
+      if (npc.onDialogueEnd) npc.onDialogueEnd();
+    }
   }, 38);
 }
 
@@ -42,10 +49,11 @@ window.addEventListener('keydown', e => {
 });
 
 export function updateNPCProximity() {
-  const player   = getPlayer();
+  const player    = getPlayer();
   const TALK_DIST = 4.5;
   nearbyNPC = null;
   for (const npc of npcs) {
+    if (!npc.visible) continue;
     const dx = player.position.x - npc.mesh.position.x;
     const dz = player.position.z - npc.mesh.position.z;
     if (Math.sqrt(dx*dx + dz*dz) < TALK_DIST) { nearbyNPC = npc; break; }
@@ -57,7 +65,7 @@ export function updateNPCProximity() {
 }
 
 // ── LA DÉESSE ─────────────────────────────────────────────────────────────────
-export function makeGoddess(x, z) {
+export function makeGoddess(x, z, portalNpcRef) {
   const g     = new THREE.Group();
   const ivory = new THREE.MeshPhongMaterial({ color: 0xFFF6E8, emissive: 0xFFDDAA, emissiveIntensity: .18, flatShading: true, side: THREE.DoubleSide });
   const gold  = new THREE.MeshPhongMaterial({ color: 0xFFDD55, emissive: 0xFFAA00, emissiveIntensity: .8,  flatShading: true });
@@ -143,6 +151,7 @@ export function makeGoddess(x, z) {
   g.position.set(x, H(x, z), z);
   scene.add(g);
   enableShadows(g);
+  occupiedPositions.push({ x, z });
 
   const npc = {
     mesh: g, orbData, mainLight, crownLight,
@@ -150,18 +159,102 @@ export function makeGoddess(x, z) {
     lines: ['Les songes étaient déjà là avant le reste.', '…'],
     lineIndex: 0,
     type: 'immobile',
-    baseScale: 1,
+    visible: true,
+    // Révèle le portail-PNJ après le premier dialogue
+    onDialogueEnd: () => {
+      if (portalNpcRef && !portalNpcRef.revealed) {
+        portalNpcRef.revealed = true;
+        portalNpcRef.visible  = true;
+        portalNpcRef.mesh.visible = true;
+      }
+    },
+  };
+  npcs.push(npc);
+  return npc;
+}
+
+// ── PORTAIL-PNJ (L'Attentiste) ────────────────────────────────────────────────
+export function makePortalNPC(x, z) {
+  const g   = new THREE.Group();
+  const col = 0xFF2255; // couleur distincte des autres portails
+  const W   = 3.2, H2 = 5.5;
+  const sm  = new THREE.MeshPhongMaterial({ color: 0xDDD5C5, flatShading: true });
+
+  // Cadre — même structure que makePortal
+  [-W/2, W/2].forEach(px => {
+    const p = new THREE.Mesh(new THREE.CylinderGeometry(.18, .22, H2 + .3, 8), sm.clone());
+    p.position.set(px, H2 / 2, 0);
+    g.add(p);
+  });
+  const lintel = new THREE.Mesh(new THREE.CylinderGeometry(.15, .15, W + .3, 8), sm.clone());
+  lintel.rotation.z = Math.PI / 2;
+  lintel.position.set(0, H2, 0);
+  g.add(lintel);
+  const slab = new THREE.Mesh(new THREE.CylinderGeometry(W * .65, W * .7, .18, 8), sm.clone());
+  slab.position.y = .09;
+  g.add(slab);
+
+  // Plan de couleur — rose/magenta rayonnant
+  const plane = new THREE.Mesh(
+    new THREE.PlaneGeometry(W - .1, H2 - .05),
+    new THREE.MeshPhongMaterial({ color: col, emissive: 0xFF2255, emissiveIntensity: 1.5, side: THREE.DoubleSide })
+  );
+  plane.position.set(0, H2 / 2, .05);
+  g.add(plane);
+
+  // Lumière pulsante distincte — plus intense, rose vif
+  const pl = new THREE.PointLight(col, 6, 40);
+  pl.position.set(0, H2 / 2, 1.8);
+  g.add(pl);
+
+  // Deuxième lumière derrière le portail
+  const pl2 = new THREE.PointLight(col, 3, 20);
+  pl2.position.set(0, H2 / 2, -1.8);
+  g.add(pl2);
+
+  // Halo additionnel — anneau qui tourne
+  const haloMat = new THREE.MeshPhongMaterial({ color: col, emissive: 0xFF2255, emissiveIntensity: 2, transparent: true, opacity: 1.0 });
+  const haloRing = new THREE.Mesh(new THREE.TorusGeometry(W * 1.2, .06, 5, 20), haloMat);
+  haloRing.position.y = H2 / 2;
+  g.add(haloRing);
+
+  // Deuxième anneau perpendiculaire, légèrement plus grand
+  const haloRing2 = new THREE.Mesh(new THREE.TorusGeometry(W * 1.5, .06, 5, 20), haloMat.clone());
+  haloRing2.position.y = H2 / 2;
+  haloRing2.rotation.x = Math.PI / 2;
+  g.add(haloRing2);
+
+  g.rotation.y = Math.random() * Math.PI * 2;
+  g.position.set(x, H(x, z), z);
+  occupiedPositions.push({ x, z });
+
+  // Caché au départ — révélé par la Déesse
+  g.visible = false;
+  scene.add(g);
+  enableShadows(g);
+
+  const npc = {
+    mesh: g, pl, haloRing, haloRing2,
+    name: '',           // pas de nom affiché
+    lines: ['accroche toi bb', 'décroche toi bb'],
+    lineIndex: 0,
+    type: 'attentiste',
+    visible: false,     // contrôle notre propre flag
+    revealed: false,
+    onDialogueEnd: () => {
+      danceMode = !danceMode; // toggle
+    },
   };
   npcs.push(npc);
   return npc;
 }
 
 // ── ANIMATION DES PNJ ─────────────────────────────────────────────────────────
-const _lookTarget = new THREE.Vector3();
-
 export function updateNPCs(dt, now, playerPos) {
   for (const npc of npcs) {
-    // Particules orbitantes
+    if (!npc.visible) continue;
+
+    // Particules orbitantes (Déesse)
     if (npc.orbData) {
       for (const o of npc.orbData) {
         const a = o.phase + now * o.speed;
@@ -169,29 +262,38 @@ export function updateNPCs(dt, now, playerPos) {
       }
     }
 
-    // Pulse doux et continu — respiration lente indépendante du BPM
     if (npc.type === 'immobile') {
+      // Pulse doux
       const pulse = 1 + Math.sin(now * 1.1) * 0.025;
       npc.mesh.scale.setScalar(pulse);
-
-      // Lumière qui pulse doucement
-      if (npc.mainLight) {
-        npc.mainLight.intensity = 3.0 + Math.sin(now * 1.4) * 0.5;
-      }
+      if (npc.mainLight) npc.mainLight.intensity = 3.0 + Math.sin(now * 1.4) * 0.5;
 
       // Se tourne vers le joueur à l'approche
-      const dx = playerPos.x - npc.mesh.position.x;
-      const dz = playerPos.z - npc.mesh.position.z;
+      const dx   = playerPos.x - npc.mesh.position.x;
+      const dz   = playerPos.z - npc.mesh.position.z;
       const dist = Math.sqrt(dx*dx + dz*dz);
-
       if (dist < 12) {
-        // Regarde le joueur — rotation Y seulement, doucement
-        const targetAngle = Math.atan2(dx, dz);
-        let df = targetAngle - npc.mesh.rotation.y;
+        const target = Math.atan2(dx, dz);
+        let df = target - npc.mesh.rotation.y;
         while (df >  Math.PI) df -= Math.PI * 2;
         while (df < -Math.PI) df += Math.PI * 2;
         npc.mesh.rotation.y += df * Math.min(1, dt * 1.8);
       }
     }
+
+    if (npc.type === 'attentiste' && npc.revealed) {
+      // Anneaux qui tournent en sens opposés
+      if (npc.haloRing)  npc.haloRing.rotation.y  += dt * 1.2;
+      if (npc.haloRing2) npc.haloRing2.rotation.y -= dt * 1.2;
+      // Lumière qui pulse
+      if (npc.pl) npc.pl.intensity = 6 + Math.sin(now * 2.2) * 1.5;
+      // En danceMode : pulse plus rapide et intense
+      if (danceMode && npc.pl) {
+        npc.pl.intensity = 7 + Math.sin(now * 8) * 2.5;
+        if (npc.haloRing)  npc.haloRing.rotation.y  += dt * 2.5;
+        if (npc.haloRing2) npc.haloRing2.rotation.y -= dt * 2.5;
+      }
+    }
   }
 }
+

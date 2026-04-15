@@ -42,9 +42,20 @@ function slope(x, z) {
 
 export const BOUND = 72;
 
+export const occupiedPositions = [];
+
+export function isFreeSpot(x, z, minDist) {
+  for (const p of occupiedPositions) {
+    const dx = x - p.x, dz = z - p.z;
+    if (Math.sqrt(dx*dx + dz*dz) < minDist) return false;
+  }
+  return true;
+}
+
 export function put(obj, x, z, dy) {
   obj.position.set(x, H(x, z) + (dy || 0), z);
   scene.add(obj);
+  occupiedPositions.push({ x, z });
 }
 
 export const _dummy = new THREE.Object3D();

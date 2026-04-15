@@ -1,12 +1,24 @@
-import { rr }                                              from './world.js';
+import { rr, isFreeSpot, occupiedPositions }               from './world.js';
 import { makeTree, makeColumn, makePortal, makeTemple,
          makeSpiralPlant, makeMirror, makeStairway, makeScreen } from './objects.js';
 import { scatterGrass, scatterFerns, scatterFlowers, scatterRocks } from './vegetation.js';
-import { makeGoddess }                                          from './npc.js';
+import { makeGoddess, makePortalNPC }                           from './npc.js';
+
+function findFreeSpot(min, max, minDist) {
+  let x, z;
+  do { x = rr(min, max); z = rr(min, max); } while (!isFreeSpot(x, z, minDist));
+  occupiedPositions.push({ x, z });
+  return { x, z };
+}
 
 export function populateWorld() {
-  // PNJ
-  makeGoddess(8, 12);
+  // Portail-PNJ créé en premier pour passer la ref à la Déesse
+  const pnp = findFreeSpot(-60, 60, 8);
+  const portalNpc = makePortalNPC(pnp.x, pnp.z);
+
+  // Déesse — reçoit la ref du portail-PNJ pour le révéler après dialogue
+  const gp = findFreeSpot(-60, 60, 8);
+  makeGoddess(gp.x, gp.z, portalNpc);
 
   // Portals
   for (let i = 0; i < 10; i++) {
