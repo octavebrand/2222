@@ -1,11 +1,12 @@
-import { renderer, scene, camera }              from './world.js';
+import * as THREE from 'three';
+import { renderer, scene, camera, terrainMesh_ } from './world.js';
 import { updateDayNight, clouds, ambLight }      from './sky.js';
 import { movePlayer, applyCamera,
          animatePlayerBob, getPlayer }           from './player.js';
 import { updateNPCProximity, updateNPCs,
-         danceMode }                             from './npc.js';
+         danceMode, ballMode, whiteFloorMode }   from './npc.js';
 import { updateStreaks }                          from './streaks.js';
-import { populateWorld }                          from './scatter.js';
+import { populateWorld, swapTrees }              from './scatter.js';
 import { updateBeat, beatSin }                   from './beat.js';
 import { animateVegetation }                     from './vegetation.js';
 
@@ -14,13 +15,27 @@ populateWorld();
 // Couleur ambiante de base — sauvegardée pour le danceMode
 const _ambientBase = ambLight.color.clone();
 
-let prevT = 0;
+let prevT              = 0;
+let prevBallMode       = false;
+let prevWhiteFloorMode = false;
+const _origTerrainMat  = terrainMesh_.material;
+const _whiteMat        = new THREE.MeshPhongMaterial({ color: 0xBBCCFF, emissive: 0x6688FF, emissiveIntensity: 0.12, flatShading: true });
 
 function loop(t) {
   requestAnimationFrame(loop);
   const dt  = Math.min((t - prevT) / 1000, .05);
   const now = t / 1000;
   prevT = t;
+
+  if (ballMode !== prevBallMode) {
+    prevBallMode = ballMode;
+    swapTrees(ballMode ? 'balls' : 'normal');
+  }
+
+  if (whiteFloorMode !== prevWhiteFloorMode) {
+    prevWhiteFloorMode = whiteFloorMode;
+    terrainMesh_.material = whiteFloorMode ? _whiteMat : _origTerrainMat;
+  }
 
   updateBeat(dt);
 

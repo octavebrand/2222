@@ -99,7 +99,7 @@ window.addEventListener('mouseup', () => mDown = false);
 
 const joyDot = document.getElementById('joy-dot');
 const JOY_R  = 48;
-let joyId = null, joyX = 0, joyY = 0, joyDX = 0, joyDY = 0;
+let joyId = null, joyX = 0, joyY = 0, joyDX = 0, joyDY = 0, joyLastTap = 0;
 export let camId = null;
 let camTX = 0, camTY = 0;
 
@@ -110,6 +110,9 @@ renderer.domElement.addEventListener('touchstart', e => {
       joyId = t.identifier;
       const r = document.getElementById('joy').getBoundingClientRect();
       joyX = r.left + r.width / 2; joyY = r.top + r.height / 2;
+      const now = performance.now();
+      if (now - joyLastTap < 300) triggerDash();
+      joyLastTap = now;
     } else if (camId === null) {
       camId = t.identifier; camTX = t.clientX; camTY = t.clientY;
     }
@@ -140,8 +143,40 @@ renderer.domElement.addEventListener('touchend', e => {
 }, { passive: false });
 
 // ── MOVEMENT ──────────────────────────────────────────────────────────────────
-const SPEED = 5;
-let facing  = 0;
+const SPEED   = 5;
+let facing    = 0;
+let lastMoveX = 0, lastMoveZ = -1;
+
+// ── JUMP ──────────────────────────────────────────────────────────────────────
+let velocityY    = 0;
+let isOnGround   = true;
+let squashTimer  = 0;
+const SQUASH_DUR = 0.15;
+let spaceWasDown = false;
+
+// ── DASH ──────────────────────────────────────────────────────────────────────
+const DASH_DUR   = 0.32;
+const DASH_CD    = 0.25;
+let dashCooldown = 0;
+let dashTimer    = 0;
+let isDashing    = false;
+let dashDirX     = 0, dashDirZ = -1;
+let shiftWasDown = false;
+
+// ── SCALE / LIGHT STATE ───────────────────────────────────────────────────────
+let _scaleY    = 1;
+let _scaleZ    = 1;
+let lightFlash = 1.2;
+
+function triggerDash() {
+  if (dashCooldown <= 0 && !isDashing) {
+    isDashing    = true;
+    dashTimer    = 0;
+    dashCooldown = DASH_CD;
+    dashDirX     = lastMoveX;
+    dashDirZ     = lastMoveZ;
+  }
+}
 
 export function movePlayer(dt) {
   let mx = 0, mz = 0;
@@ -151,18 +186,43 @@ export function movePlayer(dt) {
   if (keys['KeyD'] || keys['ArrowRight']) mx =  1;
   if (joyId !== null) { mx = joyDX; mz = joyDY; }
 
-  if (Math.abs(mx) > .02 || Math.abs(mz) > .02) {
-    const fX = -Math.sin(camTheta), fZ = -Math.cos(camTheta);
-    const rX =  Math.cos(camTheta), rZ = -Math.sin(camTheta);
-    let tX = fX * (-mz) + rX * mx;
-    let tZ = fZ * (-mz) + rZ * mx;
-    const len = Math.sqrt(tX*tX+tZ*tZ) || 1;
-    tX /= len; tZ /= len;
+  // Direction caméra-relative
+  const fX = -Math.sin(camTheta), fZ = -Math.cos(camTheta);
+  const rX =  Math.cos(camTheta), rZ = -Math.sin(camTheta);
+  let tX = fX * (-mz) + rX * mx;
+  let tZ = fZ * (-mz) + rZ * mx;
+  const rawLen = Math.sqrt(tX*tX + tZ*tZ);
+  if (rawLen > 0.02) { tX /= rawLen; tZ /= rawLen; lastMoveX = tX; lastMoveZ = tZ; }
+  else               { tX = lastMoveX; tZ = lastMoveZ; }
 
+  // ── JUMP ────────────────────────────────────────────────────────────────────
+  const spaceDown = !!keys['Space'];
+  if (spaceDown && !spaceWasDown && isOnGround) {
+    velocityY  = 8;
+    isOnGround = false;
+  }
+  spaceWasDown = spaceDown;
+
+  // ── DASH ────────────────────────────────────────────────────────────────────
+  dashCooldown = Math.max(0, dashCooldown - dt);
+  const shiftDown = !!(keys['ShiftLeft'] || keys['ShiftRight']);
+  if (shiftDown && !shiftWasDown) triggerDash();
+  shiftWasDown = shiftDown;
+
+  // ── DÉPLACEMENT HORIZONTAL ──────────────────────────────────────────────────
+  if (isDashing) {
+    dashTimer += dt;
+    const progress = Math.min(1, dashTimer / DASH_DUR);
+    if (progress >= 1) {
+      isDashing = false;
+    } else {
+      const easing = Math.pow(1 - progress, 2);
+      player.position.x = Math.max(-BOUND, Math.min(BOUND, player.position.x + dashDirX * SPEED * 8 * easing * dt));
+      player.position.z = Math.max(-BOUND, Math.min(BOUND, player.position.z + dashDirZ * SPEED * 8 * easing * dt));
+    }
+  } else if (rawLen > 0.02) {
     player.position.x = Math.max(-BOUND, Math.min(BOUND, player.position.x + tX * SPEED * dt));
     player.position.z = Math.max(-BOUND, Math.min(BOUND, player.position.z + tZ * SPEED * dt));
-    player.position.y = H(player.position.x, player.position.z);
-    shadow.position.set(player.position.x, player.position.y + .02, player.position.z);
 
     const tf = Math.atan2(tX, tZ);
     let df = tf - facing;
@@ -172,6 +232,49 @@ export function movePlayer(dt) {
     player.rotation.y = facing;
     if (!mDown && camId === null) nudgeCameraToFacing();
   }
+
+  // ── PHYSIQUE VERTICALE ──────────────────────────────────────────────────────
+  const groundY = H(player.position.x, player.position.z);
+  if (!isOnGround) {
+    velocityY -= 22 * dt;
+    player.position.y += velocityY * dt;
+    if (player.position.y <= groundY) {
+      player.position.y = groundY;
+      velocityY  = 0;
+      isOnGround = true;
+      squashTimer = SQUASH_DUR;
+      lightFlash  = 4.0;
+    }
+  } else {
+    player.position.y = groundY;
+  }
+
+  // ── SHADOW ──────────────────────────────────────────────────────────────────
+  const heightAbove = Math.max(0, player.position.y - groundY);
+  shadow.position.set(player.position.x, groundY + .02, player.position.z);
+  shadow.scale.setScalar(1 + heightAbove * 0.25);
+
+  // ── SCALE EFFETS ────────────────────────────────────────────────────────────
+  if (!isOnGround) {
+    _scaleY = 1 + velocityY * 0.015;
+  } else if (squashTimer > 0) {
+    _scaleY = lerp(1, 0.7, squashTimer / SQUASH_DUR);
+    squashTimer = Math.max(0, squashTimer - dt);
+  } else {
+    _scaleY = 1;
+  }
+  _scaleY = Math.max(0.5, _scaleY);
+
+  _scaleZ = isDashing
+    ? lerp(_scaleZ, 2.2, Math.min(1, dt * 20))
+    : lerp(_scaleZ, 1,   Math.min(1, dt * 8));
+
+  // ── LIGHT FLASH ─────────────────────────────────────────────────────────────
+  lightFlash = lerp(lightFlash, 1.2, Math.min(1, dt * 6));
+  playerLight.intensity = lightFlash;
+
+  outerForm.scale.set(1, _scaleY, _scaleZ);
+  innerForm.scale.set(1, _scaleY, 1);
 }
 
 // Getter pour que npc.js puisse lire la position sans import circulaire
@@ -192,13 +295,13 @@ export function animatePlayerBob(dt) {
   innerForm.rotation.y -= dt * BASE_SPEED_INNER;
   innerForm.rotation.z += dt * BASE_SPEED_INNER * 0.5;
 
-  // Pulse au beat — les deux formes se dilatent brièvement
-  outerForm.scale.setScalar(pulse);
-  innerForm.scale.setScalar(pulse * 0.85);
+  // Pulse au beat — combine avec les effets saut/dash
+  outerForm.scale.set(pulse, _scaleY * pulse, _scaleZ * pulse);
+  innerForm.scale.set(pulse * 0.85, _scaleY * pulse * 0.85, pulse * 0.85);
 
   // Bob vertical léger
   outerForm.position.y = .9 + bob;
   innerForm.position.y = .9 + bob;
   playerLight.position.y = .9 + bob;
-  playerLight.intensity = 1.2 + beatImpulse() * 0.8;
+  playerLight.intensity = lightFlash + beatImpulse() * 0.8;
 }

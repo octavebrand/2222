@@ -46,6 +46,21 @@ export function makeTree(x, z) {
 
   put(g, x, z);
   enableShadows(g);
+  return g;
+}
+
+// ── COLOR BALL ────────────────────────────────────────────────────────────────
+export function makeColorBall(x, z) {
+  const g      = new THREE.Group();
+  const radius = rr(0.4, 2.2);
+  const col    = rp([0xFFEE44, 0x44DDFF, 0xFF88AA, 0x88FF44, 0xAA44FF, 0xFFAA22, 0x44FFCC, 0xFFFFAA]);
+  const ball   = new THREE.Mesh(
+    new THREE.SphereGeometry(radius, 24, 16),
+    new THREE.MeshPhongMaterial({ color: col, flatShading: true })
+  );
+  g.add(ball);
+  put(g, x, z, radius + rr(0, 18));
+  return g;
 }
 
 // ── COLUMNS ───────────────────────────────────────────────────────────────────
@@ -71,6 +86,7 @@ export function makeColumn(x, z) {
   g.rotation.y = Math.random() * Math.PI * 2;
   put(g, x, z);
   enableShadows(g);
+  return g;
 }
 
 // ── TURRELL PORTALS ───────────────────────────────────────────────────────────
@@ -105,6 +121,7 @@ export function makePortal(x, z) {
   g.rotation.y = Math.random() * Math.PI * 2;
   put(g, x, z);
   enableShadows(g);
+  return g;
 }
 
 // ── RUINED TEMPLES ────────────────────────────────────────────────────────────
@@ -182,6 +199,7 @@ export function makeTemple(cx, cz) {
   g.position.set(cx, H(cx, cz), cz);
   scene.add(g);
   enableShadows(g);
+  return g;
 }
 
 // ── SPIRAL PLANT ──────────────────────────────────────────────────────────────
@@ -204,6 +222,7 @@ export function makeSpiralPlant(x, z) {
     g.add(leaf);
   }
   put(g, x, z);
+  return g;
 }
 
 // ── MIRROR ────────────────────────────────────────────────────────────────────
@@ -249,6 +268,7 @@ export function makeMirror(x, z) {
   }
   g.rotation.y = Math.random() * Math.PI * 2;
   put(g, x, z);
+  return g;
 }
 
 // ── STAIRWAY ──────────────────────────────────────────────────────────────────
@@ -286,6 +306,7 @@ export function makeStairway(x, z) {
   g.rotation.y = Math.random() * Math.PI * 2;
   g.rotation.x = rr(-.05, .05);
   put(g, x, z);
+  return g;
 }
 
 // ── SCREEN ────────────────────────────────────────────────────────────────────
@@ -334,4 +355,5 @@ export function makeScreen(x, z) {
   }
   g.rotation.y = Math.random() * Math.PI * 2;
   put(g, x, z);
+  return g;
 }

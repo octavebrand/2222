@@ -14,7 +14,9 @@ let nearbyNPC    = null;
 export const npcs = [];
 
 // ── ÉTAT GLOBAL ───────────────────────────────────────────────────────────────
-export let danceMode = false;
+export let danceMode  = false;
+export let ballMode       = false;
+export let whiteFloorMode = false;
 
 export function openDialogue(npc) {
   if (dialogueOpen) return;
@@ -62,6 +64,39 @@ export function updateNPCProximity() {
     if (nearbyNPC) proximityHint.classList.add('visible');
     else           proximityHint.classList.remove('visible');
   }
+}
+
+// ── BOULE ROUGE ───────────────────────────────────────────────────────────────
+export function makeRedBall(x, z) {
+  const g    = new THREE.Group();
+  const mesh = new THREE.Mesh(
+    new THREE.IcosahedronGeometry(0.6, 1),
+    new THREE.MeshPhongMaterial({ color: 0xFF2200, emissive: 0xFF1100, emissiveIntensity: 1.2, flatShading: true })
+  );
+  g.add(mesh);
+
+  const pl = new THREE.PointLight(0xFF3300, 3, 15);
+  g.add(pl);
+
+  g.position.set(x, H(x, z) + 0.8, z);
+  scene.add(g);
+  occupiedPositions.push({ x, z });
+
+  const npc = {
+    mesh: g,
+    name: 'Sphère Rouge',
+    lines: ['Que la lumière soit', 'Que les arbres soient'],
+    lineIndex: 0,
+    type: 'wanderer',
+    visible: true,
+    targetX: rr(-60, 60),
+    targetZ: rr(-60, 60),
+    speed: rr(0.5, 8),
+    nextDirChange: rr(2, 5),
+    onDialogueEnd: () => { ballMode = !ballMode; whiteFloorMode = !whiteFloorMode; },
+  };
+  npcs.push(npc);
+  return npc;
 }
 
 // ── LA DÉESSE ─────────────────────────────────────────────────────────────────
@@ -156,7 +191,7 @@ export function makeGoddess(x, z, portalNpcRef) {
   const npc = {
     mesh: g, orbData, mainLight, crownLight,
     name: 'La Déesse',
-    lines: ['Les songes étaient déjà là avant le reste.', '…'],
+    lines: ['Je vois, de la lumière', '…'],
     lineIndex: 0,
     type: 'immobile',
     visible: true,
@@ -279,6 +314,24 @@ export function updateNPCs(dt, now, playerPos) {
         while (df < -Math.PI) df += Math.PI * 2;
         npc.mesh.rotation.y += df * Math.min(1, dt * 1.8);
       }
+    }
+
+    if (npc.type === 'wanderer') {
+      npc.nextDirChange -= dt;
+      const dx = npc.targetX - npc.mesh.position.x;
+      const dz = npc.targetZ - npc.mesh.position.z;
+      const dist = Math.sqrt(dx*dx + dz*dz);
+      if (dist < 1 || npc.nextDirChange <= 0) {
+        npc.targetX = rr(-60, 60);
+        npc.targetZ = rr(-60, 60);
+        npc.speed   = rr(0.5, 8);
+        npc.nextDirChange = rr(2, 5);
+      } else {
+        npc.mesh.position.x += (dx / dist) * npc.speed * dt;
+        npc.mesh.position.z += (dz / dist) * npc.speed * dt;
+      }
+      npc.mesh.position.y = H(npc.mesh.position.x, npc.mesh.position.z) + 0.8;
+      npc.mesh.rotation.y += dt * 1.5;
     }
 
     if (npc.type === 'attentiste' && npc.revealed) {

@@ -60,6 +60,8 @@ export function put(obj, x, z, dy) {
 
 export const _dummy = new THREE.Object3D();
 
+export let terrainMesh_ = null;
+
 {
   const geo  = new THREE.PlaneGeometry(200, 200, 110, 110);
   geo.rotateX(-Math.PI / 2);
@@ -96,6 +98,7 @@ export const _dummy = new THREE.Object3D();
   );
   terrainMesh.receiveShadow = true;
   scene.add(terrainMesh);
+  terrainMesh_ = terrainMesh;
 }
 
 window.addEventListener('resize', () => {

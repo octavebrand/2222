@@ -50,6 +50,7 @@ export function scatterGrass(count) {
   if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
   scene.add(mesh);
   _grassMesh = mesh;
+  return mesh;
 }
 
 export function scatterFerns(count) {
@@ -78,6 +79,7 @@ export function scatterFerns(count) {
   mesh.instanceMatrix.needsUpdate = true;
   if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
   scene.add(mesh);
+  return mesh;
 }
 
 export function scatterFlowers(count) {
@@ -151,4 +153,5 @@ export function scatterRocks(count) {
   mesh.instanceMatrix.needsUpdate = true;
   if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
   scene.add(mesh);
+  return mesh;
 }
