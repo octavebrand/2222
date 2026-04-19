@@ -109,7 +109,7 @@ export const clouds = [];
 // Keyframes exactement comme dans le fichier original
 // [phase, fogHex, horizonHex, zenithHex, sunHex, sunIntensity, sunElevDeg, ambHex, ambIntensity]
 export const CYCLE = 300;
-export let   dayTime = 0;
+export let   dayTime = 70;
 
 const KF = [
   [0.00, 0xBB4422, 0xFF7744, 0x1A0535, 0xFF9944, 0.7,  -8, 0x442233, 0.20],
@@ -120,8 +120,8 @@ const KF = [
   [0.58, 0x7799BB, 0xAABBCC, 0x1A44BB, 0xFFCC99, 1.9,  38, 0x99AACC, 0.46],
   [0.68, 0xFF8833, 0xFF9944, 0x3A1122, 0xFF7733, 1.2,   8, 0x775544, 0.28],
   [0.74, 0x883333, 0xAA4433, 0x220A33, 0xFF4411, 0.5,   1, 0x442233, 0.16],
-  [0.80, 0x110A22, 0x221133, 0x050410, 0x445577, 0.35, -6, 0x111133, 0.10],
-  [0.90, 0x080510, 0x100820, 0x03030A, 0x334466, 0.28,-10, 0x0A0A22, 0.08],
+  [0.84, 0x110A22, 0x221133, 0x050410, 0x445577, 0.35, -6, 0x111133, 0.10],
+  [0.92, 0x080510, 0x100820, 0x03030A, 0x334466, 0.28,-10, 0x0A0A22, 0.08],
   [1.00, 0xBB4422, 0xFF7744, 0x1A0535, 0xFF9944, 0.7,  -8, 0x442233, 0.20],
 ];
 

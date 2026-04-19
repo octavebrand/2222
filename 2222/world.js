@@ -25,7 +25,7 @@ document.body.appendChild(renderer.domElement);
 
 export const scene  = new THREE.Scene();
 scene.fog = new THREE.Fog(0xFF9977, 40, 140);
-export const camera = new THREE.PerspectiveCamera(68, innerWidth / innerHeight, 0.1, 250);
+export const camera = new THREE.PerspectiveCamera(75, innerWidth / innerHeight, 0.1, 250);
 
 export function H(x, z) {
   return Math.sin(x * .07)  * Math.cos(z * .06)  * 3.5
