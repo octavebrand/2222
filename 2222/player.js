@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { scene, camera, renderer, H, BOUND, lerp } from './world.js';
 import { beatSin, beatImpulse } from './beat.js';
-import { addCandies, recordKey } from './idle.js';
+import { addCandies, recordKey, upgrades, isShopOpen } from './idle.js';
 
 // ── PLAYER MESH — deux formes emboîtées ivoire chaud ─────────────────────────
 const player = new THREE.Group();
@@ -151,6 +151,7 @@ let lastMoveX = 0, lastMoveZ = -1;
 // ── JUMP ──────────────────────────────────────────────────────────────────────
 let velocityY    = 0;
 let isOnGround   = true;
+let jumpsLeft    = 1;
 let squashTimer  = 0;
 const SQUASH_DUR = 0.15;
 let spaceWasDown = false;
@@ -198,11 +199,15 @@ export function movePlayer(dt) {
   if (rawLen > 0.02) { tX /= rawLen; tZ /= rawLen; lastMoveX = tX; lastMoveZ = tZ; }
   else               { tX = lastMoveX; tZ = lastMoveZ; }
 
+  if (isShopOpen) { spaceWasDown = true; shiftWasDown = true; return; }
+
   // ── JUMP ────────────────────────────────────────────────────────────────────
   const spaceDown = !!keys['Space'];
-  if (spaceDown && !spaceWasDown && isOnGround) {
+  if (spaceDown && !spaceWasDown && jumpsLeft > 0) {
     velocityY  = 8;
     isOnGround = false;
+    jumpsLeft--;
+    addCandies(1);
     recordKey('SPACE', performance.now() / 1000);
   }
   spaceWasDown = spaceDown;
@@ -210,13 +215,14 @@ export function movePlayer(dt) {
   // ── DASH ────────────────────────────────────────────────────────────────────
   dashCooldown = Math.max(0, dashCooldown - dt);
   const shiftDown = !!(keys['ShiftLeft'] || keys['ShiftRight']);
-  if (shiftDown && !shiftWasDown) triggerDash();
+  if (upgrades.infiniteDash && shiftDown && !isDashing && dashCooldown <= 0) triggerDash();
+  else if (shiftDown && !shiftWasDown) triggerDash();
   shiftWasDown = shiftDown;
 
   // ── DÉPLACEMENT HORIZONTAL ──────────────────────────────────────────────────
   if (isDashing) {
     dashTimer += dt;
-    const progress = Math.min(1, dashTimer / DASH_DUR);
+    const progress = Math.min(1, dashTimer / (DASH_DUR * upgrades.dashDuration));
     if (progress >= 1) {
       isDashing = false;
     } else {
@@ -246,9 +252,9 @@ export function movePlayer(dt) {
       player.position.y = groundY;
       velocityY  = 0;
       isOnGround = true;
+      jumpsLeft  = 1 + upgrades.extraJumps;
       squashTimer = SQUASH_DUR;
       lightFlash  = 4.0;
-      addCandies(1);
     }
   } else {
     player.position.y = groundY;

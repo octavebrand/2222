@@ -1,4 +1,4 @@
-export let candies    = 0;
+export let candies    = 100000;
 let comboStreak       = 1;
 let comboStreakTimer  = 0;
 const COMBO_STREAK_CD = 20;
@@ -7,8 +7,54 @@ export function addCandies(n) {
   candies += n * comboStreak;
 }
 
+export function spendCandies(n) {
+  if (candies < n) return false;
+  candies -= n;
+  return true;
+}
+
 export function getCandies()        { return candies; }
 export function getMultiplicateur() { return comboStreak; }
+
+// ── SHOP STATE ────────────────────────────────────────────────────────────────
+export let isShopOpen = false;
+export function setShopOpen(v) { isShopOpen = v; }
+
+// ── UPGRADES ──────────────────────────────────────────────────────────────────
+export const upgrades = {
+  extraJumps:    0,
+  dashDuration:  1,
+  infiniteDash:  false,
+  jumpFactories: 0,
+  dashFactories: 0,
+};
+
+const BASE_PRICES = {
+  dashDuration2: 300,
+  dashDuration3: 1000,
+  infiniteDash:  5000,
+  jumpFactory:   500,
+  dashFactory:   800,
+};
+
+export function getUpgradePrice(id) {
+  if (id === 'extraJumps')  return Math.round(200 * Math.pow(3, upgrades.extraJumps));
+  if (id === 'jumpFactory') return Math.round(BASE_PRICES.jumpFactory * Math.pow(1.5, upgrades.jumpFactories));
+  if (id === 'dashFactory') return Math.round(BASE_PRICES.dashFactory  * Math.pow(1.5, upgrades.dashFactories));
+  return BASE_PRICES[id] ?? Infinity;
+}
+
+export function buyUpgrade(id) {
+  const price = getUpgradePrice(id);
+  if (!spendCandies(price)) return false;
+  if (id === 'extraJumps')    { upgrades.extraJumps++; }
+  if (id === 'dashDuration2') { upgrades.dashDuration = Math.max(upgrades.dashDuration, 2); }
+  if (id === 'dashDuration3') { upgrades.dashDuration = Math.max(upgrades.dashDuration, 3); }
+  if (id === 'infiniteDash')  { upgrades.infiniteDash = true; }
+  if (id === 'jumpFactory')   { upgrades.jumpFactories++; }
+  if (id === 'dashFactory')   { upgrades.dashFactories++; }
+  return true;
+}
 
 // ── COMBO FLASH UI ────────────────────────────────────────────────────────────
 const comboFlashEl = document.getElementById('combo-flash');

@@ -9,9 +9,61 @@ import { updateStreaks }                          from './streaks.js';
 import { populateWorld, swapTrees }              from './scatter.js';
 import { updateBeat, beatSin }                   from './beat.js';
 import { animateVegetation }                     from './vegetation.js';
-import { getCandies, getMultiplicateur, updateIdle } from './idle.js';
+import { getCandies, getMultiplicateur, updateIdle,
+         buyUpgrade, getUpgradePrice, upgrades,
+         isShopOpen, setShopOpen }                  from './idle.js';
+import { spawnFactory, updateFactories }             from './factories.js';
 
 populateWorld();
+
+// ── SHOP ──────────────────────────────────────────────────────────────────────
+const shopEl = document.getElementById('shop');
+
+function formatPrice(n) { return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ' '); }
+
+function refreshShop() {
+  const c = getCandies();
+  document.querySelectorAll('[data-buy]').forEach(btn => {
+    const id    = btn.dataset.buy;
+    const price = getUpgradePrice(id);
+    const priceEl = btn.closest('.shop-item').querySelector('[data-price]');
+    if (priceEl) priceEl.textContent = `${formatPrice(price)} candies`;
+    const already = (id === 'dashDuration2' && upgrades.dashDuration >= 2)
+                 || (id === 'dashDuration3' && upgrades.dashDuration >= 3)
+                 || (id === 'infiniteDash' && upgrades.infiniteDash);
+    if (id === 'extraJumps') {
+      const nameEl = document.getElementById('jump-item-name');
+      if (nameEl) nameEl.textContent = `${2 + upgrades.extraJumps} sauts`;
+    }
+    btn.disabled = already || c < price;
+    btn.textContent = already ? 'Acheté' : 'Acheter';
+  });
+}
+
+document.querySelectorAll('[data-buy]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const id = btn.dataset.buy;
+    if (buyUpgrade(id)) {
+      if (id === 'jumpFactory') spawnFactory('jump');
+      if (id === 'dashFactory') spawnFactory('dash');
+      refreshShop();
+    }
+  });
+});
+
+document.getElementById('shop-close').addEventListener('click', () => {
+  shopEl.style.display = 'none'; setShopOpen(false);
+});
+
+window.addEventListener('keydown', e => {
+  if (e.code === 'Tab') {
+    e.preventDefault();
+    const open = shopEl.style.display !== 'none';
+    shopEl.style.display = open ? 'none' : 'block';
+    setShopOpen(!open);
+    if (!open) refreshShop();
+  }
+});
 
 // Couleur ambiante de base — sauvegardée pour le danceMode
 const _ambientBase = ambLight.color.clone();
@@ -39,6 +91,7 @@ function loop(t) {
   }
 
   updateIdle(dt);
+  updateFactories(dt, now);
   updateBeat(dt);
 
   movePlayer(dt);
