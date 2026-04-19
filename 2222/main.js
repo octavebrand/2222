@@ -9,6 +9,7 @@ import { updateStreaks }                          from './streaks.js';
 import { populateWorld, swapTrees }              from './scatter.js';
 import { updateBeat, beatSin }                   from './beat.js';
 import { animateVegetation }                     from './vegetation.js';
+import { getCandies, getMultiplicateur, updateIdle } from './idle.js';
 
 populateWorld();
 
@@ -37,6 +38,7 @@ function loop(t) {
     terrainMesh_.material = whiteFloorMode ? _whiteMat : _origTerrainMat;
   }
 
+  updateIdle(dt);
   updateBeat(dt);
 
   movePlayer(dt);
@@ -67,6 +69,13 @@ function loop(t) {
     c.position.x += c.userData.speed * dt;
     if (c.position.x > 150) c.position.x = -150;
   });
+
+  const multi = getMultiplicateur();
+  document.getElementById('candies-count').textContent =
+    String(Math.floor(getCandies())).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+  const multiEl = document.getElementById('multi-display');
+  if (multi > 1) { multiEl.textContent = `x${multi}`; multiEl.style.display = ''; }
+  else           { multiEl.style.display = 'none'; }
 
   updateStreaks(dt);
   applyCamera();

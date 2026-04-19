@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { scene, camera, renderer, H, BOUND, lerp } from './world.js';
 import { beatSin, beatImpulse } from './beat.js';
+import { addCandies, recordKey } from './idle.js';
 
 // ── PLAYER MESH — deux formes emboîtées ivoire chaud ─────────────────────────
 const player = new THREE.Group();
@@ -175,6 +176,8 @@ function triggerDash() {
     dashCooldown = DASH_CD;
     dashDirX     = lastMoveX;
     dashDirZ     = lastMoveZ;
+    addCandies(1);
+    recordKey('SHIFT', performance.now() / 1000);
   }
 }
 
@@ -200,6 +203,7 @@ export function movePlayer(dt) {
   if (spaceDown && !spaceWasDown && isOnGround) {
     velocityY  = 8;
     isOnGround = false;
+    recordKey('SPACE', performance.now() / 1000);
   }
   spaceWasDown = spaceDown;
 
@@ -244,6 +248,7 @@ export function movePlayer(dt) {
       isOnGround = true;
       squashTimer = SQUASH_DUR;
       lightFlash  = 4.0;
+      addCandies(1);
     }
   } else {
     player.position.y = groundY;
