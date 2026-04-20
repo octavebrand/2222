@@ -1,4 +1,4 @@
-export let candies    = 100000;
+export let candies    = 10000000;
 let comboStreak       = 1;
 let comboStreakTimer  = 0;
 

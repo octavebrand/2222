@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { scene, H, rr, rp, enableShadows, occupiedPositions } from './world.js';
 import { getPlayer } from './player.js';
+import { nextLevel, prevLevel } from './levelManager.js';
 
 // ── DIALOGUE UI ───────────────────────────────────────────────────────────────
 const dialogueEl    = document.getElementById('dialogue');
@@ -14,9 +15,7 @@ let nearbyNPC    = null;
 export const npcs = [];
 
 // ── ÉTAT GLOBAL ───────────────────────────────────────────────────────────────
-export let danceMode  = false;
-export let ballMode       = false;
-export let whiteFloorMode = false;
+export let danceMode = false;
 
 export function openDialogue(npc) {
   if (dialogueOpen) return;
@@ -93,7 +92,7 @@ export function makeRedBall(x, z) {
     targetZ: rr(-60, 60),
     speed: rr(0.5, 8),
     nextDirChange: rr(2, 5),
-    onDialogueEnd: () => { ballMode = !ballMode; whiteFloorMode = !whiteFloorMode; },
+    onDialogueEnd: () => { npc.lineIndex % 2 === 0 ? nextLevel() : prevLevel(); },
   };
   npcs.push(npc);
   return npc;

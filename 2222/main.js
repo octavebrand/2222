@@ -1,12 +1,11 @@
-import * as THREE from 'three';
-import { renderer, scene, camera, terrainMesh_ } from './world.js';
+import { renderer, scene, camera } from './world.js';
 import { updateDayNight, clouds, ambLight }      from './sky.js';
 import { movePlayer, applyCamera,
          animatePlayerBob, getPlayer }           from './player.js';
 import { updateNPCProximity, updateNPCs,
-         danceMode, ballMode, whiteFloorMode }   from './npc.js';
+         danceMode }                             from './npc.js';
 import { updateStreaks }                          from './streaks.js';
-import { populateWorld, swapTrees }              from './scatter.js';
+import { loadLevel, nextLevel, prevLevel } from './levelManager.js';
 import { updateBeat, beatSin }                   from './beat.js';
 import { animateVegetation }                     from './vegetation.js';
 import { getCandies, getMultiplicateur, updateIdle,
@@ -14,7 +13,7 @@ import { getCandies, getMultiplicateur, updateIdle,
          isShopOpen, setShopOpen }                  from './idle.js';
 import { spawnFactory, updateFactories }             from './factories.js';
 
-populateWorld();
+loadLevel(0);
 
 // ── SHOP ──────────────────────────────────────────────────────────────────────
 const shopEl = document.getElementById('shop');
@@ -44,6 +43,12 @@ function refreshShop() {
       const el = document.getElementById('combo-cooldown-level-svg');
       if (el) el.textContent = ROMAN[upgrades.comboCooldownLevel] ?? String(upgrades.comboCooldownLevel + 1);
     }
+
+    // Badges compteurs
+    document.getElementById('badge-jumpCube').textContent        = upgrades.jumpCubes      || '';
+    document.getElementById('badge-dashCube').textContent        = upgrades.dashCubes      || '';
+    document.getElementById('badge-upgradeJumpCube').textContent = upgrades.jumpCubeLevel  || '';
+    document.getElementById('badge-upgradeDashCube').textContent = upgrades.dashCubeLevel  || '';
 
     const already = id === 'glide' && upgrades.glide;
     const locked  = (id === 'upgradeJumpCube' && upgrades.jumpCubes === 0)
@@ -88,32 +93,20 @@ window.addEventListener('keydown', e => {
     setShopOpen(!open);
     if (!open) refreshShop();
   }
+  if (e.code === 'BracketLeft')  prevLevel();
+  if (e.code === 'BracketRight') nextLevel();
 });
 
 // Couleur ambiante de base — sauvegardée pour le danceMode
 const _ambientBase = ambLight.color.clone();
 
-let prevT              = 0;
-let prevBallMode       = false;
-let prevWhiteFloorMode = false;
-const _origTerrainMat  = terrainMesh_.material;
-const _whiteMat        = new THREE.MeshPhongMaterial({ color: 0xBBCCFF, emissive: 0x6688FF, emissiveIntensity: 0.12, flatShading: true });
+let prevT = 0;
 
 function loop(t) {
   requestAnimationFrame(loop);
   const dt  = Math.min((t - prevT) / 1000, .05);
   const now = t / 1000;
   prevT = t;
-
-  if (ballMode !== prevBallMode) {
-    prevBallMode = ballMode;
-    swapTrees(ballMode ? 'balls' : 'normal');
-  }
-
-  if (whiteFloorMode !== prevWhiteFloorMode) {
-    prevWhiteFloorMode = whiteFloorMode;
-    terrainMesh_.material = whiteFloorMode ? _whiteMat : _origTerrainMat;
-  }
 
   updateIdle(dt);
   updateFactories(dt, now);
