@@ -21,47 +21,53 @@ const shopEl = document.getElementById('shop');
 
 function formatPrice(n) { return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ' '); }
 
+const ROMAN = ['I','II','III','IV','V','VI','VII','VIII','IX','X'];
+
 function refreshShop() {
   const c = getCandies();
-  document.querySelectorAll('[data-buy]').forEach(btn => {
-    const id    = btn.dataset.buy;
+  document.querySelectorAll('.shop-item[data-buy]').forEach(item => {
+    const id    = item.dataset.buy;
     const price = getUpgradePrice(id);
-    const priceEl = btn.closest('.shop-item').querySelector('[data-price]');
-    if (priceEl) priceEl.textContent = `${formatPrice(price)} candies`;
+    const priceEl = item.querySelector('[data-price]');
+    if (priceEl) priceEl.textContent = `${formatPrice(price)}`;
 
-    const already = id === 'glide' && upgrades.glide;
-
+    // Mise à jour des indicateurs de niveau dans les SVG
     if (id === 'extraJumps') {
-      const nameEl = document.getElementById('jump-item-name');
-      if (nameEl) nameEl.textContent = `${2 + upgrades.extraJumps} sauts`;
+      const el = document.getElementById('jump-level-svg');
+      if (el) el.textContent = String(2 + upgrades.extraJumps);
     }
     if (id === 'dashCooldown') {
-      const nameEl = document.getElementById('dash-cooldown-name');
-      if (nameEl) nameEl.textContent = `Dash rapide ×${upgrades.dashCooldownLevel + 1}`;
+      const el = document.getElementById('dash-level-svg');
+      if (el) el.textContent = ROMAN[upgrades.dashCooldownLevel] ?? String(upgrades.dashCooldownLevel + 1);
     }
-    if (id === 'upgradeJumpCube') {
-      const nameEl = document.getElementById('upgrade-jump-cube-name');
-      if (nameEl) nameEl.textContent = `Jump Cube niv.${upgrades.jumpCubeLevel + 1}`;
-      btn.disabled = upgrades.jumpCubes === 0 || c < price;
-      btn.textContent = 'Acheter';
-      return;
-    }
-    if (id === 'upgradeDashCube') {
-      const nameEl = document.getElementById('upgrade-dash-cube-name');
-      if (nameEl) nameEl.textContent = `Dash Cube niv.${upgrades.dashCubeLevel + 1}`;
-      btn.disabled = upgrades.dashCubes === 0 || c < price;
-      btn.textContent = 'Acheter';
-      return;
+    if (id === 'comboCooldown') {
+      const el = document.getElementById('combo-cooldown-level-svg');
+      if (el) el.textContent = ROMAN[upgrades.comboCooldownLevel] ?? String(upgrades.comboCooldownLevel + 1);
     }
 
-    btn.disabled = already || c < price;
-    btn.textContent = already ? 'Acheté' : 'Acheter';
+    const already = id === 'glide' && upgrades.glide;
+    const locked  = (id === 'upgradeJumpCube' && upgrades.jumpCubes === 0)
+                 || (id === 'upgradeDashCube'  && upgrades.dashCubes  === 0);
+
+    item.classList.toggle('shop-item--bought',    already);
+    item.classList.toggle('shop-item--disabled',  !already && (locked || c < price));
   });
 }
 
-document.querySelectorAll('[data-buy]').forEach(btn => {
-  btn.addEventListener('click', () => {
-    const id = btn.dataset.buy;
+const shopHint = document.getElementById('shop-hint');
+
+document.querySelectorAll('.shop-item[data-buy]').forEach(item => {
+  // item.addEventListener('mouseenter', () => {
+  //   const id    = item.dataset.buy;
+  //   const price = getUpgradePrice(id);
+  //   const hint  = item.dataset.hint || id;
+  //   shopHint.textContent = `${hint} — ${formatPrice(price)} candies`;
+  // });
+  // item.addEventListener('mouseleave', () => { shopHint.textContent = ''; });
+
+  item.addEventListener('click', () => {
+    const id = item.dataset.buy;
+    if (item.classList.contains('shop-item--disabled') || item.classList.contains('shop-item--bought')) return;
     if (buyUpgrade(id)) {
       if (id === 'jumpCube') spawnFactory('jump');
       if (id === 'dashCube') spawnFactory('dash');

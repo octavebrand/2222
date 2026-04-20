@@ -1,7 +1,7 @@
 export let candies    = 100000;
 let comboStreak       = 1;
 let comboStreakTimer  = 0;
-const COMBO_STREAK_CD = 20;
+
 
 export function addCandies(n) {
   candies += n * comboStreak;
@@ -22,13 +22,14 @@ export function setShopOpen(v) { isShopOpen = v; }
 
 // ── UPGRADES ──────────────────────────────────────────────────────────────────
 export const upgrades = {
-  extraJumps:       0,
-  dashCooldownLevel: 0,
-  jumpCubes:        0,
-  dashCubes:        0,
-  jumpCubeLevel:    0,
-  dashCubeLevel:    0,
-  glide:            false,
+  extraJumps:         0,
+  dashCooldownLevel:  0,
+  jumpCubes:          0,
+  dashCubes:          0,
+  jumpCubeLevel:      0,
+  dashCubeLevel:      0,
+  glide:              false,
+  comboCooldownLevel: 0,
 };
 
 const BASE_PRICES = {
@@ -42,6 +43,7 @@ export function getUpgradePrice(id) {
   if (id === 'dashCube')         return Math.round(800  * Math.pow(1.5, upgrades.dashCubes));
   if (id === 'upgradeJumpCube')  return Math.round(300  * Math.pow(3,   upgrades.jumpCubeLevel));
   if (id === 'upgradeDashCube')  return Math.round(300  * Math.pow(3,   upgrades.dashCubeLevel));
+  if (id === 'comboCooldown') return Math.round(1000 * Math.pow(4, upgrades.comboCooldownLevel));
   return BASE_PRICES[id] ?? Infinity;
 }
 
@@ -55,6 +57,7 @@ export function buyUpgrade(id) {
   if (id === 'upgradeJumpCube') { upgrades.jumpCubeLevel++; }
   if (id === 'upgradeDashCube') { upgrades.dashCubeLevel++; }
   if (id === 'glide')           { upgrades.glide = true; }
+  if (id === 'comboCooldown')   { upgrades.comboCooldownLevel++; }
   return true;
 }
 
@@ -121,7 +124,7 @@ export function recordKey(key, now) {
         patternPosition = 0;
         repetitions++;
         comboStreak = Math.min(20, 1 + Math.log2(repetitions + 1) * 4);
-        comboStreakTimer = COMBO_STREAK_CD;
+        comboStreakTimer = 20 * Math.pow(0.7, upgrades.comboCooldownLevel);
         showFlash(`${patternLabel(currentPattern)}  ×${comboStreak.toFixed(1)}`, false);
       }
     } else {
