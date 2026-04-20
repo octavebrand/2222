@@ -77,9 +77,9 @@ export let terrainMesh_ = null;
     const sl    = slope(x, z);
     const noise = (Math.random() - .5) * 0.05;
 
-    let r = lerp(.68, .58, ht);
-    let g = lerp(.50, .54, ht);
-    let b = lerp(.34, .40, ht);
+    let r = lerp(.55, .45, ht);
+    let g = lerp(.78, .65, ht);
+    let b = lerp(.35, .28, ht);
 
     r = lerp(r, r * .82, sl * .35);
     g = lerp(g, g * .88 + .02, sl * .28);

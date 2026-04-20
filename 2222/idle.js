@@ -22,37 +22,39 @@ export function setShopOpen(v) { isShopOpen = v; }
 
 // ── UPGRADES ──────────────────────────────────────────────────────────────────
 export const upgrades = {
-  extraJumps:    0,
-  dashDuration:  1,
-  infiniteDash:  false,
-  jumpFactories: 0,
-  dashFactories: 0,
+  extraJumps:       0,
+  dashCooldownLevel: 0,
+  jumpCubes:        0,
+  dashCubes:        0,
+  jumpCubeLevel:    0,
+  dashCubeLevel:    0,
+  glide:            false,
 };
 
 const BASE_PRICES = {
-  dashDuration2: 300,
-  dashDuration3: 1000,
-  infiniteDash:  5000,
-  jumpFactory:   500,
-  dashFactory:   800,
+  glide: 1500,
 };
 
 export function getUpgradePrice(id) {
-  if (id === 'extraJumps')  return Math.round(200 * Math.pow(3, upgrades.extraJumps));
-  if (id === 'jumpFactory') return Math.round(BASE_PRICES.jumpFactory * Math.pow(1.5, upgrades.jumpFactories));
-  if (id === 'dashFactory') return Math.round(BASE_PRICES.dashFactory  * Math.pow(1.5, upgrades.dashFactories));
+  if (id === 'extraJumps')       return Math.round(200  * Math.pow(3,   upgrades.extraJumps));
+  if (id === 'dashCooldown')     return Math.round(250  * Math.pow(2.5, upgrades.dashCooldownLevel));
+  if (id === 'jumpCube')         return Math.round(500  * Math.pow(1.5, upgrades.jumpCubes));
+  if (id === 'dashCube')         return Math.round(800  * Math.pow(1.5, upgrades.dashCubes));
+  if (id === 'upgradeJumpCube')  return Math.round(300  * Math.pow(3,   upgrades.jumpCubeLevel));
+  if (id === 'upgradeDashCube')  return Math.round(300  * Math.pow(3,   upgrades.dashCubeLevel));
   return BASE_PRICES[id] ?? Infinity;
 }
 
 export function buyUpgrade(id) {
   const price = getUpgradePrice(id);
   if (!spendCandies(price)) return false;
-  if (id === 'extraJumps')    { upgrades.extraJumps++; }
-  if (id === 'dashDuration2') { upgrades.dashDuration = Math.max(upgrades.dashDuration, 2); }
-  if (id === 'dashDuration3') { upgrades.dashDuration = Math.max(upgrades.dashDuration, 3); }
-  if (id === 'infiniteDash')  { upgrades.infiniteDash = true; }
-  if (id === 'jumpFactory')   { upgrades.jumpFactories++; }
-  if (id === 'dashFactory')   { upgrades.dashFactories++; }
+  if (id === 'extraJumps')      { upgrades.extraJumps++; }
+  if (id === 'dashCooldown')    { upgrades.dashCooldownLevel++; }
+  if (id === 'jumpCube')        { upgrades.jumpCubes++; }
+  if (id === 'dashCube')        { upgrades.dashCubes++; }
+  if (id === 'upgradeJumpCube') { upgrades.jumpCubeLevel++; }
+  if (id === 'upgradeDashCube') { upgrades.dashCubeLevel++; }
+  if (id === 'glide')           { upgrades.glide = true; }
   return true;
 }
 
@@ -67,97 +69,77 @@ function showFlash(text, gold) {
   flashTimer = 2.2;
 }
 
-// ── SECRET COMBOS ─────────────────────────────────────────────────────────────
-const SECRET_COMBOS = [
-  {
-    id: 'triple_envol',
-    sequence: ['SPACE', 'SPACE', 'SHIFT'],
-    name: 'triple envol',
-    reward: () => {},
-    discovered: false,
-    maxStreak: 3,
-  },
-  {
-    id: 'triple_elan',
-    sequence: ['SHIFT', 'SHIFT', 'SPACE'],
-    name: 'triple élan',
-    reward: () => {},
-    discovered: false,
-    maxStreak: 3,
-  },
-  {
-    id: 'danse_contraires',
-    sequence: ['SPACE', 'SHIFT', 'SHIFT', 'SPACE'],
-    name: 'danse des contraires',
-    reward: () => {},
-    discovered: false,
-    maxStreak: 5,
-  },
-  {
-    id: 'sequence_lunaire',
-    sequence: ['SPACE', 'SPACE', 'SHIFT', 'SPACE', 'SPACE'],
-    name: 'séquence lunaire',
-    reward: () => {},
-    discovered: false,
-    maxStreak: 7,
-  },
-  {
-    id: 'envol_reveur',
-    sequence: ['SPACE', 'SPACE', 'SPACE', 'SHIFT', 'SPACE', 'SPACE', 'SHIFT', 'SPACE'],
-    name: "l'envol du rêveur",
-    reward: () => {},
-    discovered: false,
-    maxStreak: 15,
-  },
-];
+function keyGlyph(k) { return k === 'SPACE' ? '↑' : '→'; }
+function patternLabel(pat) { return pat.map(keyGlyph).join(' '); }
+function patternKey(pat) { return pat.join(','); }
 
-export const discoveredCombos = SECRET_COMBOS.filter(c => c.discovered);
-export function getComboCount() { return discoveredCombos.length; }
+// ── PATTERN DETECTION ─────────────────────────────────────────────────────────
+const MAX_HISTORY = 40;
+const TIME_LIMIT  = 15.0;
+const inputHistory = []; // { key, time }
 
-let activeComboId = null;
+export let currentPattern     = null;
+export let discoveredPatterns = [];
+let repetitions               = 0;
+let patternPosition           = 0; // position dans le motif en cours
 
-// ── INPUT HISTORY ─────────────────────────────────────────────────────────────
-const MAX_SEQ    = 5;
-const TIME_LIMIT = 2.0;
-const history    = []; // { key, time }
+function findRepeatedPattern(keys) {
+  const n = keys.length;
+  for (let L = 8; L >= 6; L--) {
+    if (n < L * 2) continue;
+    const candidate = keys.slice(n - L);
+    const preceding = keys.slice(n - L * 2, n - L);
+    if (candidate.every((k, i) => k === preceding[i])) return candidate;
+  }
+  return null;
+}
+
+function activatePattern(pat) {
+  currentPattern  = pat;
+  repetitions     = 2;
+  patternPosition = 0;
+  comboStreak     = Math.min(20, 1 + Math.log2(repetitions + 1) * 4);
+  const pk = patternKey(pat);
+  if (!discoveredPatterns.some(p => patternKey(p) === pk)) {
+    discoveredPatterns.push(pat);
+    showFlash(`✦ ${patternLabel(pat)} ✦`, true);
+  } else {
+    showFlash(`${patternLabel(pat)}  ×${comboStreak.toFixed(1)}`, false);
+  }
+}
 
 export function recordKey(key, now) {
-  history.push({ key, time: now });
-  // Purge les entrées trop vieilles
-  while (history.length > 0 && now - history[0].time > TIME_LIMIT) history.shift();
-  if (history.length > MAX_SEQ) history.shift();
+  inputHistory.push({ key, time: now });
+  while (inputHistory.length > 0 && now - inputHistory[0].time > TIME_LIMIT) inputHistory.shift();
+  if (inputHistory.length > MAX_HISTORY) inputHistory.shift();
 
-  // Vérification des combos non-découverts
-  for (const combo of SECRET_COMBOS) {
-    if (combo.discovered) continue;
-    const seq = combo.sequence;
-    if (history.length < seq.length) continue;
-    const slice = history.slice(-seq.length);
-    // Toutes les touches dans la fenêtre de temps ?
-    if (now - slice[0].time > TIME_LIMIT) continue;
-    if (slice.every((e, i) => e.key === seq[i])) {
-      combo.discovered = true;
-      discoveredCombos.push(combo);
-      combo.reward();
-      showFlash(`✦ ${combo.name} ✦`, true);
-      return;
+  if (currentPattern) {
+    if (key === currentPattern[patternPosition]) {
+      patternPosition++;
+      if (patternPosition === currentPattern.length) {
+        // Répétition complète !
+        patternPosition = 0;
+        repetitions++;
+        comboStreak = Math.min(20, 1 + Math.log2(repetitions + 1) * 4);
+        comboStreakTimer = COMBO_STREAK_CD;
+        showFlash(`${patternLabel(currentPattern)}  ×${comboStreak.toFixed(1)}`, false);
+      }
+    } else {
+      // Mauvaise touche — tente de détecter un nouveau motif
+      currentPattern  = null;
+      repetitions     = 0;
+      patternPosition = 0;
+      comboStreak     = 1;
+      const keys = inputHistory.map(e => e.key);
+      const pat  = findRepeatedPattern(keys);
+      if (pat) activatePattern(pat);
     }
+    return;
   }
 
-  // Vérification des combos déjà découverts → comboStreak
-  for (const combo of discoveredCombos) {
-    const seq = combo.sequence;
-    if (history.length < seq.length) continue;
-    const slice = history.slice(-seq.length);
-    if (now - slice[0].time > TIME_LIMIT) continue;
-    if (slice.every((e, i) => e.key === seq[i])) {
-      if (activeComboId !== combo.id) { comboStreak = 1; activeComboId = combo.id; }
-      comboStreak = Math.min(combo.maxStreak, comboStreak + 0.5);
-      comboStreakTimer = COMBO_STREAK_CD;
-      showFlash(`combo ×${comboStreak.toFixed(1)}`, false);
-      return;
-    }
-  }
+  const keys = inputHistory.map(e => e.key);
+  const pat  = findRepeatedPattern(keys);
+  if (pat) activatePattern(pat);
 }
 
 // ── UPDATE ────────────────────────────────────────────────────────────────────

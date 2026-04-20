@@ -10,7 +10,7 @@ let _treeObjects    = [];
 let _ballObjects    = [];
 export const _decorObjects = [];
 export let _rocksMesh = null;
-export let _fernsMesh = null;
+export let _fernsMeshes = [];
 export let _grassMesh = null;
 
 function spawnTree(x, z) {
@@ -28,7 +28,7 @@ export function swapTrees(toMode) {
     _treeObjects.forEach(o => scene.remove(o));
     _decorObjects.forEach(({ obj }) => { obj.visible = false; });
     if (_rocksMesh) _rocksMesh.visible = false;
-    if (_fernsMesh) _fernsMesh.visible = false;
+    _fernsMeshes.forEach(m => { m.visible = false; });
     if (_grassMesh) _grassMesh.visible = false;
     if (_ballObjects.length === 0) {
       const allPos = [
@@ -48,7 +48,7 @@ export function swapTrees(toMode) {
     _treeObjects.forEach(o => scene.add(o));
     _decorObjects.forEach(({ obj }) => { obj.visible = true; });
     if (_rocksMesh) _rocksMesh.visible = true;
-    if (_fernsMesh) _fernsMesh.visible = true;
+    _fernsMeshes.forEach(m => { m.visible = true; });
     if (_grassMesh) _grassMesh.visible = true;
   }
 }
@@ -129,6 +129,6 @@ export function populateWorld() {
   // Ground cover — instanced
   _rocksMesh = scatterRocks(50);
   _grassMesh = scatterGrass(750);
-  _fernsMesh = scatterFerns(400);
+  _fernsMeshes = scatterFerns(400);
   scatterFlowers(400);
 }

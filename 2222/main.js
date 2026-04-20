@@ -28,13 +28,32 @@ function refreshShop() {
     const price = getUpgradePrice(id);
     const priceEl = btn.closest('.shop-item').querySelector('[data-price]');
     if (priceEl) priceEl.textContent = `${formatPrice(price)} candies`;
-    const already = (id === 'dashDuration2' && upgrades.dashDuration >= 2)
-                 || (id === 'dashDuration3' && upgrades.dashDuration >= 3)
-                 || (id === 'infiniteDash' && upgrades.infiniteDash);
+
+    const already = id === 'glide' && upgrades.glide;
+
     if (id === 'extraJumps') {
       const nameEl = document.getElementById('jump-item-name');
       if (nameEl) nameEl.textContent = `${2 + upgrades.extraJumps} sauts`;
     }
+    if (id === 'dashCooldown') {
+      const nameEl = document.getElementById('dash-cooldown-name');
+      if (nameEl) nameEl.textContent = `Dash rapide ×${upgrades.dashCooldownLevel + 1}`;
+    }
+    if (id === 'upgradeJumpCube') {
+      const nameEl = document.getElementById('upgrade-jump-cube-name');
+      if (nameEl) nameEl.textContent = `Jump Cube niv.${upgrades.jumpCubeLevel + 1}`;
+      btn.disabled = upgrades.jumpCubes === 0 || c < price;
+      btn.textContent = 'Acheter';
+      return;
+    }
+    if (id === 'upgradeDashCube') {
+      const nameEl = document.getElementById('upgrade-dash-cube-name');
+      if (nameEl) nameEl.textContent = `Dash Cube niv.${upgrades.dashCubeLevel + 1}`;
+      btn.disabled = upgrades.dashCubes === 0 || c < price;
+      btn.textContent = 'Acheter';
+      return;
+    }
+
     btn.disabled = already || c < price;
     btn.textContent = already ? 'Acheté' : 'Acheter';
   });
@@ -44,8 +63,8 @@ document.querySelectorAll('[data-buy]').forEach(btn => {
   btn.addEventListener('click', () => {
     const id = btn.dataset.buy;
     if (buyUpgrade(id)) {
-      if (id === 'jumpFactory') spawnFactory('jump');
-      if (id === 'dashFactory') spawnFactory('dash');
+      if (id === 'jumpCube') spawnFactory('jump');
+      if (id === 'dashCube') spawnFactory('dash');
       refreshShop();
     }
   });

@@ -11,11 +11,10 @@ const outerMat = new THREE.MeshPhongMaterial({
   color: 0xFFF5E4,
   emissive: 0xFFEED0,
   emissiveIntensity: .55,
-  flatShading: true,
   transparent: true,
   opacity: .82,
 });
-const outerForm = new THREE.Mesh(new THREE.IcosahedronGeometry(.55, 1), outerMat);
+const outerForm = new THREE.Mesh(new THREE.SphereGeometry(.55, 32, 24), outerMat);
 outerForm.position.y = .9;
 player.add(outerForm);
 
@@ -24,9 +23,8 @@ const innerMat = new THREE.MeshPhongMaterial({
   color: 0xFFFFFF,
   emissive: 0xFFF8EE,
   emissiveIntensity: 1.1,
-  flatShading: true,
 });
-const innerForm = new THREE.Mesh(new THREE.OctahedronGeometry(.28, 0), innerMat);
+const innerForm = new THREE.Mesh(new THREE.SphereGeometry(.28, 24, 16), innerMat);
 innerForm.position.y = .9;
 player.add(innerForm);
 
@@ -158,7 +156,6 @@ let spaceWasDown = false;
 
 // ── DASH ──────────────────────────────────────────────────────────────────────
 const DASH_DUR   = 0.32;
-const DASH_CD    = 0.25;
 let dashCooldown = 0;
 let dashTimer    = 0;
 let isDashing    = false;
@@ -174,7 +171,7 @@ function triggerDash() {
   if (dashCooldown <= 0 && !isDashing) {
     isDashing    = true;
     dashTimer    = 0;
-    dashCooldown = DASH_CD;
+    dashCooldown = 1.2 * Math.pow(0.65, upgrades.dashCooldownLevel);
     dashDirX     = lastMoveX;
     dashDirZ     = lastMoveZ;
     addCandies(1);
@@ -215,14 +212,13 @@ export function movePlayer(dt) {
   // ── DASH ────────────────────────────────────────────────────────────────────
   dashCooldown = Math.max(0, dashCooldown - dt);
   const shiftDown = !!(keys['ShiftLeft'] || keys['ShiftRight']);
-  if (upgrades.infiniteDash && shiftDown && !isDashing && dashCooldown <= 0) triggerDash();
-  else if (shiftDown && !shiftWasDown) triggerDash();
+  if (shiftDown && !shiftWasDown) triggerDash();
   shiftWasDown = shiftDown;
 
   // ── DÉPLACEMENT HORIZONTAL ──────────────────────────────────────────────────
   if (isDashing) {
     dashTimer += dt;
-    const progress = Math.min(1, dashTimer / (DASH_DUR * upgrades.dashDuration));
+    const progress = Math.min(1, dashTimer / DASH_DUR);
     if (progress >= 1) {
       isDashing = false;
     } else {
@@ -246,7 +242,11 @@ export function movePlayer(dt) {
   // ── PHYSIQUE VERTICALE ──────────────────────────────────────────────────────
   const groundY = H(player.position.x, player.position.z);
   if (!isOnGround) {
-    velocityY -= 22 * dt;
+    if (upgrades.glide && spaceDown && velocityY < 0) {
+      velocityY = Math.max(velocityY - 4 * dt, -1.2);
+    } else {
+      velocityY -= 22 * dt;
+    }
     player.position.y += velocityY * dt;
     if (player.position.y <= groundY) {
       player.position.y = groundY;

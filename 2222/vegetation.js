@@ -55,31 +55,41 @@ export function scatterGrass(count) {
 
 export function scatterFerns(count) {
   const LEAVES   = count * 4;
-  const geo      = new THREE.CircleGeometry(1, 6);
+  const geo      = new THREE.CircleGeometry(1, 7);
   const fernCols = [0x2A7A20, 0x3A8A28, 0x1A6018, 0x4A9A30, 0x228830, 0x3A7025];
-  const mesh     = new THREE.InstancedMesh(geo,
-    new THREE.MeshPhongMaterial({ side: THREE.DoubleSide, flatShading: true }), LEAVES);
+  const mat      = new THREE.MeshPhongMaterial({ side: THREE.DoubleSide, flatShading: true });
+  const ANGLES   = [0, Math.PI / 3, Math.PI * 2 / 3];
+  const meshes   = ANGLES.map(() => new THREE.InstancedMesh(geo, mat, LEAVES));
+
   let idx = 0;
   for (let p = 0; p < count; p++) {
     const px = rr(-68, 68), pz = rr(-68, 68), py = H(px, pz);
     const n  = 3 + Math.floor(Math.random() * 6);
     for (let l = 0; l < n && idx < LEAVES; l++) {
-      const lr  = rr(.5, 1.8);
+      const lr  = rr(.5, 1.8) * 0.54;
       const ang = (l / n) * Math.PI * 2;
-      _dummy.position.set(px + Math.cos(ang)*rr(.2,1.0), py + rr(.1,.7), pz + Math.sin(ang)*rr(.2,1.0));
-      _dummy.rotation.set(rr(-.7,.1), Math.random()*Math.PI*2, rr(-.4,.4));
-      _dummy.scale.setScalar(lr);
-      _dummy.updateMatrix();
-      mesh.setMatrixAt(idx, _dummy.matrix);
-      mesh.setColorAt(idx, new THREE.Color(fernCols[Math.floor(Math.random()*fernCols.length)]));
+      const bx  = px + Math.cos(ang) * rr(.2, 1.0);
+      const by  = py + rr(.1, .7);
+      const bz  = pz + Math.sin(ang) * rr(.2, 1.0);
+      const col = new THREE.Color(fernCols[Math.floor(Math.random() * fernCols.length)]);
+      ANGLES.forEach((ry, mi) => {
+        _dummy.position.set(bx, by, bz);
+        _dummy.rotation.set(-0.3, ry, 0);
+        _dummy.scale.setScalar(lr);
+        _dummy.updateMatrix();
+        meshes[mi].setMatrixAt(idx, _dummy.matrix);
+        meshes[mi].setColorAt(idx, col);
+      });
       idx++;
     }
   }
-  mesh.count = idx;
-  mesh.instanceMatrix.needsUpdate = true;
-  if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-  scene.add(mesh);
-  return mesh;
+  meshes.forEach(m => {
+    m.count = idx;
+    m.instanceMatrix.needsUpdate = true;
+    if (m.instanceColor) m.instanceColor.needsUpdate = true;
+    scene.add(m);
+  });
+  return meshes;
 }
 
 export function scatterFlowers(count) {

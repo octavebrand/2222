@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import { scene, H, isFreeSpot, occupiedPositions } from './world.js';
-import { addCandies } from './idle.js';
+import { addCandies, upgrades } from './idle.js';
 
-const jumpFactories = [];
-const dashFactories = [];
+const jumpCubes = [];
+const dashCubes = [];
 
 function randSpot() {
   let x, z;
@@ -31,28 +31,26 @@ export function spawnFactory(type) {
   if (type === 'jump') {
     let velY = 0, onGround = true;
     entry.velY = velY; entry.onGround = onGround;
-    jumpFactories.push(entry);
+    jumpCubes.push(entry);
   } else {
     entry.dashDir  = Math.random() * Math.PI * 2;
     entry.dashing  = false;
     entry.dashTimer = 0;
-    dashFactories.push(entry);
+    dashCubes.push(entry);
   }
 }
 
 export function updateFactories(dt, now) {
-  for (const f of jumpFactories) {
-    // Pulse
+  for (const f of jumpCubes) {
     const pulse = 1 + Math.sin(now * 2.5 + f.group.position.x) * 0.12;
     f.box.scale.setScalar(pulse);
 
-    // Physique saut
     f.timer += dt;
     if (f.timer >= 1 && f.onGround) {
       f.timer    = 0;
       f.velY     = 5;
       f.onGround = false;
-      addCandies(1);
+      addCandies(Math.pow(2, upgrades.jumpCubeLevel));
     }
     if (!f.onGround) {
       f.velY -= 18 * dt;
@@ -62,8 +60,7 @@ export function updateFactories(dt, now) {
     }
   }
 
-  for (const f of dashFactories) {
-    // Pulse
+  for (const f of dashCubes) {
     const pulse = 1 + Math.sin(now * 3.0 + f.group.position.z) * 0.12;
     f.box.scale.setScalar(pulse);
 
@@ -73,7 +70,7 @@ export function updateFactories(dt, now) {
       f.dashing   = true;
       f.dashTimer = 0;
       f.dashDir   = Math.random() * Math.PI * 2;
-      addCandies(1);
+      addCandies(Math.pow(2, upgrades.dashCubeLevel));
     }
     if (f.dashing) {
       f.dashTimer += dt;
