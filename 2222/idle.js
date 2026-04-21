@@ -65,7 +65,7 @@ export function buyUpgrade(id) {
 const comboFlashEl = document.getElementById('combo-flash');
 let flashTimer = 0;
 
-function showFlash(text, gold) {
+export function showFlash(text, gold) {
   comboFlashEl.textContent = text;
   comboFlashEl.style.color = gold ? 'rgba(255, 220, 80, 0.95)' : 'rgba(255,255,255,0.85)';
   comboFlashEl.style.opacity = '1';
@@ -124,7 +124,7 @@ export function recordKey(key, now) {
         patternPosition = 0;
         repetitions++;
         comboStreak = Math.min(20, 1 + Math.log2(repetitions + 1) * 4);
-        comboStreakTimer = 20 * Math.pow(0.7, upgrades.comboCooldownLevel);
+        comboStreakTimer = 20 * Math.pow(1.5, upgrades.comboCooldownLevel);
         showFlash(`${patternLabel(currentPattern)}  ×${comboStreak.toFixed(1)}`, false);
       }
     } else {
