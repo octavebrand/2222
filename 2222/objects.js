@@ -90,10 +90,10 @@ export function makeColumn(x, z) {
 }
 
 // ── TURRELL PORTALS ───────────────────────────────────────────────────────────
-export function makePortal(x, z) {
+export function makePortal(x, z, color) {
   const g   = new THREE.Group();
   const W   = rr(2.8, 5), H2 = rr(4, 7.5);
-  const col = rp([0x1A3A9A, 0xFF6611, 0x22AA66, 0xFF2255, 0x7733CC, 0xFFBB11, 0x33CCFF]);
+  const col = color !== undefined ? color : rp([0x1A3A9A, 0xFF6611, 0x22AA66, 0xFF2255, 0x7733CC, 0xFFBB11, 0x33CCFF]);
   const sm  = mat(0xDDD5C5);
 
   [-W/2, W/2].forEach(px => {
@@ -121,7 +121,7 @@ export function makePortal(x, z) {
   g.rotation.y = Math.random() * Math.PI * 2;
   put(g, x, z);
   enableShadows(g);
-  return g;
+  return { group: g, plane, pl };
 }
 
 // ── RUINED TEMPLES ────────────────────────────────────────────────────────────

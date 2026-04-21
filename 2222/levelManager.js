@@ -1,6 +1,7 @@
 import { scene, H } from './world.js';
 import { npcs, setLevelCallbacks } from './npc.js';
 import { getPlayer } from './player.js';
+import { setActiveLevel } from './portals.js';
 import * as level1  from './levels/level1.js';
 import * as level2  from './levels/level2.js';
 
@@ -40,6 +41,7 @@ export async function loadLevel(index) {
 
   currentModule.load(scene);
   applyAtmosphere(currentModule.atmosphere);
+  setActiveLevel(currentLevel);
 
   const player = getPlayer();
   player.position.set(0, H(0, 0), 0);

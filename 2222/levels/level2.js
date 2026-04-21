@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { rr, isFreeSpot, occupiedPositions, scene, H } from '../world.js';
 import { terrainMesh_ } from '../world.js';
-import { makeColumn, makePortal } from '../objects.js';
+import { makeColumn } from '../objects.js';
 import { makeRedBall } from '../npc.js';
 
 export const atmosphere = {
@@ -44,14 +44,6 @@ export function load(_scene) {
     ball.position.set(x, H(x, z) + r + dy, z);
     add(ball);
     occupiedPositions.push({ x, z });
-  }
-
-  // 6 portails
-  for (let i = 0; i < 6; i++) {
-    const a = i / 6 * Math.PI * 2 + Math.random() * .4;
-    const px = Math.cos(a) * rr(18, 50), pz = Math.sin(a) * rr(18, 50);
-    occupiedPositions.push({ x: px, z: pz });
-    add(makePortal(px, pz));
   }
 
   // 15 colonnes

@@ -1,11 +1,12 @@
-import { renderer, scene, camera } from './world.js';
+import { renderer, scene, camera, H, rr, isFreeSpot, occupiedPositions } from './world.js';
 import { updateDayNight, clouds, ambLight }      from './sky.js';
 import { movePlayer, applyCamera,
          animatePlayerBob, getPlayer }           from './player.js';
 import { updateNPCProximity, updateNPCs,
          danceMode }                             from './npc.js';
 import { updateStreaks }                          from './streaks.js';
-import { loadLevel, nextLevel, prevLevel } from './levelManager.js';
+import { loadLevel, nextLevel, prevLevel, currentLevel } from './levelManager.js';
+import { spawnAllPortals, updatePortals }                from './portals.js';
 import { updateBeat, beatSin }                   from './beat.js';
 import { animateVegetation }                     from './vegetation.js';
 import { getCandies, getMultiplicateur, updateIdle,
@@ -15,7 +16,9 @@ import { spawnFactory, updateFactories }             from './factories.js';
 
 window._renderer = renderer;
 
-loadLevel(0);
+loadLevel(0).then(() => {
+  spawnAllPortals(scene, H, rr, isFreeSpot, occupiedPositions);
+});
 
 // ── SHOP ──────────────────────────────────────────────────────────────────────
 const shopEl = document.getElementById('shop');
@@ -132,6 +135,7 @@ function loop(t) {
   prevDanceMode = danceMode;
 
   const playerPos = getPlayer().position;
+  updatePortals(playerPos, currentLevel, (levelIndex) => loadLevel(levelIndex), dt);
   updateNPCs(dt, now, playerPos);
   updateNPCProximity();
 

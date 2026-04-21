@@ -1,5 +1,5 @@
 import { rr, isFreeSpot, occupiedPositions, scene } from '../world.js';
-import { makeTree, makeColumn, makePortal, makeTemple,
+import { makeTree, makeColumn, makeTemple,
          makeSpiralPlant, makeMirror, makeStairway, makeScreen, makeColorBall } from '../objects.js';
 import { scatterGrass, scatterFerns, scatterFlowers, scatterRocks } from '../vegetation.js';
 import { makeGoddess, makePortalNPC, makeRedBall } from '../npc.js';
@@ -71,12 +71,6 @@ export function swapTrees(toMode) {
 export function load(_scene) {
   const pnp = findFreeSpot(-60, 60, 8);
   const portalNpc = makePortalNPC(pnp.x, pnp.z);
-
-  for (let i = 0; i < 10; i++) {
-    const a = i / 10 * Math.PI * 2 + Math.random() * .4;
-    const px = Math.cos(a) * rr(18, 55), pz = Math.sin(a) * rr(18, 55);
-    track(makePortal(px, pz), px, pz);
-  }
 
   for (let i = 0; i < 4; i++) {
     const tx = rr(-60, 60), tz = rr(-60, 60);
