@@ -57,6 +57,8 @@ export function updateStreaks(dt) {
     s.glow.material.opacity = Math.max(0, opacity * .22);
     s.g.position.addScaledVector(s.dir, s.speed * dt);
     if (s.life >= s.maxLife) {
+      s.mesh.geometry.dispose(); s.mesh.material.dispose();
+      s.glow.geometry.dispose(); s.glow.material.dispose();
       scene.remove(s.g);
       streaks.splice(i, 1);
     }

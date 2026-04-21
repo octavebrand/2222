@@ -1,10 +1,15 @@
 import { scene, H } from './world.js';
-import { npcs }     from './npc.js';
+import { npcs, setLevelCallbacks } from './npc.js';
 import { getPlayer } from './player.js';
 import * as level1  from './levels/level1.js';
 import * as level2  from './levels/level2.js';
 
 const LEVELS = [level1, level2];
+
+setLevelCallbacks(
+  () => loadLevel((currentLevel + 1) % LEVELS.length),
+  () => loadLevel((currentLevel - 1 + LEVELS.length) % LEVELS.length)
+);
 
 export let currentLevel = 0;
 let currentModule       = null;

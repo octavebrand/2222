@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { rr, isFreeSpot, occupiedPositions, scene, H } from '../world.js';
 import { terrainMesh_ } from '../world.js';
 import { makeColumn, makePortal } from '../objects.js';
+import { makeRedBall } from '../npc.js';
 
 export const atmosphere = {
   fogColor:     0x8899CC,
@@ -14,6 +15,7 @@ export const atmosphere = {
 const COLS = [0xFFEE44, 0x44DDFF, 0xFF88AA, 0x88FF44, 0xAA44FF, 0xFFAA22, 0x44FFCC, 0xFFFFAA];
 const _objects = [];
 let _origTerrainMat = null;
+let _redBallNPC = null;
 const _blueMat = new THREE.MeshPhongMaterial({ color: 0xBBCCFF, emissive: 0x6688FF, emissiveIntensity: 0.12, flatShading: true });
 
 function add(obj) { scene.add(obj); _objects.push(obj); return obj; }
@@ -33,7 +35,7 @@ export function load(_scene) {
   // 250 boules colorées
   for (let i = 0; i < 250; i++) {
     const x = rr(-70, 70), z = rr(-70, 70);
-    const r = rr(0.3, 4.5), dy = rr(0, 8);
+    const r = rr(0.2, 1.8), dy = rr(0, 8);
     const col = COLS[Math.floor(Math.random() * COLS.length)];
     const ball = new THREE.Mesh(
       new THREE.SphereGeometry(r, 24, 16),
@@ -57,6 +59,8 @@ export function load(_scene) {
     const { x, z } = findFreeSpot(-65, 65, 3);
     add(makeColumn(x, z));
   }
+
+  _redBallNPC = makeRedBall(rr(-40, 40), rr(-40, 40));
 }
 
 export function unload(_scene) {
@@ -64,7 +68,28 @@ export function unload(_scene) {
     terrainMesh_.material = _origTerrainMat;
     _origTerrainMat = null;
   }
-  _objects.forEach(o => scene.remove(o));
+  if (_redBallNPC) {
+    _redBallNPC.mesh.traverse(child => {
+      if (!child.isMesh) return;
+      if (child.geometry) child.geometry.dispose();
+      if (child.material) {
+        if (Array.isArray(child.material)) child.material.forEach(m => m.dispose());
+        else child.material.dispose();
+      }
+    });
+    scene.remove(_redBallNPC.mesh);
+    _redBallNPC = null;
+  }
+  _objects.forEach(o => {
+    o.traverse(child => {
+      if (child.isMesh) {
+        child.geometry.dispose();
+        if (Array.isArray(child.material)) child.material.forEach(m => m.dispose());
+        else child.material.dispose();
+      }
+    });
+    scene.remove(o);
+  });
   _objects.length = 0;
   occupiedPositions.length = 0;
 }

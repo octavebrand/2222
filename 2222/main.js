@@ -13,6 +13,8 @@ import { getCandies, getMultiplicateur, updateIdle,
          isShopOpen, setShopOpen }                  from './idle.js';
 import { spawnFactory, updateFactories }             from './factories.js';
 
+window._renderer = renderer;
+
 loadLevel(0);
 
 // ── SHOP ──────────────────────────────────────────────────────────────────────
@@ -100,7 +102,8 @@ window.addEventListener('keydown', e => {
 // Couleur ambiante de base — sauvegardée pour le danceMode
 const _ambientBase = ambLight.color.clone();
 
-let prevT = 0;
+let prevT         = 0;
+let prevDanceMode = false;
 
 function loop(t) {
   requestAnimationFrame(loop);
@@ -118,17 +121,15 @@ function loop(t) {
   if (danceMode) {
     animatePlayerBob(dt);
     animateVegetation();
-    // Fog qui pulse au BPM — léger changement de distance
     scene.fog.far  = 140 + beatSin() * 18;
     scene.fog.near = 40  + beatSin() * 6;
-    // Lumière ambiante plus chaude et orange
     ambLight.color.setHex(0xFF8844);
-  } else {
-    // Fog stable
+  } else if (prevDanceMode) {
+    // Retour au fog stable — seulement à la transition
     scene.fog.far  = 140;
     scene.fog.near = 40;
-    // Lumière ambiante normale (gérée par le cycle jour/nuit)
   }
+  prevDanceMode = danceMode;
 
   const playerPos = getPlayer().position;
   updateNPCs(dt, now, playerPos);

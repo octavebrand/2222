@@ -13,6 +13,17 @@ function randSpot() {
   return { x, z };
 }
 
+function disposeObject(obj) {
+  obj.traverse(child => {
+    if (!child.isMesh) return;
+    if (child.geometry) child.geometry.dispose();
+    if (child.material) {
+      if (Array.isArray(child.material)) child.material.forEach(m => m.dispose());
+      else child.material.dispose();
+    }
+  });
+}
+
 function makeFactoryMesh(color) {
   const g   = new THREE.Group();
   const mat = new THREE.MeshPhongMaterial({ color, emissive: color, emissiveIntensity: 0.6, flatShading: true });
@@ -38,6 +49,13 @@ export function spawnFactory(type) {
     entry.dashTimer = 0;
     dashCubes.push(entry);
   }
+}
+
+export function clearFactories() {
+  for (const f of jumpCubes) { disposeObject(f.group); scene.remove(f.group); }
+  for (const f of dashCubes) { disposeObject(f.group); scene.remove(f.group); }
+  jumpCubes.length = 0;
+  dashCubes.length = 0;
 }
 
 export function updateFactories(dt, now) {

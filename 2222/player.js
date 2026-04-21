@@ -171,7 +171,7 @@ function triggerDash() {
   if (dashCooldown <= 0 && !isDashing) {
     isDashing    = true;
     dashTimer    = 0;
-    dashCooldown = 1.2 * Math.pow(0.65, upgrades.dashCooldownLevel);
+    dashCooldown = 0.45 * Math.pow(0.65, upgrades.dashCooldownLevel);
     dashDirX     = lastMoveX;
     dashDirZ     = lastMoveZ;
     addCandies(1);

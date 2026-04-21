@@ -19,6 +19,7 @@ const _decorObjects = [];
 let _rocksMesh      = null;
 let _fernsMeshes    = [];
 let _grassMesh      = null;
+let _redBallNPC     = null;
 
 function spawnTree(x, z) {
   const obj = makeTree(x, z);
@@ -82,7 +83,7 @@ export function load(_scene) {
     track(makeTemple(tx, tz), tx, tz);
   }
 
-  makeRedBall(rr(-40, 40), rr(-40, 40));
+  _redBallNPC = makeRedBall(rr(-40, 40), rr(-40, 40));
 
   for (let c = 0; c < 8; c++) {
     const cx = rr(-58, 58), cz = rr(-58, 58);
@@ -129,14 +130,28 @@ export function load(_scene) {
   scatterFlowers(400);
 }
 
-export function unload(_scene) {
-  _treeObjects.forEach(o => scene.remove(o));
-  _ballObjects.forEach(o => scene.remove(o));
-  _decorObjects.forEach(({ obj }) => scene.remove(obj));
+function disposeObject(obj) {
+  if (obj.geometry) obj.geometry.dispose();
+  if (obj.material) {
+    if (Array.isArray(obj.material)) obj.material.forEach(m => m.dispose());
+    else obj.material.dispose();
+  }
+}
 
-  if (_rocksMesh) scene.remove(_rocksMesh);
-  _fernsMeshes.forEach(m => scene.remove(m));
-  if (_grassMesh) scene.remove(_grassMesh);
+function disposeGroup(obj) {
+  obj.traverse(child => { if (child.isMesh) disposeObject(child); });
+  scene.remove(obj);
+}
+
+export function unload(_scene) {
+  _treeObjects.forEach(o => disposeGroup(o));
+  _ballObjects.forEach(o => disposeGroup(o));
+  _decorObjects.forEach(({ obj }) => disposeGroup(obj));
+
+  if (_rocksMesh) { disposeObject(_rocksMesh); scene.remove(_rocksMesh); }
+  _fernsMeshes.forEach(m => { disposeObject(m); scene.remove(m); });
+  if (_grassMesh) { disposeObject(_grassMesh); scene.remove(_grassMesh); }
+  if (_redBallNPC) { disposeGroup(_redBallNPC.mesh); _redBallNPC = null; }
 
   _treeObjects.length  = 0;
   _ballObjects.length  = 0;
