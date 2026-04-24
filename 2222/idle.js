@@ -1,4 +1,4 @@
-export let candies    = 10000000;
+export let candies    = 0;
 let comboStreak       = 1;
 let comboStreakTimer  = 0;
 
@@ -33,16 +33,16 @@ export const upgrades = {
 };
 
 const BASE_PRICES = {
-  glide: 1500,
+  glide: 2500,
 };
 
 export function getUpgradePrice(id) {
-  if (id === 'extraJumps')       return Math.round(200  * Math.pow(3,   upgrades.extraJumps));
-  if (id === 'dashCooldown')     return Math.round(250  * Math.pow(2.5, upgrades.dashCooldownLevel));
-  if (id === 'jumpCube')         return Math.round(500  * Math.pow(1.5, upgrades.jumpCubes));
-  if (id === 'dashCube')         return Math.round(800  * Math.pow(1.5, upgrades.dashCubes));
-  if (id === 'upgradeJumpCube')  return Math.round(300  * Math.pow(3,   upgrades.jumpCubeLevel));
-  if (id === 'upgradeDashCube')  return Math.round(300  * Math.pow(3,   upgrades.dashCubeLevel));
+  if (id === 'extraJumps')       return Math.round(50  * Math.pow(3,   upgrades.extraJumps));
+  if (id === 'dashCooldown')     return Math.round(50  * Math.pow(2.5, upgrades.dashCooldownLevel));
+  if (id === 'jumpCube')         return Math.round(250  * Math.pow(1.15, upgrades.jumpCubes)  * Math.pow(2.5, upgrades.jumpCubeLevel));
+  if (id === 'dashCube')         return Math.round(300  * Math.pow(1.15, upgrades.dashCubes)  * Math.pow(2.5, upgrades.dashCubeLevel));
+  if (id === 'upgradeJumpCube')  return Math.round(800  * Math.pow(3,   upgrades.jumpCubeLevel));
+  if (id === 'upgradeDashCube')  return Math.round(700  * Math.pow(3,   upgrades.dashCubeLevel));
   if (id === 'comboCooldown') return Math.round(1000 * Math.pow(4, upgrades.comboCooldownLevel));
   return BASE_PRICES[id] ?? Infinity;
 }
@@ -91,6 +91,7 @@ function findRepeatedPattern(keys) {
   for (let L = 8; L >= 6; L--) {
     if (n < L * 2) continue;
     const candidate = keys.slice(n - L);
+    if (new Set(candidate).size < 2) continue; // pas de combo sur une seule touche répétée
     const preceding = keys.slice(n - L * 2, n - L);
     if (candidate.every((k, i) => k === preceding[i])) return candidate;
   }
@@ -99,9 +100,9 @@ function findRepeatedPattern(keys) {
 
 function activatePattern(pat) {
   currentPattern  = pat;
-  repetitions     = 2;
+  repetitions     = 1;
   patternPosition = 0;
-  comboStreak     = Math.min(20, 1 + Math.log2(repetitions + 1) * 4);
+  comboStreak     = Math.min(20, 2 + Math.floor(Math.log2(repetitions)));
   const pk = patternKey(pat);
   if (!discoveredPatterns.some(p => patternKey(p) === pk)) {
     discoveredPatterns.push(pat);
@@ -123,7 +124,7 @@ export function recordKey(key, now) {
         // Répétition complète !
         patternPosition = 0;
         repetitions++;
-        comboStreak = Math.min(20, 1 + Math.log2(repetitions + 1) * 4);
+        comboStreak = Math.min(20, 2 + Math.floor(Math.log2(repetitions)));
         comboStreakTimer = 20 * Math.pow(1.5, upgrades.comboCooldownLevel);
         showFlash(`${patternLabel(currentPattern)}  ×${comboStreak.toFixed(1)}`, false);
       }

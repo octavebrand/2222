@@ -1,8 +1,14 @@
 import * as THREE from 'three';
-import { scene, H, rr, rp, mat, enableShadows, put } from './world.js';
+import { scene, rr, rp, mat, enableShadows, occupiedPositions } from './world.js';
+
+function putA(obj, x, z, dy, hFn) {
+  obj.position.set(x, hFn(x, z) + (dy || 0), z);
+  scene.add(obj);
+  occupiedPositions.push({ x, z });
+}
 
 // ── DOUANIER ROUSSEAU TREES ───────────────────────────────────────────────────
-export function makeTree(x, z) {
+export function makeTree(x, z, heightFn) {
   const g   = new THREE.Group();
   const tH  = rr(4, 10);
   const tR  = rr(.18, .40);
@@ -44,13 +50,13 @@ export function makeTree(x, z) {
     g.add(leaf);
   }
 
-  put(g, x, z);
+  putA(g, x, z, 0, heightFn);
   enableShadows(g);
   return g;
 }
 
 // ── COLOR BALL ────────────────────────────────────────────────────────────────
-export function makeColorBall(x, z) {
+export function makeColorBall(x, z, heightFn) {
   const g      = new THREE.Group();
   const radius = rr(0.4, 2.2);
   const col    = rp([0xFFEE44, 0x44DDFF, 0xFF88AA, 0x88FF44, 0xAA44FF, 0xFFAA22, 0x44FFCC, 0xFFFFAA]);
@@ -59,12 +65,12 @@ export function makeColorBall(x, z) {
     new THREE.MeshPhongMaterial({ color: col, flatShading: true })
   );
   g.add(ball);
-  put(g, x, z, radius + rr(0, 18));
+  putA(g, x, z, radius + rr(0, 18), heightFn);
   return g;
 }
 
 // ── COLUMNS ───────────────────────────────────────────────────────────────────
-export function makeColumn(x, z) {
+export function makeColumn(x, z, heightFn) {
   const g      = new THREE.Group();
   const h      = rr(3, 9), r = rr(.22, .55);
   const broken = Math.random() > .45;
@@ -84,13 +90,13 @@ export function makeColumn(x, z) {
     g.add(base);
   }
   g.rotation.y = Math.random() * Math.PI * 2;
-  put(g, x, z);
+  putA(g, x, z, 0, heightFn);
   enableShadows(g);
   return g;
 }
 
 // ── TURRELL PORTALS ───────────────────────────────────────────────────────────
-export function makePortal(x, z, color) {
+export function makePortal(x, z, color, heightFn) {
   const g   = new THREE.Group();
   const W   = rr(2.8, 5), H2 = rr(4, 7.5);
   const col = color !== undefined ? color : rp([0x1A3A9A, 0xFF6611, 0x22AA66, 0xFF2255, 0x7733CC, 0xFFBB11, 0x33CCFF]);
@@ -119,13 +125,13 @@ export function makePortal(x, z, color) {
   g.add(pl);
 
   g.rotation.y = Math.random() * Math.PI * 2;
-  put(g, x, z);
+  putA(g, x, z, 0, heightFn);
   enableShadows(g);
   return { group: g, plane, pl };
 }
 
 // ── RUINED TEMPLES ────────────────────────────────────────────────────────────
-export function makeTemple(cx, cz) {
+export function makeTemple(cx, cz, heightFn) {
   const g       = new THREE.Group();
   const cols    = 4 + Math.floor(Math.random() * 3);
   const rows    = 2;
@@ -196,14 +202,14 @@ export function makeTemple(cx, cz) {
   }
 
   g.rotation.y = Math.random() * Math.PI * 2;
-  g.position.set(cx, H(cx, cz), cz);
+  g.position.set(cx, heightFn(cx, cz), cz);
   scene.add(g);
   enableShadows(g);
   return g;
 }
 
 // ── SPIRAL PLANT ──────────────────────────────────────────────────────────────
-export function makeSpiralPlant(x, z) {
+export function makeSpiralPlant(x, z, heightFn) {
   const g     = new THREE.Group();
   const turns = 3 + Math.floor(Math.random() * 3);
   const col   = rp([0x2A7A30, 0x3A8A20, 0x1A6A25, 0x4A9A30]);
@@ -221,12 +227,12 @@ export function makeSpiralPlant(x, z) {
     leaf.rotation.set(-.3, ang, -.2);
     g.add(leaf);
   }
-  put(g, x, z);
+  putA(g, x, z, 0, heightFn);
   return g;
 }
 
 // ── MIRROR ────────────────────────────────────────────────────────────────────
-export function makeMirror(x, z) {
+export function makeMirror(x, z, heightFn) {
   const g    = new THREE.Group();
   const aged = Math.random() > .5;
   const W    = rr(1.2, 2.2), H2 = rr(1.8, 3.2);
@@ -267,12 +273,12 @@ export function makeMirror(x, z) {
     }
   }
   g.rotation.y = Math.random() * Math.PI * 2;
-  put(g, x, z);
+  putA(g, x, z, 0, heightFn);
   return g;
 }
 
 // ── STAIRWAY ──────────────────────────────────────────────────────────────────
-export function makeStairway(x, z) {
+export function makeStairway(x, z, heightFn) {
   const g      = new THREE.Group();
   const steps  = 6 + Math.floor(Math.random() * 8);
   const sw     = rr(2, 4), sh = rr(.22, .38), sd = rr(.45, .7);
@@ -305,12 +311,135 @@ export function makeStairway(x, z) {
   }
   g.rotation.y = Math.random() * Math.PI * 2;
   g.rotation.x = rr(-.05, .05);
-  put(g, x, z);
+  putA(g, x, z, 0, heightFn);
+  return g;
+}
+
+// ── LEVEL 4 EXCLUSIVES ────────────────────────────────────────────────────────
+
+export function makeBuriedArch(x, z, heightFn) {
+  const g       = new THREE.Group();
+  const archMat = () => new THREE.MeshPhongMaterial({
+    color: rp([0x3A3530, 0x2A2520, 0x4A4035]), flatShading: true
+  });
+  const spacing = rr(1.8, 3.2);
+
+  // Deux demi-colonnes qui sortent du sol
+  [-spacing / 2, spacing / 2].forEach(ox => {
+    const col = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.35, 2, 8), archMat());
+    col.position.set(ox, 1, 0);
+    g.add(col);
+  });
+
+  // Arc simulé par 8 cylindres en demi-cercle
+  const arcR = spacing / 2;
+  for (let i = 0; i < 8; i++) {
+    const a   = (i / 7) * Math.PI;
+    const seg = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.6, 6), archMat());
+    seg.position.set(Math.cos(a) * arcR, 2 + Math.sin(a) * arcR, 0);
+    seg.rotation.z = a - Math.PI / 2;
+    g.add(seg);
+  }
+
+  g.rotation.y = Math.random() * Math.PI * 2;
+  g.position.set(x, heightFn(x, z) - 1.5, z);
+  scene.add(g);
+  return g;
+}
+
+export function makeMedusa(x, z, heightFn) {
+  const g     = new THREE.Group();
+  const bodyR = rr(0.8, 1.8);
+  const body  = new THREE.Mesh(
+    new THREE.IcosahedronGeometry(bodyR, 1),
+    new THREE.MeshPhongMaterial({
+      color: 0x8844CC, emissive: 0x6622AA, emissiveIntensity: 0.6,
+      transparent: true, opacity: 0.65, flatShading: true
+    })
+  );
+  g.add(body);
+
+  for (let i = 0; i < 6; i++) {
+    const tLen = rr(1.5, 3.5);
+    const t    = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.04, 0.01, tLen, 4),
+      new THREE.MeshPhongMaterial({ color: 0x6622AA, flatShading: true })
+    );
+    const a = (i / 6) * Math.PI * 2;
+    t.position.set(Math.cos(a) * bodyR * 0.5, -bodyR - tLen * 0.5, Math.sin(a) * bodyR * 0.5);
+    t.rotation.x = rr(-0.3, 0.3);
+    t.rotation.z = rr(-0.3, 0.3);
+    g.add(t);
+  }
+
+  const baseY = heightFn(x, z) + rr(2, 6);
+  g.position.set(x, baseY, z);
+  g.userData.floatPhase = Math.random() * Math.PI * 2;
+  g.userData.floatSpeed = rr(0.3, 0.7);
+  g.userData.floatAmp   = rr(0.3, 0.8);
+  g.userData.baseY      = baseY;
+  scene.add(g);
+  return g;
+}
+
+export function makeCoral(x, z, heightFn) {
+  const g     = new THREE.Group();
+  const cols  = [0xCC3355, 0xDD4444, 0xBB2244, 0xCC5533];
+  const cMat  = () => new THREE.MeshPhongMaterial({ color: rp(cols), flatShading: true });
+  const stemH = rr(1.5, 3.5);
+
+  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.18, stemH, 5), cMat());
+  stem.position.y = stemH * 0.5;
+  g.add(stem);
+
+  const branchCount = 4 + Math.floor(Math.random() * 2);
+  for (let i = 0; i < branchCount; i++) {
+    const bLen   = rr(0.7, 1.6);
+    const branch = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.09, bLen, 5), cMat());
+    const a  = (i / branchCount) * Math.PI * 2;
+    const bY = stemH * rr(0.35, 0.85);
+    branch.rotation.z = Math.PI / 4;
+    branch.rotation.y = a;
+    branch.position.set(Math.cos(a) * bLen * 0.35, bY + bLen * 0.35, Math.sin(a) * bLen * 0.35);
+    g.add(branch);
+  }
+
+  putA(g, x, z, 0, heightFn);
+  return g;
+}
+
+export function makeAnemone(x, z, heightFn) {
+  const g        = new THREE.Group();
+  const cols     = [0xFF6633, 0xFFAA22, 0xFF4422];
+  const petalCount = 8 + Math.floor(Math.random() * 3);
+  const radius   = rr(0.5, 1.4);
+
+  for (let i = 0; i < petalCount; i++) {
+    const a     = (i / petalCount) * Math.PI * 2;
+    const petal = new THREE.Mesh(
+      new THREE.ConeGeometry(radius * 0.35, radius, 6),
+      new THREE.MeshPhongMaterial({ color: rp(cols), flatShading: true })
+    );
+    petal.position.set(Math.cos(a) * radius * 0.45, radius * 0.5, Math.sin(a) * radius * 0.45);
+    petal.rotation.z = 0.5;
+    petal.rotation.y = a;
+    g.add(petal);
+  }
+
+  // Disque central
+  const centre = new THREE.Mesh(
+    new THREE.CylinderGeometry(radius * 0.25, radius * 0.3, 0.2, 6),
+    new THREE.MeshPhongMaterial({ color: 0xFF8833, flatShading: true })
+  );
+  centre.position.y = 0.1;
+  g.add(centre);
+
+  putA(g, x, z, 0, heightFn);
   return g;
 }
 
 // ── SCREEN ────────────────────────────────────────────────────────────────────
-export function makeScreen(x, z) {
+export function makeScreen(x, z, heightFn) {
   const g    = new THREE.Group();
   const aged = Math.random() > .5;
   const W    = rr(.8, 2.2), H2 = rr(.6, 1.6), d = rr(.15, .35);
@@ -354,6 +483,6 @@ export function makeScreen(x, z) {
     }
   }
   g.rotation.y = Math.random() * Math.PI * 2;
-  put(g, x, z);
+  putA(g, x, z, 0, heightFn);
   return g;
 }

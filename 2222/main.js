@@ -1,13 +1,18 @@
 import { renderer, scene, camera, H, rr, isFreeSpot, occupiedPositions } from './world.js';
 import { updateDayNight, clouds, ambLight }      from './sky.js';
 import { movePlayer, applyCamera,
-         animatePlayerBob, getPlayer }           from './player.js';
+         animatePlayerBob, getPlayer,
+         setGameStarted }                        from './player.js';
 import { updateNPCProximity, updateNPCs,
          danceMode }                             from './npc.js';
 import { updateStreaks }                          from './streaks.js';
-import { loadLevel, nextLevel, prevLevel, currentLevel } from './levelManager.js';
+import { loadLevel, nextLevel, prevLevel, currentLevel, startAudio } from './levelManager.js';
 import { spawnAllPortals, updatePortals }                from './portals.js';
+import { animateBirds }                                  from './levels/level3.js';
+import { animateMedusas, animateFilaments,
+         animateOceanFloor }                             from './levels/level4.js';
 import { updateBeat, beatSin }                   from './beat.js';
+import { cueManager }                            from './audio/CueManager.js';
 import { animateVegetation }                     from './vegetation.js';
 import { getCandies, getMultiplicateur, updateIdle,
          buyUpgrade, getUpgradePrice, upgrades,
@@ -15,6 +20,15 @@ import { getCandies, getMultiplicateur, updateIdle,
 import { spawnFactory, updateFactories }             from './factories.js';
 
 window._renderer = renderer;
+
+// ── ÉCRAN D'ACCUEIL ───────────────────────────────────────────────────────────
+const introEl = document.getElementById('intro-screen');
+document.getElementById('enter-btn').addEventListener('click', () => {
+  introEl.style.opacity = '0';
+  introEl.addEventListener('transitionend', () => { introEl.style.display = 'none'; }, { once: true });
+  setGameStarted();
+  startAudio();
+});
 
 loadLevel(0).then(() => {
   spawnAllPortals(scene, H, rr, isFreeSpot, occupiedPositions);
@@ -117,6 +131,7 @@ function loop(t) {
   updateIdle(dt);
   updateFactories(dt, now);
   updateBeat(dt);
+  cueManager.update(dt);
 
   movePlayer(dt);
 
@@ -136,6 +151,8 @@ function loop(t) {
 
   const playerPos = getPlayer().position;
   updatePortals(playerPos, currentLevel, (levelIndex) => loadLevel(levelIndex), dt);
+  if (currentLevel === 2) animateBirds(dt);
+  if (currentLevel === 3) { animateMedusas(now); animateFilaments(); animateOceanFloor(now); }
   updateNPCs(dt, now, playerPos);
   updateNPCProximity();
 

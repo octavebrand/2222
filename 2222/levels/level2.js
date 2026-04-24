@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { rr, isFreeSpot, occupiedPositions, scene, H } from '../world.js';
+export { H as heightFn };
 import { terrainMesh_ } from '../world.js';
 import { makeColumn } from '../objects.js';
 import { makeRedBall } from '../npc.js';
@@ -41,7 +42,7 @@ export function load(_scene) {
       new THREE.SphereGeometry(r, 24, 16),
       new THREE.MeshPhongMaterial({ color: col, flatShading: true })
     );
-    ball.position.set(x, H(x, z) + r + dy, z);
+    ball.position.set(x, H(x, z) + r + dy, z); // level2 garde le terrain global
     add(ball);
     occupiedPositions.push({ x, z });
   }
@@ -49,7 +50,7 @@ export function load(_scene) {
   // 15 colonnes
   for (let i = 0; i < 15; i++) {
     const { x, z } = findFreeSpot(-65, 65, 3);
-    add(makeColumn(x, z));
+    add(makeColumn(x, z, H));
   }
 
   _redBallNPC = makeRedBall(rr(-40, 40), rr(-40, 40));

@@ -1,7 +1,11 @@
 import * as THREE from 'three';
-import { scene, camera, renderer, H, BOUND, lerp } from './world.js';
+import { scene, camera, renderer, BOUND, lerp } from './world.js';
+import { activeHeightFn } from './levelManager.js';
 import { beatSin, beatImpulse } from './beat.js';
 import { addCandies, recordKey, upgrades, isShopOpen } from './idle.js';
+
+export let gameStarted = false;
+export function setGameStarted() { gameStarted = true; }
 
 // ── PLAYER MESH — deux formes emboîtées ivoire chaud ─────────────────────────
 const player = new THREE.Group();
@@ -41,14 +45,14 @@ const shadow = new THREE.Mesh(
 shadow.rotation.x = -Math.PI / 2;
 scene.add(shadow);
 
-player.position.set(0, H(0, 0), 0);
+player.position.set(0, activeHeightFn(0, 0), 0);
 scene.add(player);
 
 // ── CAMERA ────────────────────────────────────────────────────────────────────
 let camTheta = 0, camPhi = .28;
 const CAM_DIST = 7;
-const camPos   = new THREE.Vector3(0, H(0,0) + 2.2 + Math.sin(.28) * CAM_DIST, CAM_DIST);
-const camLook  = new THREE.Vector3(0, H(0,0) + 1.1, 0);
+const camPos   = new THREE.Vector3(0, activeHeightFn(0,0) + 2.2 + Math.sin(.28) * CAM_DIST, CAM_DIST);
+const camLook  = new THREE.Vector3(0, activeHeightFn(0,0) + 1.1, 0);
 const _camT    = new THREE.Vector3();
 const _lookT   = new THREE.Vector3();
 camera.position.copy(camPos);
@@ -61,7 +65,7 @@ export function applyCamera() {
     py + 2.2 + Math.sin(camPhi) * CAM_DIST,
     pz + Math.cos(camTheta) * Math.cos(camPhi) * CAM_DIST
   );
-  _camT.y = Math.max(_camT.y, H(_camT.x, _camT.z) + .5);
+  _camT.y = Math.max(_camT.y, activeHeightFn(_camT.x, _camT.z) + .5);
   camPos.lerp(_camT, .1);
   camera.position.copy(camPos);
   _lookT.set(px, py + 1.1, pz);
@@ -168,7 +172,7 @@ let _scaleZ    = 1;
 let lightFlash = 1.2;
 
 function triggerDash() {
-  if (dashCooldown <= 0 && !isDashing) {
+  if (dashCooldown <= 0) {
     isDashing    = true;
     dashTimer    = 0;
     dashCooldown = 0.45 * Math.pow(0.65, upgrades.dashCooldownLevel);
@@ -180,6 +184,7 @@ function triggerDash() {
 }
 
 export function movePlayer(dt) {
+  if (!gameStarted) return;
   let mx = 0, mz = 0;
   if (keys['KeyW'] || keys['ArrowUp'])    mz = -1;
   if (keys['KeyS'] || keys['ArrowDown'])  mz =  1;
@@ -240,7 +245,7 @@ export function movePlayer(dt) {
   }
 
   // ── PHYSIQUE VERTICALE ──────────────────────────────────────────────────────
-  const groundY = H(player.position.x, player.position.z);
+  const groundY = activeHeightFn(player.position.x, player.position.z);
   if (!isOnGround) {
     if (upgrades.glide && spaceDown && velocityY < 0) {
       velocityY = Math.max(velocityY - 4 * dt, -1.2);

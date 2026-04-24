@@ -1,4 +1,5 @@
-import { rr, isFreeSpot, occupiedPositions, scene } from '../world.js';
+import { rr, isFreeSpot, occupiedPositions, scene, H } from '../world.js';
+export { H as heightFn };
 import { makeTree, makeColumn, makeTemple,
          makeSpiralPlant, makeMirror, makeStairway, makeScreen, makeColorBall } from '../objects.js';
 import { scatterGrass, scatterFerns, scatterFlowers, scatterRocks } from '../vegetation.js';
@@ -19,10 +20,11 @@ const _decorObjects = [];
 let _rocksMesh      = null;
 let _fernsMeshes    = [];
 let _grassMesh      = null;
+let _flowerMeshes   = [];
 let _redBallNPC     = null;
 
 function spawnTree(x, z) {
-  const obj = makeTree(x, z);
+  const obj = makeTree(x, z, H);
   treePositions.push({ x, z });
   _treeObjects.push(obj);
 }
@@ -74,7 +76,7 @@ export function load(_scene) {
 
   for (let i = 0; i < 4; i++) {
     const tx = rr(-60, 60), tz = rr(-60, 60);
-    track(makeTemple(tx, tz), tx, tz);
+    track(makeTemple(tx, tz, H), tx, tz);
   }
 
   _redBallNPC = makeRedBall(rr(-40, 40), rr(-40, 40));
@@ -92,18 +94,18 @@ export function load(_scene) {
     const cx = rr(-55, 55), cz = rr(-55, 55);
     for (let i = 0; i < 5 + Math.floor(Math.random() * 6); i++) {
       const px = cx + rr(-12, 12), pz = cz + rr(-12, 12);
-      track(makeColumn(px, pz), px, pz);
+      track(makeColumn(px, pz, H), px, pz);
     }
   }
   for (let i = 0; i < 22; i++) {
     const px = rr(-68, 68), pz = rr(-68, 68);
-    track(makeColumn(px, pz), px, pz);
+    track(makeColumn(px, pz, H), px, pz);
   }
 
-  for (let i = 0; i < 12; i++) { const px = rr(-65, 65), pz = rr(-65, 65); track(makeMirror(px, pz), px, pz); }
-  for (let i = 0; i < 8;  i++) { const px = rr(-65, 65), pz = rr(-65, 65); track(makeStairway(px, pz), px, pz); }
-  for (let i = 0; i < 10; i++) { const px = rr(-65, 65), pz = rr(-65, 65); track(makeScreen(px, pz), px, pz); }
-  for (let i = 0; i < 30; i++) { const px = rr(-68, 68), pz = rr(-68, 68); track(makeSpiralPlant(px, pz), px, pz); }
+  for (let i = 0; i < 12; i++) { const px = rr(-65, 65), pz = rr(-65, 65); track(makeMirror(px, pz, H), px, pz); }
+  for (let i = 0; i < 8;  i++) { const px = rr(-65, 65), pz = rr(-65, 65); track(makeStairway(px, pz, H), px, pz); }
+  for (let i = 0; i < 10; i++) { const px = rr(-65, 65), pz = rr(-65, 65); track(makeScreen(px, pz, H), px, pz); }
+  for (let i = 0; i < 30; i++) { const px = rr(-68, 68), pz = rr(-68, 68); track(makeSpiralPlant(px, pz, H), px, pz); }
 
   {
     let gx = 8, gz = 12;
@@ -118,10 +120,10 @@ export function load(_scene) {
     makeGoddess(gx, gz, portalNpc);
   }
 
-  _rocksMesh   = scatterRocks(50);
-  _grassMesh   = scatterGrass(750);
-  _fernsMeshes = scatterFerns(400);
-  scatterFlowers(400);
+  _rocksMesh    = scatterRocks(50, H);
+  _grassMesh    = scatterGrass(750, H);
+  _fernsMeshes  = scatterFerns(400, H);
+  _flowerMeshes = scatterFlowers(400, H);
 }
 
 function disposeObject(obj) {
@@ -145,6 +147,7 @@ export function unload(_scene) {
   if (_rocksMesh) { disposeObject(_rocksMesh); scene.remove(_rocksMesh); }
   _fernsMeshes.forEach(m => { disposeObject(m); scene.remove(m); });
   if (_grassMesh) { disposeObject(_grassMesh); scene.remove(_grassMesh); }
+  _flowerMeshes.forEach(m => { disposeObject(m); scene.remove(m); });
   if (_redBallNPC) { disposeGroup(_redBallNPC.mesh); _redBallNPC = null; }
 
   _treeObjects.length  = 0;
@@ -154,6 +157,7 @@ export function unload(_scene) {
   _rocksMesh           = null;
   _fernsMeshes         = [];
   _grassMesh           = null;
+  _flowerMeshes        = [];
 
   occupiedPositions.length = 0;
 }

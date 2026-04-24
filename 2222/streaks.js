@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { scene, H, rr, rp } from './world.js';
+import { scene, rr, rp } from './world.js';
+import { activeHeightFn } from './levelManager.js';
 import { getPlayer } from './player.js';
 import { dayTime, CYCLE } from './sky.js';
 
@@ -29,7 +30,7 @@ function spawnStreak() {
   const dist  = rr(8, 45);
   g.position.set(
     player.position.x + Math.cos(angle) * dist,
-    H(player.position.x, player.position.z) + rr(1.2, 14),
+    activeHeightFn(player.position.x, player.position.z) + rr(1.2, 14),
     player.position.z + Math.sin(angle) * dist
   );
   g.rotation.y = Math.random() * Math.PI * 2;

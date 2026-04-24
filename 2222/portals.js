@@ -1,9 +1,12 @@
 import * as THREE from 'three';
 import { makePortal } from './objects.js';
+import { activeHeightFn } from './levelManager.js';
 
 export const PORTAL_CONFIG = [
   { levelIndex: 0, color: 0xFF8833 },  // level 1 — orange
   { levelIndex: 1, color: 0x33CCFF },  // level 2 — bleu
+  { levelIndex: 2, color: 0x44FF88 },  // level 3 — vert Madère
+  { levelIndex: 3, color: 0x4422FF },  // level 4 — bleu profond ville engloutie
 ];
 
 const _inactiveMat = new THREE.MeshBasicMaterial({ color: 0x444444, transparent: true, opacity: 0.4, side: THREE.DoubleSide });
@@ -11,13 +14,13 @@ const _inactiveMat = new THREE.MeshBasicMaterial({ color: 0x444444, transparent:
 const _portals = [];
 let _transitionCooldown = 0;
 
-export function spawnAllPortals(scene, H, rr, isFreeSpot, occupiedPositions) {
+export function spawnAllPortals(_scene, _H, rr, isFreeSpot, occupiedPositions) {
   for (const cfg of PORTAL_CONFIG) {
     let x, z;
     do { x = rr(-60, 60); z = rr(-60, 60); } while (!isFreeSpot(x, z, 10));
     occupiedPositions.push({ x, z });
 
-    const { group, plane, pl } = makePortal(x, z, cfg.color);
+    const { group, plane, pl } = makePortal(x, z, cfg.color, activeHeightFn);
     _portals.push({ levelIndex: cfg.levelIndex, color: cfg.color, group, plane, pl, x, z });
   }
   return _portals;
@@ -25,6 +28,10 @@ export function spawnAllPortals(scene, H, rr, isFreeSpot, occupiedPositions) {
 
 export function setActiveLevel(currentLevelIndex) {
   for (const p of _portals) {
+    // Reposition to current level's terrain height
+    const y = activeHeightFn(p.x, p.z);
+    p.group.position.y = y;
+
     if (p.levelIndex === currentLevelIndex) {
       p.plane.material = _inactiveMat;
       p.pl.intensity   = 0;

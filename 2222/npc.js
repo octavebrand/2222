@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { scene, H, rr, rp, enableShadows, occupiedPositions } from './world.js';
+import { scene, rr, rp, enableShadows, occupiedPositions } from './world.js';
+import { activeHeightFn } from './levelManager.js';
 import { getPlayer } from './player.js';
 
 
@@ -16,6 +17,7 @@ export const npcs = [];
 
 // ── ÉTAT GLOBAL ───────────────────────────────────────────────────────────────
 export let danceMode = false;
+export function setDanceMode(v) { danceMode = v; }
 
 let _nextLevel = () => {};
 let _prevLevel = () => {};
@@ -81,7 +83,7 @@ export function makeRedBall(x, z) {
   const pl = new THREE.PointLight(0xFF3300, 3, 15);
   g.add(pl);
 
-  g.position.set(x, H(x, z) + 0.8, z);
+  g.position.set(x, activeHeightFn(x, z) + 0.8, z);
   scene.add(g);
   occupiedPositions.push({ x, z });
 
@@ -186,7 +188,7 @@ export function makeGoddess(x, z, portalNpcRef) {
     orbData.push({ orb, phase: (i / 8) * Math.PI * 2, speed: .45 + (i % 3) * .12, radius: .55 + (i % 3) * .25, height: 1.0 + i * .45 });
   }
 
-  g.position.set(x, H(x, z), z);
+  g.position.set(x, activeHeightFn(x, z), z);
   scene.add(g);
   enableShadows(g);
   occupiedPositions.push({ x, z });
@@ -263,7 +265,7 @@ export function makePortalNPC(x, z) {
   g.add(haloRing2);
 
   g.rotation.y = Math.random() * Math.PI * 2;
-  g.position.set(x, H(x, z), z);
+  g.position.set(x, activeHeightFn(x, z), z);
   occupiedPositions.push({ x, z });
 
   // Caché au départ — révélé par la Déesse
@@ -333,7 +335,7 @@ export function updateNPCs(dt, now, playerPos) {
         npc.mesh.position.x += (dx / dist) * npc.speed * dt;
         npc.mesh.position.z += (dz / dist) * npc.speed * dt;
       }
-      npc.mesh.position.y = H(npc.mesh.position.x, npc.mesh.position.z) + 0.8;
+      npc.mesh.position.y = activeHeightFn(npc.mesh.position.x, npc.mesh.position.z) + 0.8;
       npc.mesh.rotation.y += dt * 1.5;
     }
 

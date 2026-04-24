@@ -1,8 +1,12 @@
 // ── SYSTÈME BPM ───────────────────────────────────────────────────────────────
 // Appuie sur B pour recaler le beat sur le premier temps de la musique
 
-const BPM          = 128;             // ← change selon ton morceau
-const BEAT_INTERVAL = 60 / BPM;      // secondes entre chaque beat
+const _BPM_DEFAULT   = 128;
+let   _beatInterval  = 60 / _BPM_DEFAULT;
+
+export function setBPM(bpm) {
+  _beatInterval = 60 / bpm;
+}
 
 export let beatPhase  = 0;           // 0 → 1, repart à 0 à chaque beat
 export let beatCount  = 0;           // nombre de beats depuis le début
@@ -24,7 +28,7 @@ let _prevBeatPhase = 0;
 export function updateBeat(dt) {
   _prevBeatPhase = beatPhase;
   const elapsed = performance.now() / 1000 - beatOffset;
-  beatPhase = (elapsed / BEAT_INTERVAL) % 1;
+  beatPhase = (elapsed / _beatInterval) % 1;
 
   // Détection du passage 1→0 (nouveau beat)
   if (_prevBeatPhase > 0.85 && beatPhase < 0.15) {

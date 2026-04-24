@@ -2,10 +2,17 @@ import { scene, H } from './world.js';
 import { npcs, setLevelCallbacks } from './npc.js';
 import { getPlayer } from './player.js';
 import { setActiveLevel } from './portals.js';
+import { audioManager } from './audio/AudioManager.js';
+import { cueManager }   from './audio/CueManager.js';
 import * as level1  from './levels/level1.js';
 import * as level2  from './levels/level2.js';
+import * as level3  from './levels/level3.js';
+import * as level4  from './levels/level4.js';
 
-const LEVELS = [level1, level2];
+export let activeHeightFn = H;
+function setHeightFn(fn) { activeHeightFn = fn ?? H; }
+
+const LEVELS = [level1, level2, level3, level4];
 
 setLevelCallbacks(
   () => loadLevel((currentLevel + 1) % LEVELS.length),
@@ -40,11 +47,23 @@ export async function loadLevel(index) {
   currentModule = LEVELS[index];
 
   currentModule.load(scene);
+  setHeightFn(currentModule.heightFn);
   applyAtmosphere(currentModule.atmosphere);
   setActiveLevel(currentLevel);
 
   const player = getPlayer();
-  player.position.set(0, H(0, 0), 0);
+  player.position.set(0, activeHeightFn(0, 0), 0);
+
+  // Audio — chargement dynamique des cues et de la musique du level
+  audioManager.stop();
+  try {
+    const { track } = await import(`./audio/cues/level${index + 1}.js`);
+    cueManager.loadTrack(track);
+    await audioManager.load(track.file);
+    audioManager.play();
+  } catch (e) {
+    // Fichier audio absent ou cues manquants — le jeu continue sans son
+  }
 
   fadeOut();
 }
@@ -52,3 +71,4 @@ export async function loadLevel(index) {
 export function nextLevel() { loadLevel((currentLevel + 1) % LEVELS.length); }
 export function prevLevel() { loadLevel((currentLevel - 1 + LEVELS.length) % LEVELS.length); }
 export function getSwapTrees() { return currentModule ? currentModule.swapTrees : () => {}; }
+export function startAudio() { audioManager.play(); }
