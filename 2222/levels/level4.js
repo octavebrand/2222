@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { rr, isFreeSpot, occupiedPositions, scene, terrainMesh_, _dummy } from '../world.js';
 import { dayTime, CYCLE } from '../sky.js';
 import { makeTemple, makeStairway } from '../objects.js';
+import { makeSeaCreature } from '../npc.js';
+import * as avoid from '../minigames/avoid.js';
 import { scatterRocks, scatterGrass,
          scatterAmphoras, scatterFilaments,
          scatterSeaweed, scatterBubbles, scatterPlankton } from '../vegetation.js';
@@ -43,6 +45,7 @@ let _medusaBodyMesh     = null;
 let _medusaTentacleMesh = null;
 const _medusaData       = [];
 const _ambientLights    = [];
+let _seaCreatureNPC     = null;
 
 // ── HELPERS LOCAUX ────────────────────────────────────────────────────────────
 function putL(obj, x, z, dy) {
@@ -284,6 +287,8 @@ export function load(_scene) {
   _bubblesResult  = scatterBubbles(22, H4);
   _planktonResult = scatterPlankton(700, H4);
 
+  _seaCreatureNPC = makeSeaCreature(rr(-40, 40), rr(-40, 40));
+
   // 5 lumières bioluminescentes — les point lights sont coûteuses, on limite
   for (let i = 0; i < 5; i++) {
     const x = rr(-60, 60), z = rr(-60, 60);
@@ -338,6 +343,18 @@ export function unload(_scene) {
 
   _ambientLights.forEach(pl => scene.remove(pl));
   _ambientLights.length = 0;
+
+  if (_seaCreatureNPC) {
+    avoid.dispose(_seaCreatureNPC);
+    _seaCreatureNPC.mesh.traverse(child => {
+      if (!child.isMesh) return;
+      child.geometry.dispose();
+      if (Array.isArray(child.material)) child.material.forEach(m => m.dispose());
+      else child.material.dispose();
+    });
+    scene.remove(_seaCreatureNPC.mesh);
+    _seaCreatureNPC = null;
+  }
 
   occupiedPositions.length = 0;
 }

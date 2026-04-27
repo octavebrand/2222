@@ -1,14 +1,16 @@
 import * as THREE from 'three';
-import { scene, rr, rp, enableShadows, occupiedPositions } from './world.js';
+import { scene, rr, enableShadows, occupiedPositions } from './world.js';
 import { activeHeightFn } from './levelManager.js';
 import { getPlayer } from './player.js';
-
+import * as race  from './minigames/race.js';
+import * as fog   from './minigames/fog.js';
+import * as avoid from './minigames/avoid.js';
 
 // ── DIALOGUE UI ───────────────────────────────────────────────────────────────
-const dialogueEl    = document.getElementById('dialogue');
-const dialogueNameEl= document.getElementById('dialogue-name');
-const dialogueTextEl= document.getElementById('dialogue-text');
-const proximityHint = document.getElementById('proximity-hint');
+const dialogueEl     = document.getElementById('dialogue');
+const dialogueNameEl = document.getElementById('dialogue-name');
+const dialogueTextEl = document.getElementById('dialogue-text');
+const proximityHint  = document.getElementById('proximity-hint');
 document.getElementById('dialogue-close').addEventListener('click', closeDialogue);
 
 let dialogueOpen = false;
@@ -19,9 +21,7 @@ export const npcs = [];
 export let danceMode = false;
 export function setDanceMode(v) { danceMode = v; }
 
-let _nextLevel = () => {};
-let _prevLevel = () => {};
-export function setLevelCallbacks(next, prev) { _nextLevel = next; _prevLevel = prev; }
+export function setLevelCallbacks(_next, _prev) { }
 
 export function openDialogue(npc) {
   if (dialogueOpen) return;
@@ -37,8 +37,10 @@ export function openDialogue(npc) {
     dialogueTextEl.textContent += txt[i++];
     if (i >= txt.length) {
       clearInterval(iv);
-      // Callback après fin du texte (ex: activer danceMode, révéler un PNJ)
-      if (npc.onDialogueEnd) npc.onDialogueEnd();
+      setTimeout(() => {
+        closeDialogue();
+        if (npc.onDialogueEnd) npc.onDialogueEnd();
+      }, 900);
     }
   }, 38);
 }
@@ -61,6 +63,9 @@ export function updateNPCProximity() {
   nearbyNPC = null;
   for (const npc of npcs) {
     if (!npc.visible) continue;
+    if (npc.raceState  === 'racing')   continue;
+    if (npc.fogState   === 'searching') continue;
+    if (npc.avoidState === 'active')   continue;
     const dx = player.position.x - npc.mesh.position.x;
     const dz = player.position.z - npc.mesh.position.z;
     if (Math.sqrt(dx*dx + dz*dz) < TALK_DIST) { nearbyNPC = npc; break; }
@@ -71,35 +76,37 @@ export function updateNPCProximity() {
   }
 }
 
+
 // ── BOULE ROUGE ───────────────────────────────────────────────────────────────
 export function makeRedBall(x, z) {
-  const g    = new THREE.Group();
-  const mesh = new THREE.Mesh(
-    new THREE.IcosahedronGeometry(0.6, 1),
-    new THREE.MeshPhongMaterial({ color: 0xFF2200, emissive: 0xFF1100, emissiveIntensity: 1.2, flatShading: true })
-  );
+  const g       = new THREE.Group();
+  const ballMat = new THREE.MeshPhongMaterial({
+    color: 0xFF2200, emissive: 0xFF1100, emissiveIntensity: 1.2, flatShading: true,
+  });
+  const mesh = new THREE.Mesh(new THREE.IcosahedronGeometry(0.6, 1), ballMat);
   g.add(mesh);
-
-  const pl = new THREE.PointLight(0xFF3300, 3, 15);
-  g.add(pl);
-
+  const ballLight = new THREE.PointLight(0xFF3300, 3, 15);
+  g.add(ballLight);
   g.position.set(x, activeHeightFn(x, z) + 0.8, z);
   scene.add(g);
   occupiedPositions.push({ x, z });
 
   const npc = {
-    mesh: g,
+    mesh: g, ballMat, ballLight,
     name: 'Sphère Rouge',
-    lines: ['Que la lumière soit', 'Que les arbres soient'],
+    lines: ['Suis moi si tu peux'],
     lineIndex: 0,
     type: 'wanderer',
     visible: true,
     targetX: rr(-60, 60),
     targetZ: rr(-60, 60),
-    speed: rr(0.5, 8),
+    speed: rr(0.5, 4),
     nextDirChange: rr(2, 5),
-    onDialogueEnd: () => { npc.lineIndex % 2 === 0 ? _nextLevel() : _prevLevel(); },
+    gameModule: null,
   };
+  race.init(npc);
+  npc.gameModule    = race;
+  npc.onDialogueEnd = () => race.start(npc);
   npcs.push(npc);
   return npc;
 }
@@ -196,18 +203,21 @@ export function makeGoddess(x, z, portalNpcRef) {
   const npc = {
     mesh: g, orbData, mainLight, crownLight,
     name: 'La Déesse',
-    lines: ['Je vois, de la lumière', '…'],
+    lines: ['Je vois… La lumière ?', 'La lumière… tu la retrouveras ?'],
     lineIndex: 0,
     type: 'immobile',
     visible: true,
-    // Révèle le portail-PNJ après le premier dialogue
-    onDialogueEnd: () => {
-      if (portalNpcRef && !portalNpcRef.revealed) {
-        portalNpcRef.revealed = true;
-        portalNpcRef.visible  = true;
-        portalNpcRef.mesh.visible = true;
-      }
-    },
+    gameModule: null,
+  };
+  fog.init(npc);
+  npc.gameModule    = fog;
+  npc.onDialogueEnd = () => {
+    if (portalNpcRef && !portalNpcRef.revealed) {
+      portalNpcRef.revealed     = true;
+      portalNpcRef.visible      = true;
+      portalNpcRef.mesh.visible = true;
+    }
+    fog.start(npc);
   };
   npcs.push(npc);
   return npc;
@@ -216,11 +226,10 @@ export function makeGoddess(x, z, portalNpcRef) {
 // ── PORTAIL-PNJ (L'Attentiste) ────────────────────────────────────────────────
 export function makePortalNPC(x, z) {
   const g   = new THREE.Group();
-  const col = 0xFF2255; // couleur distincte des autres portails
+  const col = 0xFF2255;
   const W   = 3.2, H2 = 5.5;
   const sm  = new THREE.MeshPhongMaterial({ color: 0xDDD5C5, flatShading: true });
 
-  // Cadre — même structure que makePortal
   [-W/2, W/2].forEach(px => {
     const p = new THREE.Mesh(new THREE.CylinderGeometry(.18, .22, H2 + .3, 8), sm.clone());
     p.position.set(px, H2 / 2, 0);
@@ -234,7 +243,6 @@ export function makePortalNPC(x, z) {
   slab.position.y = .09;
   g.add(slab);
 
-  // Plan de couleur — rose/magenta rayonnant
   const plane = new THREE.Mesh(
     new THREE.PlaneGeometry(W - .1, H2 - .05),
     new THREE.MeshPhongMaterial({ color: col, emissive: 0xFF2255, emissiveIntensity: 1.5, side: THREE.DoubleSide })
@@ -242,23 +250,19 @@ export function makePortalNPC(x, z) {
   plane.position.set(0, H2 / 2, .05);
   g.add(plane);
 
-  // Lumière pulsante distincte — plus intense, rose vif
   const pl = new THREE.PointLight(col, 6, 40);
   pl.position.set(0, H2 / 2, 1.8);
   g.add(pl);
 
-  // Deuxième lumière derrière le portail
   const pl2 = new THREE.PointLight(col, 3, 20);
   pl2.position.set(0, H2 / 2, -1.8);
   g.add(pl2);
 
-  // Halo additionnel — anneau qui tourne
-  const haloMat = new THREE.MeshPhongMaterial({ color: col, emissive: 0xFF2255, emissiveIntensity: 2, transparent: true, opacity: 1.0 });
-  const haloRing = new THREE.Mesh(new THREE.TorusGeometry(W * 1.2, .06, 5, 20), haloMat);
+  const haloMat  = new THREE.MeshPhongMaterial({ color: col, emissive: 0xFF2255, emissiveIntensity: 2, transparent: true, opacity: 1.0 });
+  const haloRing  = new THREE.Mesh(new THREE.TorusGeometry(W * 1.2, .06, 5, 20), haloMat);
   haloRing.position.y = H2 / 2;
   g.add(haloRing);
 
-  // Deuxième anneau perpendiculaire, légèrement plus grand
   const haloRing2 = new THREE.Mesh(new THREE.TorusGeometry(W * 1.5, .06, 5, 20), haloMat.clone());
   haloRing2.position.y = H2 / 2;
   haloRing2.rotation.x = Math.PI / 2;
@@ -268,23 +272,112 @@ export function makePortalNPC(x, z) {
   g.position.set(x, activeHeightFn(x, z), z);
   occupiedPositions.push({ x, z });
 
-  // Caché au départ — révélé par la Déesse
   g.visible = false;
   scene.add(g);
   enableShadows(g);
 
   const npc = {
     mesh: g, pl, haloRing, haloRing2,
-    name: '',           // pas de nom affiché
+    name: '',
     lines: ['accroche toi bb', 'décroche toi bb'],
     lineIndex: 0,
     type: 'attentiste',
-    visible: false,     // contrôle notre propre flag
+    visible: false,
     revealed: false,
-    onDialogueEnd: () => {
-      danceMode = !danceMode; // toggle
-    },
+    onDialogueEnd: () => { danceMode = !danceMode; },
   };
+  npcs.push(npc);
+  return npc;
+}
+
+// ── CRÉATURE MARINE (Level 4) ─────────────────────────────────────────────────
+export function makeSeaCreature(x, z) {
+  const g = new THREE.Group();
+
+  const bodyMat = new THREE.MeshPhongMaterial({
+    color: 0x111828, emissive: 0x080F1A, emissiveIntensity: 0.3, flatShading: true,
+  });
+  const body = new THREE.Mesh(new THREE.SphereGeometry(0.7, 8, 6), bodyMat);
+  body.scale.set(1.5, 0.85, 1.0);
+  body.position.y = 0.9;
+  g.add(body);
+
+  // Gros œil
+  const eyeWhite = new THREE.Mesh(
+    new THREE.SphereGeometry(0.18, 8, 8),
+    new THREE.MeshPhongMaterial({ color: 0xEEEECC })
+  );
+  eyeWhite.position.set(0.35, 1.15, 0.6);
+  g.add(eyeWhite);
+  const pupil = new THREE.Mesh(
+    new THREE.SphereGeometry(0.10, 8, 8),
+    new THREE.MeshBasicMaterial({ color: 0x000011 })
+  );
+  pupil.position.set(0.37, 1.15, 0.67);
+  g.add(pupil);
+
+  // Leurre bioluminescent
+  const lureStem = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.025, 0.025, 0.55, 5),
+    new THREE.MeshBasicMaterial({ color: 0x336644 })
+  );
+  lureStem.position.set(0, 1.75, 0.3);
+  lureStem.rotation.x = 0.4;
+  g.add(lureStem);
+
+  const lureBulb = new THREE.Mesh(
+    new THREE.SphereGeometry(0.10, 8, 8),
+    new THREE.MeshBasicMaterial({ color: 0x33FFAA })
+  );
+  lureBulb.position.set(0, 2.05, 0.58);
+  g.add(lureBulb);
+
+  const lureLight = new THREE.PointLight(0x33FFAA, 1.8, 7);
+  lureLight.position.set(0, 2.05, 0.58);
+  g.add(lureLight);
+
+  // Nageoires
+  const finMat = new THREE.MeshBasicMaterial({
+    color: 0x1A2844, transparent: true, opacity: 0.55, side: THREE.DoubleSide,
+  });
+  const dorsal = new THREE.Mesh(new THREE.PlaneGeometry(0.3, 0.55), finMat);
+  dorsal.position.set(0, 1.55, 0);
+  g.add(dorsal);
+  [-1, 1].forEach(s => {
+    const fin = new THREE.Mesh(new THREE.PlaneGeometry(0.55, 0.28), finMat.clone());
+    fin.rotation.y = Math.PI / 2;
+    fin.position.set(s * 0.88, 0.85, 0);
+    g.add(fin);
+  });
+
+  // Dents
+  for (let i = 0; i < 5; i++) {
+    const tooth = new THREE.Mesh(
+      new THREE.ConeGeometry(0.038, 0.12, 4),
+      new THREE.MeshPhongMaterial({ color: 0xDDDDCC })
+    );
+    tooth.position.set(-0.28 + i * 0.14, 0.62, 0.65);
+    tooth.rotation.x = 0.3;
+    g.add(tooth);
+  }
+
+  g.scale.setScalar(3.5);
+  g.position.set(x, activeHeightFn(x, z), z);
+  scene.add(g);
+  occupiedPositions.push({ x, z });
+
+  const npc = {
+    mesh: g, lureLight,
+    name: '???',
+    lines: ['tié fada !', '...'],
+    lineIndex: 0,
+    type: 'immobile',
+    visible: true,
+    gameModule: null,
+  };
+  avoid.init(npc);
+  npc.gameModule    = avoid;
+  npc.onDialogueEnd = () => avoid.start(npc);
   npcs.push(npc);
   return npc;
 }
@@ -294,7 +387,6 @@ export function updateNPCs(dt, now, playerPos) {
   for (const npc of npcs) {
     if (!npc.visible) continue;
 
-    // Particules orbitantes (Déesse)
     if (npc.orbData) {
       for (const o of npc.orbData) {
         const a = o.phase + now * o.speed;
@@ -303,49 +395,52 @@ export function updateNPCs(dt, now, playerPos) {
     }
 
     if (npc.type === 'immobile') {
-      // Pulse doux
-      const pulse = 1 + Math.sin(now * 1.1) * 0.025;
-      npc.mesh.scale.setScalar(pulse);
-      if (npc.mainLight) npc.mainLight.intensity = 3.0 + Math.sin(now * 1.4) * 0.5;
-
-      // Se tourne vers le joueur à l'approche
-      const dx   = playerPos.x - npc.mesh.position.x;
-      const dz   = playerPos.z - npc.mesh.position.z;
-      const dist = Math.sqrt(dx*dx + dz*dz);
-      if (dist < 12) {
-        const target = Math.atan2(dx, dz);
-        let df = target - npc.mesh.rotation.y;
-        while (df >  Math.PI) df -= Math.PI * 2;
-        while (df < -Math.PI) df += Math.PI * 2;
-        npc.mesh.rotation.y += df * Math.min(1, dt * 1.8);
+      if (npc.fogState !== 'searching') {
+        const pulse = 1 + Math.sin(now * 1.1) * 0.025;
+        npc.mesh.scale.setScalar(pulse);
+        if (npc.mainLight) npc.mainLight.intensity = 3.0 + Math.sin(now * 1.4) * 0.5;
+        const dx   = playerPos.x - npc.mesh.position.x;
+        const dz   = playerPos.z - npc.mesh.position.z;
+        const dist = Math.sqrt(dx*dx + dz*dz);
+        if (dist < 12) {
+          const target = Math.atan2(dx, dz);
+          let df = target - npc.mesh.rotation.y;
+          while (df >  Math.PI) df -= Math.PI * 2;
+          while (df < -Math.PI) df += Math.PI * 2;
+          npc.mesh.rotation.y += df * Math.min(1, dt * 1.8);
+        }
       }
+      if (npc.gameModule) npc.gameModule.update(npc, dt, playerPos);
     }
 
     if (npc.type === 'wanderer') {
       npc.nextDirChange -= dt;
-      const dx = npc.targetX - npc.mesh.position.x;
-      const dz = npc.targetZ - npc.mesh.position.z;
+      const dx   = npc.targetX - npc.mesh.position.x;
+      const dz   = npc.targetZ - npc.mesh.position.z;
       const dist = Math.sqrt(dx*dx + dz*dz);
+
       if (dist < 1 || npc.nextDirChange <= 0) {
-        npc.targetX = rr(-60, 60);
-        npc.targetZ = rr(-60, 60);
-        npc.speed   = rr(0.5, 8);
-        npc.nextDirChange = rr(2, 5);
+        if (npc.gameModule) npc.gameModule.pickTarget(npc);
+        else {
+          npc.targetX       = rr(-60, 60);
+          npc.targetZ       = rr(-60, 60);
+          npc.speed         = rr(0.5, 4);
+          npc.nextDirChange = rr(2, 5);
+        }
       } else {
         npc.mesh.position.x += (dx / dist) * npc.speed * dt;
         npc.mesh.position.z += (dz / dist) * npc.speed * dt;
       }
-      npc.mesh.position.y = activeHeightFn(npc.mesh.position.x, npc.mesh.position.z) + 0.8;
+      npc.mesh.position.y  = activeHeightFn(npc.mesh.position.x, npc.mesh.position.z) + 0.8;
       npc.mesh.rotation.y += dt * 1.5;
+
+      if (npc.gameModule) npc.gameModule.update(npc, dt, playerPos);
     }
 
     if (npc.type === 'attentiste' && npc.revealed) {
-      // Anneaux qui tournent en sens opposés
       if (npc.haloRing)  npc.haloRing.rotation.y  += dt * 1.2;
       if (npc.haloRing2) npc.haloRing2.rotation.y -= dt * 1.2;
-      // Lumière qui pulse
       if (npc.pl) npc.pl.intensity = 6 + Math.sin(now * 2.2) * 1.5;
-      // En danceMode : pulse plus rapide et intense
       if (danceMode && npc.pl) {
         npc.pl.intensity = 7 + Math.sin(now * 8) * 2.5;
         if (npc.haloRing)  npc.haloRing.rotation.y  += dt * 2.5;
@@ -354,4 +449,3 @@ export function updateNPCs(dt, now, playerPos) {
     }
   }
 }
-

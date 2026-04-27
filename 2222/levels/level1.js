@@ -4,6 +4,8 @@ import { makeTree, makeColumn, makeTemple,
          makeSpiralPlant, makeMirror, makeStairway, makeScreen, makeColorBall } from '../objects.js';
 import { scatterGrass, scatterFerns, scatterFlowers, scatterRocks } from '../vegetation.js';
 import { makeGoddess, makePortalNPC, makeRedBall } from '../npc.js';
+import * as race from '../minigames/race.js';
+import * as fog  from '../minigames/fog.js';
 
 export const atmosphere = {
   fogColor:     0xFF9977,
@@ -22,6 +24,7 @@ let _fernsMeshes    = [];
 let _grassMesh      = null;
 let _flowerMeshes   = [];
 let _redBallNPC     = null;
+let _goddessNPC     = null;
 
 function spawnTree(x, z) {
   const obj = makeTree(x, z, H);
@@ -117,7 +120,7 @@ export function load(_scene) {
       gz = 12 + Math.sin(a) * r;
     }
     occupiedPositions.push({ x: gx, z: gz });
-    makeGoddess(gx, gz, portalNpc);
+    _goddessNPC = makeGoddess(gx, gz, portalNpc);
   }
 
   _rocksMesh    = scatterRocks(50, H);
@@ -148,7 +151,16 @@ export function unload(_scene) {
   _fernsMeshes.forEach(m => { disposeObject(m); scene.remove(m); });
   if (_grassMesh) { disposeObject(_grassMesh); scene.remove(_grassMesh); }
   _flowerMeshes.forEach(m => { disposeObject(m); scene.remove(m); });
-  if (_redBallNPC) { disposeGroup(_redBallNPC.mesh); _redBallNPC = null; }
+  if (_redBallNPC) {
+    race.dispose(_redBallNPC);
+    disposeGroup(_redBallNPC.mesh);
+    _redBallNPC = null;
+  }
+  if (_goddessNPC) {
+    fog.dispose(_goddessNPC);
+    disposeGroup(_goddessNPC.mesh);
+    _goddessNPC = null;
+  }
 
   _treeObjects.length  = 0;
   _ballObjects.length  = 0;

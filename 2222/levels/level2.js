@@ -4,6 +4,9 @@ export { H as heightFn };
 import { terrainMesh_ } from '../world.js';
 import { makeColumn } from '../objects.js';
 import { makeRedBall } from '../npc.js';
+import * as race  from '../minigames/race.js';
+import * as catchGame  from '../minigames/catch.js';
+import * as memoryGame from '../minigames/memory.js';
 
 export const atmosphere = {
   fogColor:     0x8899CC,
@@ -14,7 +17,8 @@ export const atmosphere = {
 };
 
 const COLS = [0xFFEE44, 0x44DDFF, 0xFF88AA, 0x88FF44, 0xAA44FF, 0xFFAA22, 0x44FFCC, 0xFFFFAA];
-const _objects = [];
+const _objects   = [];
+const _decoBalls = [];  // boules flottantes passées au Memory
 let _origTerrainMat = null;
 let _redBallNPC = null;
 const _blueMat = new THREE.MeshPhongMaterial({ color: 0xBBCCFF, emissive: 0x6688FF, emissiveIntensity: 0.12, flatShading: true });
@@ -42,8 +46,9 @@ export function load(_scene) {
       new THREE.SphereGeometry(r, 24, 16),
       new THREE.MeshPhongMaterial({ color: col, flatShading: true })
     );
-    ball.position.set(x, H(x, z) + r + dy, z); // level2 garde le terrain global
+    ball.position.set(x, H(x, z) + r + dy, z);
     add(ball);
+    _decoBalls.push(ball);
     occupiedPositions.push({ x, z });
   }
 
@@ -54,6 +59,8 @@ export function load(_scene) {
   }
 
   _redBallNPC = makeRedBall(rr(-40, 40), rr(-40, 40));
+  catchGame.load();
+  memoryGame.load(_decoBalls);
 }
 
 export function unload(_scene) {
@@ -62,6 +69,7 @@ export function unload(_scene) {
     _origTerrainMat = null;
   }
   if (_redBallNPC) {
+    race.dispose(_redBallNPC);
     _redBallNPC.mesh.traverse(child => {
       if (!child.isMesh) return;
       if (child.geometry) child.geometry.dispose();
@@ -83,8 +91,16 @@ export function unload(_scene) {
     });
     scene.remove(o);
   });
-  _objects.length = 0;
+  catchGame.stop();
+  memoryGame.stop();
+  _objects.length   = 0;
+  _decoBalls.length = 0;
   occupiedPositions.length = 0;
 }
 
 export function swapTrees() {}
+
+export function updateLevel2(dt, playerPos) {
+  catchGame.update(dt, playerPos);
+  memoryGame.update(dt, playerPos);
+}

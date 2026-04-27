@@ -13,6 +13,9 @@ const _inactiveMat = new THREE.MeshBasicMaterial({ color: 0x444444, transparent:
 
 const _portals = [];
 let _transitionCooldown = 0;
+let _blocked = false;
+
+export function setPortalsBlocked(v) { _blocked = v; }
 
 export function spawnAllPortals(_scene, _H, rr, isFreeSpot, occupiedPositions) {
   for (const cfg of PORTAL_CONFIG) {
@@ -50,7 +53,7 @@ export function updatePortals(playerPos, currentLevelIndex, onEnter, dt) {
 
   for (const p of _portals) {
     if (p.levelIndex === currentLevelIndex) continue;
-    if (_transitionCooldown > 0) continue;
+    if (_transitionCooldown > 0 || _blocked) continue;
 
     const dx = playerPos.x - p.x;
     const dz = playerPos.z - p.z;

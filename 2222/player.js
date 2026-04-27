@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { scene, camera, renderer, BOUND, lerp } from './world.js';
 import { activeHeightFn } from './levelManager.js';
-import { beatSin, beatImpulse } from './beat.js';
+import { beatImpulse } from './beat.js';
 import { addCandies, recordKey, upgrades, isShopOpen } from './idle.js';
 
 export let gameStarted = false;
@@ -175,7 +175,7 @@ function triggerDash() {
   if (dashCooldown <= 0) {
     isDashing    = true;
     dashTimer    = 0;
-    dashCooldown = 0.45 * Math.pow(0.65, upgrades.dashCooldownLevel);
+    dashCooldown = 0.45 * Math.pow(0.8, upgrades.dashCooldownLevel);
     dashDirX     = lastMoveX;
     dashDirZ     = lastMoveZ;
     addCandies(1);
@@ -205,12 +205,14 @@ export function movePlayer(dt) {
 
   // ── JUMP ────────────────────────────────────────────────────────────────────
   const spaceDown = !!keys['Space'];
-  if (spaceDown && !spaceWasDown && jumpsLeft > 0) {
-    velocityY  = 8;
-    isOnGround = false;
-    jumpsLeft--;
-    addCandies(1);
+  if (spaceDown && !spaceWasDown) {
     recordKey('SPACE', performance.now() / 1000);
+    if (jumpsLeft > 0) {
+      velocityY  = 8;
+      isOnGround = false;
+      jumpsLeft--;
+      addCandies(1);
+    }
   }
   spaceWasDown = spaceDown;
 
@@ -234,12 +236,15 @@ export function movePlayer(dt) {
   } else if (rawLen > 0.02) {
     player.position.x = Math.max(-BOUND, Math.min(BOUND, player.position.x + tX * SPEED * dt));
     player.position.z = Math.max(-BOUND, Math.min(BOUND, player.position.z + tZ * SPEED * dt));
+  }
 
+  // Rotation caméra — active même pendant un dash
+  if (rawLen > 0.02 && mz <= 0.1) {
     const tf = Math.atan2(tX, tZ);
     let df = tf - facing;
     while (df >  Math.PI) df -= Math.PI * 2;
     while (df < -Math.PI) df += Math.PI * 2;
-    facing += df * .18;
+    facing += df * .32;
     player.rotation.y = facing;
     if (!mDown && camId === null) nudgeCameraToFacing();
   }
@@ -263,6 +268,7 @@ export function movePlayer(dt) {
     }
   } else {
     player.position.y = groundY;
+    jumpsLeft = 1 + upgrades.extraJumps;
   }
 
   // ── SHADOW ──────────────────────────────────────────────────────────────────
