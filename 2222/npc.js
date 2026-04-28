@@ -4,7 +4,7 @@ import { activeHeightFn } from './levelManager.js';
 import { getPlayer } from './player.js';
 import * as race  from './minigames/race.js';
 import * as fog   from './minigames/fog.js';
-import * as avoid from './minigames/avoid.js';
+import * as pacte from './minigames/pacte.js';
 
 // ── DIALOGUE UI ───────────────────────────────────────────────────────────────
 const dialogueEl     = document.getElementById('dialogue');
@@ -13,8 +13,9 @@ const dialogueTextEl = document.getElementById('dialogue-text');
 const proximityHint  = document.getElementById('proximity-hint');
 document.getElementById('dialogue-close').addEventListener('click', closeDialogue);
 
-let dialogueOpen = false;
-let nearbyNPC    = null;
+let dialogueOpen          = false;
+let nearbyNPC             = null;
+let _dialogueCloseCallback = null;
 export const npcs = [];
 
 // ── ÉTAT GLOBAL ───────────────────────────────────────────────────────────────
@@ -45,9 +46,24 @@ export function openDialogue(npc) {
   }, 38);
 }
 
+// Ouvre la boîte avec du HTML libre (pour les mini-jeux)
+export function openDialogueRaw(name, html, onClose) {
+  dialogueNameEl.textContent = name;
+  dialogueTextEl.innerHTML   = html;
+  _dialogueCloseCallback     = onClose ?? null;
+  if (!dialogueOpen) {
+    dialogueOpen = true;
+    dialogueEl.classList.add('visible');
+    proximityHint.classList.remove('visible');
+  }
+}
+
 export function closeDialogue() {
   dialogueEl.classList.remove('visible');
   dialogueOpen = false;
+  const cb = _dialogueCloseCallback;
+  _dialogueCloseCallback = null;
+  if (cb) cb();
 }
 
 window.addEventListener('keydown', e => {
@@ -65,7 +81,7 @@ export function updateNPCProximity() {
     if (!npc.visible) continue;
     if (npc.raceState  === 'racing')   continue;
     if (npc.fogState   === 'searching') continue;
-    if (npc.avoidState === 'active')   continue;
+    if (npc.pacteState === 'active')   continue;
     const dx = player.position.x - npc.mesh.position.x;
     const dz = player.position.z - npc.mesh.position.z;
     if (Math.sqrt(dx*dx + dz*dz) < TALK_DIST) { nearbyNPC = npc; break; }
@@ -361,7 +377,7 @@ export function makeSeaCreature(x, z) {
     g.add(tooth);
   }
 
-  g.scale.setScalar(3.5);
+  g.scale.setScalar(5);
   g.position.set(x, activeHeightFn(x, z), z);
   scene.add(g);
   occupiedPositions.push({ x, z });
@@ -373,11 +389,12 @@ export function makeSeaCreature(x, z) {
     lineIndex: 0,
     type: 'immobile',
     visible: true,
+    baseScale: 3.5,
     gameModule: null,
   };
-  avoid.init(npc);
-  npc.gameModule    = avoid;
-  npc.onDialogueEnd = () => avoid.start(npc);
+  pacte.init(npc);
+  npc.gameModule    = pacte;
+  npc.onDialogueEnd = () => pacte.start(npc, getPlayer().position, { openRaw: openDialogueRaw, close: closeDialogue });
   npcs.push(npc);
   return npc;
 }
@@ -396,7 +413,8 @@ export function updateNPCs(dt, now, playerPos) {
 
     if (npc.type === 'immobile') {
       if (npc.fogState !== 'searching') {
-        const pulse = 1 + Math.sin(now * 1.1) * 0.025;
+        const base  = npc.baseScale ?? 1;
+        const pulse = base + Math.sin(now * 1.1) * 0.025 * base;
         npc.mesh.scale.setScalar(pulse);
         if (npc.mainLight) npc.mainLight.intensity = 3.0 + Math.sin(now * 1.4) * 0.5;
         const dx   = playerPos.x - npc.mesh.position.x;

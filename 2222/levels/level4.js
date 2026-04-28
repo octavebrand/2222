@@ -3,7 +3,7 @@ import { rr, isFreeSpot, occupiedPositions, scene, terrainMesh_, _dummy } from '
 import { dayTime, CYCLE } from '../sky.js';
 import { makeTemple, makeStairway } from '../objects.js';
 import { makeSeaCreature } from '../npc.js';
-import * as avoid from '../minigames/avoid.js';
+import * as pacte from '../minigames/pacte.js';
 import { scatterRocks, scatterGrass,
          scatterAmphoras, scatterFilaments,
          scatterSeaweed, scatterBubbles, scatterPlankton } from '../vegetation.js';
@@ -345,7 +345,7 @@ export function unload(_scene) {
   _ambientLights.length = 0;
 
   if (_seaCreatureNPC) {
-    avoid.dispose(_seaCreatureNPC);
+    pacte.dispose(_seaCreatureNPC);
     _seaCreatureNPC.mesh.traverse(child => {
       if (!child.isMesh) return;
       child.geometry.dispose();

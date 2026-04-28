@@ -46,8 +46,8 @@ export async function loadLevel(index) {
   currentLevel  = index;
   currentModule = LEVELS[index];
 
-  currentModule.load(scene);
   setHeightFn(currentModule.heightFn);
+  currentModule.load(scene);
   applyAtmosphere(currentModule.atmosphere);
   setActiveLevel(currentLevel);
 
