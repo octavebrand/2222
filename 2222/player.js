@@ -1,8 +1,9 @@
 import * as THREE from 'three';
-import { scene, camera, renderer, BOUND, lerp } from './world.js';
+import { scene, camera, renderer, BOUND, lerp, terrainWave } from './world.js';
 import { activeHeightFn } from './levelManager.js';
 import { beatImpulse } from './beat.js';
 import { addCandies, recordKey, upgrades, isShopOpen } from './idle.js';
+import { resolvePosition } from './collision.js';
 
 export let gameStarted = false;
 export function setGameStarted() { gameStarted = true; }
@@ -48,10 +49,11 @@ scene.add(shadow);
 player.position.set(0, activeHeightFn(0, 0), 0);
 scene.add(player);
 
+
 // ── CAMERA ────────────────────────────────────────────────────────────────────
 let camTheta = 0, camPhi = .28;
-const CAM_DIST = 7;
-const camPos   = new THREE.Vector3(0, activeHeightFn(0,0) + 2.2 + Math.sin(.28) * CAM_DIST, CAM_DIST);
+const CAM_DIST_LEVELS = [7, 11, 16, 22];
+const camPos   = new THREE.Vector3(0, activeHeightFn(0,0) + 2.2 + Math.sin(.28) * 7, 7);
 const camLook  = new THREE.Vector3(0, activeHeightFn(0,0) + 1.1, 0);
 const _camT    = new THREE.Vector3();
 const _lookT   = new THREE.Vector3();
@@ -59,18 +61,33 @@ camera.position.copy(camPos);
 camera.lookAt(camLook);
 
 export function applyCamera() {
+  const isFPS = upgrades.fps === 2;
+  outerForm.visible = !isFPS;
+  innerForm.visible = !isFPS;
+
   const px = player.position.x, py = player.position.y, pz = player.position.z;
-  _camT.set(
-    px + Math.sin(camTheta) * Math.cos(camPhi) * CAM_DIST,
-    py + 2.2 + Math.sin(camPhi) * CAM_DIST,
-    pz + Math.cos(camTheta) * Math.cos(camPhi) * CAM_DIST
-  );
-  _camT.y = Math.max(_camT.y, activeHeightFn(_camT.x, _camT.z) + .5);
-  camPos.lerp(_camT, .1);
-  camera.position.copy(camPos);
-  _lookT.set(px, py + 1.1, pz);
-  camLook.lerp(_lookT, .12);
-  camera.lookAt(camLook);
+
+  if (isFPS) {
+    camera.position.set(px, py + 0.85, pz);
+    camera.lookAt(
+      px - Math.sin(camTheta) * Math.cos(camPhi) * 10,
+      py + 0.85 - Math.sin(camPhi) * 10,
+      pz - Math.cos(camTheta) * Math.cos(camPhi) * 10
+    );
+  } else {
+    const CAM_DIST = CAM_DIST_LEVELS[upgrades.cameraZoomActive] ?? 7;
+    _camT.set(
+      px + Math.sin(camTheta) * Math.cos(camPhi) * CAM_DIST,
+      py + 2.2 + Math.sin(camPhi) * CAM_DIST,
+      pz + Math.cos(camTheta) * Math.cos(camPhi) * CAM_DIST
+    );
+    _camT.y = Math.max(_camT.y, activeHeightFn(_camT.x, _camT.z) + .5);
+    camPos.lerp(_camT, .1);
+    camera.position.copy(camPos);
+    _lookT.set(px, py + 1.1, pz);
+    camLook.lerp(_lookT, .12);
+    camera.lookAt(camLook);
+  }
 }
 
 function nudgeCameraToFacing() {
@@ -95,7 +112,7 @@ renderer.domElement.addEventListener('mousedown', e => { mDown = true; mX = e.cl
 window.addEventListener('mousemove', e => {
   if (!mDown) return;
   camTheta -= (e.clientX - mX) * .004;
-  camPhi = Math.max(-.05, Math.min(.65, camPhi - (e.clientY - mY) * .003));
+  camPhi = Math.max(upgrades.fps === 2 ? -1.2 : -.05, Math.min(upgrades.fps === 2 ? 1.2 : .65, camPhi - (e.clientY - mY) * .003));
   mX = e.clientX; mY = e.clientY;
 });
 window.addEventListener('mouseup', () => mDown = false);
@@ -132,7 +149,7 @@ renderer.domElement.addEventListener('touchmove', e => {
       joyDot.style.transform = `translate(calc(-50% + ${joyDX*JOY_R*.7}px),calc(-50% + ${joyDY*JOY_R*.7}px))`;
     } else if (t.identifier === camId) {
       camTheta -= (t.clientX - camTX) * .004;
-      camPhi = Math.max(-.05, Math.min(.65, camPhi - (t.clientY - camTY) * .003));
+      camPhi = Math.max(upgrades.fps === 2 ? -1.2 : -.05, Math.min(upgrades.fps === 2 ? 1.2 : .65, camPhi - (t.clientY - camTY) * .003));
       camTX = t.clientX; camTY = t.clientY;
     }
   }
@@ -192,6 +209,12 @@ export function movePlayer(dt) {
   if (keys['KeyD'] || keys['ArrowRight']) mx =  1;
   if (joyId !== null) { mx = joyDX; mz = joyDY; }
 
+  // En FPS : A/D tournent la caméra au lieu de strafer
+  if (upgrades.fps === 2 && mx !== 0) {
+    camTheta -= mx * 2.0 * dt;
+    mx = 0;
+  }
+
   // Direction caméra-relative
   const fX = -Math.sin(camTheta), fZ = -Math.cos(camTheta);
   const rX =  Math.cos(camTheta), rZ = -Math.sin(camTheta);
@@ -238,6 +261,11 @@ export function movePlayer(dt) {
     player.position.z = Math.max(-BOUND, Math.min(BOUND, player.position.z + tZ * SPEED * dt));
   }
 
+  // ── COLLISION BÂTIMENTS ─────────────────────────────────────────────────────
+  const { x: rcx, z: rcz } = resolvePosition(player.position.x, player.position.z, 0.62, player.position.y);
+  player.position.x = Math.max(-BOUND, Math.min(BOUND, rcx));
+  player.position.z = Math.max(-BOUND, Math.min(BOUND, rcz));
+
   // Rotation caméra — active même pendant un dash
   if (rawLen > 0.02 && mz <= 0.1) {
     const tf = Math.atan2(tX, tZ);
@@ -246,11 +274,12 @@ export function movePlayer(dt) {
     while (df < -Math.PI) df += Math.PI * 2;
     facing += df * .32;
     player.rotation.y = facing;
-    if (!mDown && camId === null) nudgeCameraToFacing();
+    if (!mDown && camId === null && upgrades.fps !== 2) nudgeCameraToFacing();
   }
 
   // ── PHYSIQUE VERTICALE ──────────────────────────────────────────────────────
-  const groundY = activeHeightFn(player.position.x, player.position.z);
+  const groundY = activeHeightFn(player.position.x, player.position.z)
+               + (upgrades.terrain === 2 ? terrainWave(player.position.x, player.position.z) : 0);
   if (!isOnGround) {
     if (upgrades.glide && spaceDown && velocityY < 0) {
       velocityY = Math.max(velocityY - 4 * dt, -1.2);
@@ -327,3 +356,4 @@ export function animatePlayerBob(dt) {
   playerLight.position.y = .9 + bob;
   playerLight.intensity = lightFlash + beatImpulse() * 0.8;
 }
+

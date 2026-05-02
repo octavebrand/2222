@@ -2,6 +2,8 @@ import { getCandies, getUpgradePrice, upgrades,
          buyUpgrade, getSteps, buyStepUpgrade,
          STEP_BUFFS, setShopOpen } from './idle.js';
 import { spawnFactory } from './factories.js';
+import { setWireframe, resetTerrain } from './world.js';
+import { currentAtmosphere } from './levelManager.js';
 
 const shopEl         = document.getElementById('shop');
 const shopGridEl     = document.getElementById('shop-grid');
@@ -34,11 +36,50 @@ function refreshShop() {
     document.getElementById('badge-upgradeJumpCube').textContent = upgrades.jumpCubeLevel || '';
     document.getElementById('badge-upgradeDashCube').textContent = upgrades.dashCubeLevel || '';
 
-    const already = id === 'glide' && upgrades.glide;
+    if (id === 'cameraZoom') {
+      const badge = document.getElementById('badge-cameraZoom');
+      const { cameraZoom: mx, cameraZoomActive: ac } = upgrades;
+      if (badge) badge.textContent = mx > 0 ? `${ac}/${mx}` : '';
+      const priceEl = item.querySelector('[data-price]');
+      if (priceEl) priceEl.textContent = mx >= 3 ? '∞' : formatPrice(getUpgradePrice('cameraZoom'));
+    }
+
+    if (id === 'fps') {
+      const badge = document.getElementById('badge-fps');
+      if (badge) badge.textContent = upgrades.fps === 2 ? 'on' : '';
+      const priceEl = item.querySelector('[data-price]');
+      if (priceEl) priceEl.textContent = upgrades.fps > 0 ? '∞' : formatPrice(getUpgradePrice('fps'));
+    }
+
+    if (id === 'wireframe') {
+      const badge = document.getElementById('badge-wireframe');
+      if (badge) badge.textContent = upgrades.wireframe === 2 ? 'on' : '';
+      const priceEl = item.querySelector('[data-price]');
+      if (priceEl) priceEl.textContent = upgrades.wireframe > 0 ? '∞' : formatPrice(getUpgradePrice('wireframe'));
+    }
+
+    if (id === 'terrain') {
+      const badge = document.getElementById('badge-terrain');
+      if (badge) badge.textContent = upgrades.terrain === 2 ? 'on' : '';
+      const priceEl = item.querySelector('[data-price]');
+      if (priceEl) priceEl.textContent = upgrades.terrain > 0 ? '∞' : formatPrice(getUpgradePrice('terrain'));
+    }
+
+    const already   = (id === 'glide' && upgrades.glide);
+    const isCamZoom   = (id === 'cameraZoom');
+    const isFPS       = (id === 'fps');
+    const isWireframe = (id === 'wireframe');
+    const isTerrain   = (id === 'terrain');
     const locked  = (id === 'upgradeJumpCube' && upgrades.jumpCubes === 0)
                  || (id === 'upgradeDashCube'  && upgrades.dashCubes  === 0);
-    item.classList.toggle('shop-item--bought',   already);
-    item.classList.toggle('shop-item--disabled', !already && (locked || c < price));
+    item.classList.toggle('shop-item--bought', already);
+    const camDisabled     = isCamZoom   && upgrades.cameraZoom === 0 && c < price;
+    const fpsDisabled     = isFPS       && upgrades.fps         === 0 && c < price;
+    const wireDisabled    = isWireframe && upgrades.wireframe   === 0 && c < price;
+    const terrainDisabled = isTerrain   && upgrades.terrain     === 0 && c < price;
+    item.classList.toggle('shop-item--disabled', !already && (
+      isCamZoom ? camDisabled : isFPS ? fpsDisabled : isWireframe ? wireDisabled : isTerrain ? terrainDisabled : (locked || c < price)
+    ));
   });
 }
 
@@ -65,8 +106,8 @@ export function openShop() {
 }
 
 export function initShop() {
-  // Items du shop principal
-  document.querySelectorAll('.shop-item[data-buy]').forEach(item => {
+  // Items du shop principal (handlers séparés pour cameraZoom, fps, wireframe)
+  document.querySelectorAll('.shop-item[data-buy]:not([data-buy="cameraZoom"]):not([data-buy="fps"]):not([data-buy="wireframe"]):not([data-buy="terrain"])').forEach(item => {
     item.addEventListener('click', () => {
       const id = item.dataset.buy;
       if (item.classList.contains('shop-item--disabled') || item.classList.contains('shop-item--bought')) return;
@@ -76,6 +117,58 @@ export function initShop() {
         refreshShop();
       }
     });
+  });
+
+  // Caméra éloignée : cycle entre niveaux débloqués, ou achète le suivant
+  document.querySelector('.shop-item[data-buy="cameraZoom"]').addEventListener('click', () => {
+    const { cameraZoom: maxOwned, cameraZoomActive: active } = upgrades;
+    if (active < maxOwned) {
+      upgrades.cameraZoomActive++;
+    } else {
+      // Au max possédé : tenter d'acheter le suivant, sinon cycler à 0
+      const bought = maxOwned < 3 ? buyUpgrade('cameraZoom') : false;
+      if (!bought) upgrades.cameraZoomActive = 0;
+    }
+    refreshShop();
+  });
+
+  // Mode FPS : achat puis toggle on/off
+  const fpsItem = document.querySelector('.shop-item[data-buy="fps"]');
+  fpsItem.addEventListener('click', () => {
+    if (fpsItem.classList.contains('shop-item--disabled')) return;
+    if (upgrades.fps === 0) {
+      if (!buyUpgrade('fps')) return;
+    } else {
+      upgrades.fps = upgrades.fps === 2 ? 1 : 2;
+    }
+    refreshShop();
+  });
+
+  // Terrain vivant : achat puis toggle on/off
+  const terrainItem = document.querySelector('.shop-item[data-buy="terrain"]');
+  terrainItem.addEventListener('click', () => {
+    if (terrainItem.classList.contains('shop-item--disabled')) return;
+    if (upgrades.terrain === 0) {
+      if (!buyUpgrade('terrain')) return;
+    } else {
+      upgrades.terrain = upgrades.terrain === 2 ? 1 : 2;
+      if (upgrades.terrain === 1) resetTerrain();
+    }
+    refreshShop();
+  });
+
+  // Mode wireframe : achat puis toggle on/off
+  const wireItem = document.querySelector('.shop-item[data-buy="wireframe"]');
+  wireItem.addEventListener('click', () => {
+    if (wireItem.classList.contains('shop-item--disabled')) return;
+    if (upgrades.wireframe === 0) {
+      if (!buyUpgrade('wireframe')) return;
+    } else {
+      upgrades.wireframe = upgrades.wireframe === 2 ? 1 : 2;
+    }
+    const on = upgrades.wireframe === 2;
+    setWireframe(on, on ? null : currentAtmosphere?.fogColor);
+    refreshShop();
   });
 
   document.getElementById('shop-close').addEventListener('click', closeShop);

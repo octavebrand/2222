@@ -1,4 +1,4 @@
-import { renderer, scene, camera, H, rr, isFreeSpot, occupiedPositions } from './world.js';
+import { renderer, scene, camera, H, rr, isFreeSpot, occupiedPositions, animateTerrain } from './world.js';
 import { updateDayNight, clouds, ambLight }      from './sky.js';
 import { movePlayer, applyCamera,
          animatePlayerBob, getPlayer,
@@ -9,14 +9,15 @@ import { updateStreaks }                          from './streaks.js';
 import { loadLevel, nextLevel, prevLevel, currentLevel } from './levelManager.js';
 import { spawnAllPortals, updatePortals }                from './portals.js';
 import { updateLevel2 }                                  from './levels/level2.js';
-import { animateBirds }                                  from './levels/level3.js';
+import { animateBirds, animateMoutons }                  from './levels/level3.js';
 import { animateMedusas, animateFilaments,
          animateOceanFloor }                             from './levels/level4.js';
+import { animateCity, animatePetals }                   from './levels/level5.js';
 import { updateBeat, beatSin }                   from './beat.js';
 import { cueManager }                            from './audio/CueManager.js';
 import { animateVegetation }                     from './vegetation.js';
 import { getCandies, getMultiplicateur, getMultiplierTimer, updateIdle,
-         getSteps }                                  from './idle.js';
+         getSteps, upgrades }                        from './idle.js';
 import { updateFactories }                           from './factories.js';
 import { initShop, openShop, closeShop }             from './shop.js';
 
@@ -61,6 +62,7 @@ function loop(t) {
   updateFactories(dt, now);
   updateBeat(dt);
   cueManager.update(dt);
+  if (upgrades.terrain === 2) animateTerrain(now);
 
   movePlayer(dt);
 
@@ -81,8 +83,9 @@ function loop(t) {
   const playerPos = getPlayer().position;
   updatePortals(playerPos, currentLevel, (levelIndex) => loadLevel(levelIndex), dt);
   if (currentLevel === 1) updateLevel2(dt, playerPos);
-  if (currentLevel === 2) animateBirds(dt);
+  if (currentLevel === 2) { animateBirds(dt); animateMoutons(dt, now); }
   if (currentLevel === 3) { animateMedusas(now); animateFilaments(); animateOceanFloor(now); }
+  if (currentLevel === 4) { animateCity(now); animatePetals(dt, now); }
   updateNPCs(dt, now, playerPos);
   updateNPCProximity();
 
@@ -106,6 +109,7 @@ function loop(t) {
   else       { stepsEl.style.display = 'none'; }
 
   updateStreaks(dt);
+  document.getElementById('crosshair').style.display = upgrades.fps === 2 ? 'block' : 'none';
   applyCamera();
   renderer.render(scene, camera);
 }

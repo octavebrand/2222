@@ -7,6 +7,7 @@ export const PORTAL_CONFIG = [
   { levelIndex: 1, color: 0x33CCFF },  // level 2 — bleu
   { levelIndex: 2, color: 0x44FF88 },  // level 3 — vert Madère
   { levelIndex: 3, color: 0x4422FF },  // level 4 — bleu profond ville engloutie
+  { levelIndex: 4, color: 0xAA00FF },  // level 5 — violet Tokyo futuriste
 ];
 
 const _inactiveMat = new THREE.MeshBasicMaterial({ color: 0x444444, transparent: true, opacity: 0.4, side: THREE.DoubleSide });

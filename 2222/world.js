@@ -101,8 +101,59 @@ export let terrainMesh_ = null;
   terrainMesh_ = terrainMesh;
 }
 
+// ── TERRAIN VIVANT ────────────────────────────────────────────────────────────
+let _terrainBaseY  = null;
+let _terrainT      = 0;
+let _terrainFrame  = 0;
+
+{
+  const pos = terrainMesh_.geometry.attributes.position;
+  _terrainBaseY = new Float32Array(pos.count);
+  for (let i = 0; i < pos.count; i++) _terrainBaseY[i] = pos.getY(i);
+}
+
+export function terrainWave(x, z) {
+  return Math.sin(x * 0.14 + _terrainT * 0.6) * Math.cos(z * 0.11 + _terrainT * 0.45) * 2.0
+       + Math.sin(x * 0.07 - z * 0.09 + _terrainT * 0.35) * 1.0;
+}
+
+export function animateTerrain(t) {
+  _terrainT = t;
+  const geo = terrainMesh_.geometry;
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), z = pos.getZ(i);
+    pos.setY(i, _terrainBaseY[i] + terrainWave(x, z));
+  }
+  pos.needsUpdate = true;
+  _terrainFrame++;
+  if (_terrainFrame % 2 === 0) geo.computeVertexNormals();
+}
+
+export function resetTerrain() {
+  const geo = terrainMesh_.geometry;
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) pos.setY(i, _terrainBaseY[i]);
+  pos.needsUpdate = true;
+  geo.computeVertexNormals();
+}
+
 window.addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
 });
+
+const WIRE_BG = 0x080820;
+
+export function setWireframe(enabled, restoreFogColor) {
+  scene.traverse(obj => {
+    if (!obj.isMesh) return;
+    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+    mats.forEach(m => { if ('wireframe' in m) m.wireframe = enabled; });
+  });
+  const bg = enabled ? WIRE_BG : (restoreFogColor ?? 0xFF9977);
+  renderer.setClearColor(bg);
+  scene.fog.color.setHex(bg);
+  document.body.style.background = '#' + bg.toString(16).padStart(6, '0');
+}

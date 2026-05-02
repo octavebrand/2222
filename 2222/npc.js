@@ -69,7 +69,10 @@ export function closeDialogue() {
 window.addEventListener('keydown', e => {
   if (e.code === 'KeyE') {
     if (dialogueOpen) { closeDialogue(); return; }
-    if (nearbyNPC) openDialogue(nearbyNPC);
+    if (nearbyNPC) {
+      if (nearbyNPC.customOpen) nearbyNPC.customOpen();
+      else openDialogue(nearbyNPC);
+    }
   }
 });
 

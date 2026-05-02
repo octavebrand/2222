@@ -111,6 +111,10 @@ export const clouds = [];
 export const CYCLE = 300;
 export let   dayTime = 70;
 
+let _lockedTime = null;
+export function lockDayTime(t)  { _lockedTime = t; }
+export function unlockDayTime() { _lockedTime = null; }
+
 const KF = [
   [0.00, 0xBB4422, 0xFF7744, 0x1A0535, 0xFF9944, 0.7,  -8, 0x442233, 0.20],
   [0.08, 0xFF8855, 0xFF9966, 0x2A0A4A, 0xFFAA55, 1.0,   3, 0x775544, 0.30],
@@ -133,7 +137,7 @@ function lerpHex(h1, h2, t) {
 }
 
 export function updateDayNight(dt) {
-  dayTime = (dayTime + dt) % CYCLE;
+  dayTime = _lockedTime !== null ? _lockedTime : (dayTime + dt) % CYCLE;
   const phase = dayTime / CYCLE;
 
   let i = 0;

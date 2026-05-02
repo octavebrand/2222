@@ -2,6 +2,9 @@ import * as THREE from 'three';
 import { rr, isFreeSpot, occupiedPositions, scene, terrainMesh_, lerp } from '../world.js';
 import { makeTree } from '../objects.js';
 import { scatterGrass, scatterFerns, scatterRocks } from '../vegetation.js';
+import { dayTime, CYCLE } from '../sky.js';
+import { npcs } from '../npc.js';
+import { addCandies, getCandies } from '../idle.js';
 
 // ── HAUTEUR LOCALE — île de Madère ────────────────────────────────────────────
 function H3(x, z) {
@@ -38,8 +41,142 @@ let _fernsMeshes    = [];
 let _rocksMesh      = null;
 const _birds        = [];
 const _mountainRings = [];
+const _moutonsFluos  = [];
+const _flockLights   = [];
+
+let _bIM_w = null, _bIM_b = null;
+let _hIM_w = null, _hIM_b = null;
+let _lIM   = null;
+let _eIM_s = null, _eIM_p = null; // sclère blanche + pupille noire
+let _smIM  = null;                // sourires
+let _matWhiteBody = null, _matBlackBody = null;
+let _matWhiteFace = null, _matBlackFace = null;
+let _matLeg = null, _matEyeS = null, _matEyeP = null, _matSmile = null;
+let _crossNPC = null, _crossSensor = null;
+let _crossRobbed = false;
 
 const _BIRD_COLS = [0xFF4422, 0xFFAA00, 0x44DDFF, 0xFF44AA, 0xAAFF44, 0xFF8833, 0xCC44FF, 0xFFFF44];
+
+// ── PRÉ-ALLOCATION MATHS (zéro GC dans le hot loop) ──────────────────────────
+const _pM = new THREE.Matrix4();
+const _lM = new THREE.Matrix4();
+const _mM = new THREE.Matrix4();
+const _legOffs = [
+  new THREE.Vector3(-0.22, 0.28,  0.24), // avant-gauche
+  new THREE.Vector3( 0.22, 0.28,  0.24), // avant-droit
+  new THREE.Vector3(-0.22, 0.28, -0.24), // arrière-gauche
+  new THREE.Vector3( 0.22, 0.28, -0.24), // arrière-droit
+];
+// Sclères en espace local mouton
+const _eyeNL = new THREE.Vector3(-0.155, 1.09, 0.85);
+const _eyeNR = new THREE.Vector3( 0.155, 1.09, 0.85);
+const _eyeCL = new THREE.Vector3(-0.07,  1.11, 0.87); // loucheur : yeux rapprochés
+const _eyeCR = new THREE.Vector3( 0.07,  1.11, 0.87);
+// Pupilles : légèrement devant la sclère ; loucheur : pupilles vers le centre
+const _pupNL = new THREE.Vector3(-0.155, 1.09, 0.895);
+const _pupNR = new THREE.Vector3( 0.155, 1.09, 0.895);
+const _pupCL = new THREE.Vector3(-0.04,  1.11, 0.915); // pupille vers l'intérieur
+const _pupCR = new THREE.Vector3( 0.04,  1.11, 0.915);
+// Sourire : demi-anneau plat (RingGeometry) collé à la sphère de tête
+const _smileP = new THREE.Vector3(0, 0.89, 0.851);
+
+// ── INIT INSTANCED MESHES ─────────────────────────────────────────────────────
+function _initSheepIM() {
+  _matWhiteBody = new THREE.MeshPhongMaterial({ color: 0xDDDDBB, emissive: 0x88FFCC, emissiveIntensity: 0, flatShading: true });
+  _matBlackBody = new THREE.MeshPhongMaterial({ color: 0x221100, emissive: 0xFF2266, emissiveIntensity: 0, flatShading: true });
+  _matWhiteFace = new THREE.MeshPhongMaterial({ color: 0xBBAA99, emissive: 0x55DDBB, emissiveIntensity: 0, flatShading: true });
+  _matBlackFace = new THREE.MeshPhongMaterial({ color: 0x110800, emissive: 0xFF2266, emissiveIntensity: 0, flatShading: true });
+  _matLeg   = new THREE.MeshPhongMaterial({ color: 0x998877, flatShading: true });
+  _matEyeS  = new THREE.MeshPhongMaterial({ color: 0xFFFFFF, emissive: 0x888888, emissiveIntensity: 0.15 });
+  _matEyeP  = new THREE.MeshPhongMaterial({ color: 0x111111 });
+  _matSmile = new THREE.MeshBasicMaterial({ color: 0x1A0A06, side: THREE.DoubleSide });
+
+  // 4 troupeaux × 6 moutons = 24 | 20 blancs + 4 noirs
+  _bIM_w  = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.50, 1), _matWhiteBody, 20);
+  _bIM_b  = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.50, 1), _matBlackBody,  4);
+  _hIM_w  = new THREE.InstancedMesh(new THREE.SphereGeometry(0.33, 7, 6),  _matWhiteFace, 20);
+  _hIM_b  = new THREE.InstancedMesh(new THREE.SphereGeometry(0.33, 7, 6),  _matBlackFace,  4);
+  _lIM    = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.058, 0.072, 0.48, 4), _matLeg, 96);
+  _eIM_s  = new THREE.InstancedMesh(new THREE.SphereGeometry(0.075, 5, 4), _matEyeS,      48);
+  _eIM_p  = new THREE.InstancedMesh(new THREE.SphereGeometry(0.038, 4, 3), _matEyeP,      48);
+  // RingGeometry 2D plate (aucune épaisseur Z → colle à la sphère, pas de flottement)
+  // thetaStart=0, thetaLength=π → demi-anneau supérieur (∩), retourné en Z → sourire (∪)
+  _smIM   = new THREE.InstancedMesh(new THREE.RingGeometry(0.068, 0.092, 10, 1, 0, Math.PI), _matSmile, 24);
+
+  const zero = new THREE.Matrix4().makeScale(0, 0, 0);
+  [_bIM_w, _bIM_b, _hIM_w, _hIM_b, _lIM, _eIM_s, _eIM_p, _smIM].forEach(im => {
+    im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    im.frustumCulled = false;
+    for (let i = 0; i < im.count; i++) im.setMatrixAt(i, zero);
+    im.instanceMatrix.needsUpdate = true;
+    scene.add(im);
+  });
+}
+
+// ── SPAWN TROUPEAUX ───────────────────────────────────────────────────────────
+function _spawnFlocks() {
+  let wIdx = 0, bIdx = 0, gi = 0, flocksPlaced = 0;
+
+  for (let attempt = 0; attempt < 200 && flocksPlaced < 4; attempt++) {
+    const fx = rr(-45, 45), fz = rr(-45, 45);
+    if (H3(fx, fz) >= 4) continue;
+
+    const pl = new THREE.PointLight(0xAAFFCC, 0, 26);
+    pl.position.set(fx, H3(fx, fz) + 2.2, fz);
+    scene.add(pl);
+    _flockLights.push(pl);
+
+    for (let j = 0; j < 6; j++) {
+      const isBlack = (j === 0);
+      const isCross = (gi === 0); // premier mouton noir du premier troupeau
+      const ox = rr(-3.5, 3.5), oz = rr(-3.5, 3.5);
+      const sx = fx + ox, sz = fz + oz;
+
+      const s = {
+        fcx: fx, fcz: fz,
+        x: sx, z: sz,
+        tx: fx + rr(-4, 4), tz: fz + rr(-4, 4),
+        speed: rr(0.5, 1.0),
+        legPhase: Math.random() * Math.PI * 2,
+        waitTimer: rr(0.5, 4),
+        isBlack, isCross, moving: false,
+        rotY: Math.random() * Math.PI * 2,
+        gi,
+        bi: isBlack ? bIdx : wIdx,
+        hi: isBlack ? bIdx : wIdx,
+      };
+
+      if (isBlack) bIdx++; else wIdx++;
+      _moutonsFluos.push(s);
+
+      if (isCross) {
+        _crossSensor = new THREE.Object3D();
+        scene.add(_crossSensor);
+        const npc = {
+          mesh: _crossSensor,
+          name: 'Mouton loucheur',
+          lines: [
+            'Quoi ? Tu veux ma photo ?',
+            'Vas y, tu me saoules, pour la peine je te prends des sous',
+          ],
+          lineIndex: 0,
+          visible: true,
+        };
+        npc.onDialogueEnd = () => {
+          if (npc.lineIndex === 2 && !_crossRobbed) {
+            _crossRobbed = true;
+            addCandies(-Math.floor(getCandies() / 4));
+          }
+        };
+        _crossNPC = npc;
+        npcs.push(npc);
+      }
+
+      gi++;
+    }
+    flocksPlaced++;
+  }
+}
 
 // ── TERRAIN LOCAL ─────────────────────────────────────────────────────────────
 function buildTerrain() {
@@ -57,12 +194,10 @@ function buildTerrain() {
     const sl    = slope3(x, z);
     const noise = (Math.random() - .5) * 0.04;
 
-    // Bas des vallées → crêtes
     let r = lerp(0.22, 0.32, ht);
     let g = lerp(0.42, 0.55, ht);
     let b = lerp(0.14, 0.20, ht);
 
-    // Falaises pentues → terre brune
     r = lerp(r, 0.38, sl * 0.8);
     g = lerp(g, 0.28, sl * 0.8);
     b = lerp(b, 0.16, sl * 0.8);
@@ -115,7 +250,6 @@ function buildMountainRing(R, lean, colHex, heightFn) {
   return mesh;
 }
 
-// Silhouette arrière — grand massif, 3-4 pics larges et majestueux
 function _hBack(a) {
   return Math.max(0,
       8
@@ -124,7 +258,6 @@ function _hBack(a) {
     + Math.sin(a * 11 + 2.7) *  3
   );
 }
-// Silhouette milieu — crêtes dentées, fréquences moyennes
 function _hMid(a) {
   return Math.max(0,
       6
@@ -134,7 +267,6 @@ function _hMid(a) {
     + Math.sin(a * 37 + 1.5) *  1
   );
 }
-// Silhouette avant — collines basses et irrégulières, premier plan
 function _hFront(a) {
   return Math.max(0,
       4
@@ -184,7 +316,6 @@ export function load(_scene) {
   terrainMesh_.material = new THREE.MeshBasicMaterial({ visible: false });
   _terrainMesh = buildTerrain();
 
-  // Arbres — fond des vallées uniquement (H3 < 3)
   let treesPlaced = 0;
   for (let attempt = 0; attempt < 400 && treesPlaced < 80; attempt++) {
     const x = rr(-55, 55), z = rr(-55, 55);
@@ -193,17 +324,17 @@ export function load(_scene) {
     treesPlaced++;
   }
 
-  // Végétation
   _grassMesh   = scatterGrass(900, H3);
   _fernsMeshes = scatterFerns(350, H3);
   _rocksMesh   = scatterRocks(20, H3);
 
-  // Horizon montagneux — trois couches, chacune avec sa propre silhouette
-  _mountainRings.push(buildMountainRing(148, 18, 0x3A5228, _hBack));   // arrière — grand massif
-  _mountainRings.push(buildMountainRing(118, 14, 0x2A3E18, _hMid));    // milieu  — crêtes dentées
-  _mountainRings.push(buildMountainRing(108, 12, 0x1A2C10, _hFront));  // avant   — collines basses
+  _mountainRings.push(buildMountainRing(148, 18, 0x3A5228, _hBack));
+  _mountainRings.push(buildMountainRing(118, 14, 0x2A3E18, _hMid));
+  _mountainRings.push(buildMountainRing(108, 12, 0x1A2C10, _hFront));
 
-  // Oiseaux
+  _initSheepIM();
+  _spawnFlocks();
+
   for (let i = 0; i < 25; i++) {
     const color = _BIRD_COLS[Math.floor(Math.random() * _BIRD_COLS.length)];
     const { group, wingL, wingR } = makeBird(color);
@@ -246,6 +377,120 @@ export function animateBirds(dt) {
   }
 }
 
+// ── ANIMATE MOUTONS (InstancedMesh) ───────────────────────────────────────────
+export function animateMoutons(dt, now) {
+  if (!_moutonsFluos.length || !_bIM_w || !_smIM) return;
+
+  // Intensité nocturne — même formule que level4
+  const phase = dayTime / CYCLE;
+  let night;
+  if      (phase >= 0.28 && phase <= 0.58) night = 0;
+  else if (phase >= 0.84 || phase <= 0.08) night = 1;
+  else if (phase > 0.08 && phase < 0.28)  night = 1 - (phase - 0.08) / 0.20;
+  else                                      night = (phase - 0.58) / 0.26;
+  night = Math.max(0, Math.min(1, night));
+
+  _matWhiteBody.emissiveIntensity = night * 3.5;
+  _matWhiteFace.emissiveIntensity = night * 2.5;
+  _matBlackBody.emissiveIntensity = night * 6.0;
+  _matBlackFace.emissiveIntensity = night * 4.5;
+  _flockLights.forEach(pl => { pl.intensity = night * 32; });
+
+  for (const s of _moutonsFluos) {
+    const dx = s.tx - s.x, dz = s.tz - s.z;
+    const dist = Math.sqrt(dx * dx + dz * dz);
+
+    if (dist < 0.25) {
+      s.moving = false;
+      s.waitTimer -= dt;
+      if (s.waitTimer <= 0) {
+        s.tx = s.fcx + rr(-5, 5);
+        s.tz = s.fcz + rr(-5, 5);
+        s.waitTimer = rr(1.5, 5);
+      }
+    } else {
+      s.x += (dx / dist) * s.speed * dt;
+      s.z += (dz / dist) * s.speed * dt;
+      s.rotY = Math.atan2(dx, dz); // modèle face +Z → correct
+      s.moving = true;
+    }
+
+    if (s.moving) s.legPhase += dt * s.speed * 7;
+    const swing = s.moving ? Math.sin(s.legPhase) * 0.35 : 0;
+
+    const groundY = H3(s.x, s.z);
+
+    // Matrice parente : T(pos) * R_Y(rotY)
+    _pM.makeRotationY(s.rotY);
+    _pM.setPosition(s.x, groundY, s.z);
+
+    // Corps : IcosahedronGeometry × scale (1.35, 0.80, 0.92) à (0, 0.70, 0)
+    _lM.makeScale(1.35, 0.80, 0.92);
+    _lM.setPosition(0, 0.70, 0);
+    _mM.multiplyMatrices(_pM, _lM);
+    (s.isBlack ? _bIM_b : _bIM_w).setMatrixAt(s.bi, _mM);
+
+    // Tête : SphereGeometry à (0, 0.96, 0.52) — face +Z
+    _lM.identity();
+    _lM.setPosition(0, 0.96, 0.52);
+    _mM.multiplyMatrices(_pM, _lM);
+    (s.isBlack ? _hIM_b : _hIM_w).setMatrixAt(s.hi, _mM);
+
+    // Pattes : 4 cylindres avec animation de marche
+    // Paire A (avant-gauche + arrière-droit) avance ensemble
+    for (let li = 0; li < 4; li++) {
+      const off = _legOffs[li];
+      const la  = (li === 0 || li === 3) ? swing : -swing;
+      _lM.makeRotationX(la);
+      _lM.setPosition(off.x, off.y, off.z);
+      _mM.multiplyMatrices(_pM, _lM);
+      _lIM.setMatrixAt(s.gi * 4 + li, _mM);
+    }
+
+    // Sclères (blanc) + pupilles (noir) — normaux ou loucheurs
+    const eL = s.isCross ? _eyeCL : _eyeNL;
+    const eR = s.isCross ? _eyeCR : _eyeNR;
+    const pL = s.isCross ? _pupCL : _pupNL;
+    const pR = s.isCross ? _pupCR : _pupNR;
+
+    _lM.identity();
+    _lM.setPosition(eL.x, eL.y, eL.z);
+    _mM.multiplyMatrices(_pM, _lM);
+    _eIM_s.setMatrixAt(s.gi * 2, _mM);
+    _lM.setPosition(eR.x, eR.y, eR.z);
+    _mM.multiplyMatrices(_pM, _lM);
+    _eIM_s.setMatrixAt(s.gi * 2 + 1, _mM);
+
+    _lM.setPosition(pL.x, pL.y, pL.z);
+    _mM.multiplyMatrices(_pM, _lM);
+    _eIM_p.setMatrixAt(s.gi * 2, _mM);
+    _lM.setPosition(pR.x, pR.y, pR.z);
+    _mM.multiplyMatrices(_pM, _lM);
+    _eIM_p.setMatrixAt(s.gi * 2 + 1, _mM);
+
+    // Sourire : ∩ → ∪, puis Y aplati × 0.38 pour coller à la courbure de la sphère
+    _lM.makeRotationZ(Math.PI);
+    _lM.elements[5] *= 0.38;
+    _lM.setPosition(_smileP.x, _smileP.y, _smileP.z);
+    _mM.multiplyMatrices(_pM, _lM);
+    _smIM.setMatrixAt(s.gi, _mM);
+
+    // Capteur NPC loucheur suit le mouton
+    if (s.isCross && _crossSensor) {
+      _crossSensor.position.set(s.x, groundY + 1.0, s.z);
+    }
+  }
+
+  _bIM_w.instanceMatrix.needsUpdate  = true;
+  _bIM_b.instanceMatrix.needsUpdate  = true;
+  _hIM_w.instanceMatrix.needsUpdate  = true;
+  _hIM_b.instanceMatrix.needsUpdate  = true;
+  _lIM.instanceMatrix.needsUpdate    = true;
+  _eIM_s.instanceMatrix.needsUpdate  = true;
+  _eIM_p.instanceMatrix.needsUpdate  = true;
+  _smIM.instanceMatrix.needsUpdate   = true;
+}
+
 // ── UNLOAD ────────────────────────────────────────────────────────────────────
 export function unload(_scene) {
   if (_origTerrainMat) {
@@ -269,6 +514,28 @@ export function unload(_scene) {
 
   _mountainRings.forEach(m => { disposeObject(m); scene.remove(m); });
   _mountainRings.length = 0;
+
+  // Moutons — InstancedMesh
+  [_bIM_w, _bIM_b, _hIM_w, _hIM_b, _lIM, _eIM_s, _eIM_p, _smIM].forEach(im => {
+    if (im) { scene.remove(im); im.geometry.dispose(); }
+  });
+  _bIM_w = _bIM_b = _hIM_w = _hIM_b = _lIM = _eIM_s = _eIM_p = _smIM = null;
+
+  [_matWhiteBody, _matBlackBody, _matWhiteFace, _matBlackFace, _matLeg, _matEyeS, _matEyeP, _matSmile].forEach(m => { if (m) m.dispose(); });
+  _matWhiteBody = _matBlackBody = _matWhiteFace = _matBlackFace = _matLeg = _matEyeS = _matEyeP = _matSmile = null;
+
+  _flockLights.forEach(pl => scene.remove(pl));
+  _flockLights.length = 0;
+  _moutonsFluos.length = 0;
+
+  // NPC loucheur
+  if (_crossNPC) {
+    const idx = npcs.indexOf(_crossNPC);
+    if (idx !== -1) npcs.splice(idx, 1);
+    _crossNPC = null;
+  }
+  if (_crossSensor) { scene.remove(_crossSensor); _crossSensor = null; }
+  _crossRobbed = false;
 
   _treeObjects.length = 0;
   _rocksMesh          = null;

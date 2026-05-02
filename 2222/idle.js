@@ -61,6 +61,11 @@ export const upgrades = {
   jumpCubeLevel:      0,
   dashCubeLevel:      0,
   glide:              false,
+  cameraZoom:         0,   // niveaux débloqués (max 3)
+  cameraZoomActive:   0,   // niveau actuellement actif (0..cameraZoom)
+  fps:                0,   // 0=non acheté, 1=acheté+inactif, 2=acheté+actif
+  wireframe:          0,   // 0=non acheté, 1=acheté+inactif, 2=acheté+actif
+  terrain:            0,   // 0=non acheté, 1=acheté+inactif, 2=acheté+actif
 };
 
 const BASE_PRICES = {
@@ -74,6 +79,11 @@ export function getUpgradePrice(id) {
   if (id === 'dashCube')         return Math.round(800  * Math.pow(1.15, upgrades.dashCubes)  * Math.pow(2.5, upgrades.dashCubeLevel));
   if (id === 'upgradeJumpCube')  return Math.round(800  * Math.pow(3,    upgrades.jumpCubeLevel));
   if (id === 'upgradeDashCube')  return Math.round(700  * Math.pow(3,    upgrades.dashCubeLevel));
+  if (id === 'fps')        return 10000000;
+  if (id === 'wireframe')  return 30000000;
+  if (id === 'terrain')    return 100000000;
+  if (id === 'cameraZoom') return upgrades.cameraZoom >= 3 ? Infinity : Math.round(2500000 * Math.pow(10, upgrades.cameraZoom));
+
   return BASE_PRICES[id] ?? Infinity;
 }
 
@@ -87,6 +97,11 @@ export function buyUpgrade(id) {
   if (id === 'upgradeJumpCube') { upgrades.jumpCubeLevel++; }
   if (id === 'upgradeDashCube') { upgrades.dashCubeLevel++; }
   if (id === 'glide')           { upgrades.glide = true; }
+  if (id === 'cameraZoom' && upgrades.cameraZoom < 3) { upgrades.cameraZoom++; upgrades.cameraZoomActive = upgrades.cameraZoom; }
+  if (id === 'fps')       { upgrades.fps = 2; }
+  if (id === 'wireframe') { upgrades.wireframe = 2; }
+  if (id === 'terrain')   { upgrades.terrain   = 2; }
+
   return true;
 }
 
