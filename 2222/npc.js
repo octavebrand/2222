@@ -242,72 +242,6 @@ export function makeGoddess(x, z, portalNpcRef) {
   return npc;
 }
 
-// ── PORTAIL-PNJ (L'Attentiste) ────────────────────────────────────────────────
-export function makePortalNPC(x, z) {
-  const g   = new THREE.Group();
-  const col = 0xFF2255;
-  const W   = 3.2, H2 = 5.5;
-  const sm  = new THREE.MeshPhongMaterial({ color: 0xDDD5C5, flatShading: true });
-
-  [-W/2, W/2].forEach(px => {
-    const p = new THREE.Mesh(new THREE.CylinderGeometry(.18, .22, H2 + .3, 8), sm.clone());
-    p.position.set(px, H2 / 2, 0);
-    g.add(p);
-  });
-  const lintel = new THREE.Mesh(new THREE.CylinderGeometry(.15, .15, W + .3, 8), sm.clone());
-  lintel.rotation.z = Math.PI / 2;
-  lintel.position.set(0, H2, 0);
-  g.add(lintel);
-  const slab = new THREE.Mesh(new THREE.CylinderGeometry(W * .65, W * .7, .18, 8), sm.clone());
-  slab.position.y = .09;
-  g.add(slab);
-
-  const plane = new THREE.Mesh(
-    new THREE.PlaneGeometry(W - .1, H2 - .05),
-    new THREE.MeshPhongMaterial({ color: col, emissive: 0xFF2255, emissiveIntensity: 1.5, side: THREE.DoubleSide })
-  );
-  plane.position.set(0, H2 / 2, .05);
-  g.add(plane);
-
-  const pl = new THREE.PointLight(col, 6, 40);
-  pl.position.set(0, H2 / 2, 1.8);
-  g.add(pl);
-
-  const pl2 = new THREE.PointLight(col, 3, 20);
-  pl2.position.set(0, H2 / 2, -1.8);
-  g.add(pl2);
-
-  const haloMat  = new THREE.MeshPhongMaterial({ color: col, emissive: 0xFF2255, emissiveIntensity: 2, transparent: true, opacity: 1.0 });
-  const haloRing  = new THREE.Mesh(new THREE.TorusGeometry(W * 1.2, .06, 5, 20), haloMat);
-  haloRing.position.y = H2 / 2;
-  g.add(haloRing);
-
-  const haloRing2 = new THREE.Mesh(new THREE.TorusGeometry(W * 1.5, .06, 5, 20), haloMat.clone());
-  haloRing2.position.y = H2 / 2;
-  haloRing2.rotation.x = Math.PI / 2;
-  g.add(haloRing2);
-
-  g.rotation.y = Math.random() * Math.PI * 2;
-  g.position.set(x, activeHeightFn(x, z), z);
-  occupiedPositions.push({ x, z });
-
-  g.visible = false;
-  scene.add(g);
-  enableShadows(g);
-
-  const npc = {
-    mesh: g, pl, haloRing, haloRing2,
-    name: '',
-    lines: ['accroche toi bb', 'décroche toi bb'],
-    lineIndex: 0,
-    type: 'attentiste',
-    visible: false,
-    revealed: false,
-    onDialogueEnd: () => { danceMode = !danceMode; },
-  };
-  npcs.push(npc);
-  return npc;
-}
 
 // ── CRÉATURE MARINE (Level 4) ─────────────────────────────────────────────────
 export function makeSeaCreature(x, z) {
@@ -458,15 +392,5 @@ export function updateNPCs(dt, now, playerPos) {
       if (npc.gameModule) npc.gameModule.update(npc, dt, playerPos);
     }
 
-    if (npc.type === 'attentiste' && npc.revealed) {
-      if (npc.haloRing)  npc.haloRing.rotation.y  += dt * 1.2;
-      if (npc.haloRing2) npc.haloRing2.rotation.y -= dt * 1.2;
-      if (npc.pl) npc.pl.intensity = 6 + Math.sin(now * 2.2) * 1.5;
-      if (danceMode && npc.pl) {
-        npc.pl.intensity = 7 + Math.sin(now * 8) * 2.5;
-        if (npc.haloRing)  npc.haloRing.rotation.y  += dt * 2.5;
-        if (npc.haloRing2) npc.haloRing2.rotation.y -= dt * 2.5;
-      }
-    }
   }
 }

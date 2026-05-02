@@ -3,7 +3,7 @@ export { H as heightFn };
 import { makeTree, makeColumn, makeTemple,
          makeSpiralPlant, makeMirror, makeStairway, makeScreen, makeColorBall } from '../objects.js';
 import { scatterGrass, scatterFerns, scatterFlowers, scatterRocks } from '../vegetation.js';
-import { makeGoddess, makePortalNPC, makeRedBall } from '../npc.js';
+import { makeGoddess, makeRedBall } from '../npc.js';
 import * as race from '../minigames/race.js';
 import * as fog  from '../minigames/fog.js';
 
@@ -74,9 +74,6 @@ export function swapTrees(toMode) {
 }
 
 export function load(_scene) {
-  const pnp = findFreeSpot(-60, 60, 8);
-  const portalNpc = makePortalNPC(pnp.x, pnp.z);
-
   for (let i = 0; i < 4; i++) {
     const tx = rr(-60, 60), tz = rr(-60, 60);
     track(makeTemple(tx, tz, H), tx, tz);
@@ -120,7 +117,7 @@ export function load(_scene) {
       gz = 12 + Math.sin(a) * r;
     }
     occupiedPositions.push({ x: gx, z: gz });
-    _goddessNPC = makeGoddess(gx, gz, portalNpc);
+    _goddessNPC = makeGoddess(gx, gz, null);
   }
 
   _rocksMesh    = scatterRocks(50, H);

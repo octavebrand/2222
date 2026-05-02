@@ -1,4 +1,4 @@
-import { renderer, scene, camera, H, rr, isFreeSpot, occupiedPositions, animateTerrain } from './world.js';
+import { renderer, scene, camera, H, rr, isFreeSpot, occupiedPositions } from './world.js';
 import { updateDayNight, clouds, ambLight }      from './sky.js';
 import { movePlayer, applyCamera,
          animatePlayerBob, getPlayer,
@@ -62,7 +62,6 @@ function loop(t) {
   updateFactories(dt, now);
   updateBeat(dt);
   cueManager.update(dt);
-  if (upgrades.terrain === 2) animateTerrain(now);
 
   movePlayer(dt);
 
@@ -90,6 +89,7 @@ function loop(t) {
   updateNPCProximity();
 
   updateDayNight(dt);
+  ambLight.intensity *= 0.65;
 
   clouds.forEach(c => {
     c.position.x += c.userData.speed * dt;

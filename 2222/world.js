@@ -22,6 +22,7 @@ renderer.setClearColor(0xFF9977);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type    = THREE.PCFShadowMap;
 document.body.appendChild(renderer.domElement);
+renderer.domElement.style.filter = 'contrast(1.10) saturate(1.0)';
 
 export const scene  = new THREE.Scene();
 scene.fog = new THREE.Fog(0xFF9977, 40, 140);
@@ -101,48 +102,14 @@ export let terrainMesh_ = null;
   terrainMesh_ = terrainMesh;
 }
 
-// ── TERRAIN VIVANT ────────────────────────────────────────────────────────────
-let _terrainBaseY  = null;
-let _terrainT      = 0;
-let _terrainFrame  = 0;
-
-{
-  const pos = terrainMesh_.geometry.attributes.position;
-  _terrainBaseY = new Float32Array(pos.count);
-  for (let i = 0; i < pos.count; i++) _terrainBaseY[i] = pos.getY(i);
-}
-
-export function terrainWave(x, z) {
-  return Math.sin(x * 0.14 + _terrainT * 0.6) * Math.cos(z * 0.11 + _terrainT * 0.45) * 2.0
-       + Math.sin(x * 0.07 - z * 0.09 + _terrainT * 0.35) * 1.0;
-}
-
-export function animateTerrain(t) {
-  _terrainT = t;
-  const geo = terrainMesh_.geometry;
-  const pos = geo.attributes.position;
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i), z = pos.getZ(i);
-    pos.setY(i, _terrainBaseY[i] + terrainWave(x, z));
-  }
-  pos.needsUpdate = true;
-  _terrainFrame++;
-  if (_terrainFrame % 2 === 0) geo.computeVertexNormals();
-}
-
-export function resetTerrain() {
-  const geo = terrainMesh_.geometry;
-  const pos = geo.attributes.position;
-  for (let i = 0; i < pos.count; i++) pos.setY(i, _terrainBaseY[i]);
-  pos.needsUpdate = true;
-  geo.computeVertexNormals();
-}
-
 window.addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
 });
+
+export let currentAtmosphere = null;
+export function setCurrentAtmosphere(atm) { currentAtmosphere = atm; }
 
 const WIRE_BG = 0x080820;
 

@@ -2,8 +2,8 @@ import { getCandies, getUpgradePrice, upgrades,
          buyUpgrade, getSteps, buyStepUpgrade,
          STEP_BUFFS, setShopOpen } from './idle.js';
 import { spawnFactory } from './factories.js';
-import { setWireframe, resetTerrain } from './world.js';
-import { currentAtmosphere } from './levelManager.js';
+import { setWireframe } from './world.js';
+import { currentAtmosphere } from './world.js';
 
 const shopEl         = document.getElementById('shop');
 const shopGridEl     = document.getElementById('shop-grid');
@@ -58,27 +58,28 @@ function refreshShop() {
       if (priceEl) priceEl.textContent = upgrades.wireframe > 0 ? '∞' : formatPrice(getUpgradePrice('wireframe'));
     }
 
-    if (id === 'terrain') {
-      const badge = document.getElementById('badge-terrain');
-      if (badge) badge.textContent = upgrades.terrain === 2 ? 'on' : '';
+    if (id === 'upsideDown') {
+      const badge = document.getElementById('badge-upsideDown');
+      if (badge) badge.textContent = upgrades.upsideDown === 2 ? 'on' : '';
       const priceEl = item.querySelector('[data-price]');
-      if (priceEl) priceEl.textContent = upgrades.terrain > 0 ? '∞' : formatPrice(getUpgradePrice('terrain'));
+      if (priceEl) priceEl.textContent = upgrades.upsideDown > 0 ? '∞' : formatPrice(getUpgradePrice('upsideDown'));
     }
 
     const already   = (id === 'glide' && upgrades.glide);
     const isCamZoom   = (id === 'cameraZoom');
     const isFPS       = (id === 'fps');
-    const isWireframe = (id === 'wireframe');
-    const isTerrain   = (id === 'terrain');
+    const isWireframe  = (id === 'wireframe');
+    const isUpsideDown = (id === 'upsideDown');
     const locked  = (id === 'upgradeJumpCube' && upgrades.jumpCubes === 0)
                  || (id === 'upgradeDashCube'  && upgrades.dashCubes  === 0);
     item.classList.toggle('shop-item--bought', already);
-    const camDisabled     = isCamZoom   && upgrades.cameraZoom === 0 && c < price;
-    const fpsDisabled     = isFPS       && upgrades.fps         === 0 && c < price;
-    const wireDisabled    = isWireframe && upgrades.wireframe   === 0 && c < price;
-    const terrainDisabled = isTerrain   && upgrades.terrain     === 0 && c < price;
+    const camDisabled  = isCamZoom    && upgrades.cameraZoom === 0 && c < price;
+    const fpsDisabled  = isFPS        && upgrades.fps         === 0 && c < price;
+    const wireDisabled = isWireframe  && upgrades.wireframe   === 0 && c < price;
+    const udDisabled   = isUpsideDown && upgrades.upsideDown  === 0 && c < price;
     item.classList.toggle('shop-item--disabled', !already && (
-      isCamZoom ? camDisabled : isFPS ? fpsDisabled : isWireframe ? wireDisabled : isTerrain ? terrainDisabled : (locked || c < price)
+      isCamZoom ? camDisabled : isFPS ? fpsDisabled : isWireframe ? wireDisabled
+      : isUpsideDown ? udDisabled : (locked || c < price)
     ));
   });
 }
@@ -107,7 +108,7 @@ export function openShop() {
 
 export function initShop() {
   // Items du shop principal (handlers séparés pour cameraZoom, fps, wireframe)
-  document.querySelectorAll('.shop-item[data-buy]:not([data-buy="cameraZoom"]):not([data-buy="fps"]):not([data-buy="wireframe"]):not([data-buy="terrain"])').forEach(item => {
+  document.querySelectorAll('.shop-item[data-buy]:not([data-buy="cameraZoom"]):not([data-buy="fps"]):not([data-buy="wireframe"]):not([data-buy="upsideDown"])').forEach(item => {
     item.addEventListener('click', () => {
       const id = item.dataset.buy;
       if (item.classList.contains('shop-item--disabled') || item.classList.contains('shop-item--bought')) return;
@@ -144,15 +145,14 @@ export function initShop() {
     refreshShop();
   });
 
-  // Terrain vivant : achat puis toggle on/off
-  const terrainItem = document.querySelector('.shop-item[data-buy="terrain"]');
-  terrainItem.addEventListener('click', () => {
-    if (terrainItem.classList.contains('shop-item--disabled')) return;
-    if (upgrades.terrain === 0) {
-      if (!buyUpgrade('terrain')) return;
+  // Monde à l'envers : achat puis toggle on/off
+  const udItem = document.querySelector('.shop-item[data-buy="upsideDown"]');
+  udItem.addEventListener('click', () => {
+    if (udItem.classList.contains('shop-item--disabled')) return;
+    if (upgrades.upsideDown === 0) {
+      if (!buyUpgrade('upsideDown')) return;
     } else {
-      upgrades.terrain = upgrades.terrain === 2 ? 1 : 2;
-      if (upgrades.terrain === 1) resetTerrain();
+      upgrades.upsideDown = upgrades.upsideDown === 2 ? 1 : 2;
     }
     refreshShop();
   });

@@ -1,4 +1,4 @@
-import { scene, H, setWireframe } from './world.js';
+import { scene, H, setWireframe, setCurrentAtmosphere } from './world.js';
 import { npcs, setLevelCallbacks } from './npc.js';
 import { upgrades } from './idle.js';
 import { getPlayer } from './player.js';
@@ -21,9 +21,8 @@ setLevelCallbacks(
   () => loadLevel((currentLevel - 1 + LEVELS.length) % LEVELS.length)
 );
 
-export let currentLevel      = 0;
-export let currentAtmosphere = null;
-let currentModule            = null;
+export let currentLevel = 0;
+let currentModule       = null;
 
 const fadeEl = document.getElementById('fade-overlay');
 
@@ -32,7 +31,7 @@ function fadeOut() { fadeEl.style.opacity = '0'; }
 function wait(ms)  { return new Promise(r => setTimeout(r, ms)); }
 
 function applyAtmosphere(atm) {
-  currentAtmosphere = atm;
+  setCurrentAtmosphere(atm);
   scene.fog.color.setHex(atm.fogColor);
   scene.fog.near = atm.fogNear;
   scene.fog.far  = atm.fogFar;

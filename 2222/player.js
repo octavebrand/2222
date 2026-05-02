@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { scene, camera, renderer, BOUND, lerp, terrainWave } from './world.js';
+import { scene, camera, renderer, BOUND, lerp } from './world.js';
 import { activeHeightFn } from './levelManager.js';
 import { beatImpulse } from './beat.js';
 import { addCandies, recordKey, upgrades, isShopOpen } from './idle.js';
@@ -64,6 +64,7 @@ export function applyCamera() {
   const isFPS = upgrades.fps === 2;
   outerForm.visible = !isFPS;
   innerForm.visible = !isFPS;
+  camera.up.set(0, upgrades.upsideDown === 2 ? -1 : 1, 0);
 
   const px = player.position.x, py = player.position.y, pz = player.position.z;
 
@@ -278,8 +279,7 @@ export function movePlayer(dt) {
   }
 
   // ── PHYSIQUE VERTICALE ──────────────────────────────────────────────────────
-  const groundY = activeHeightFn(player.position.x, player.position.z)
-               + (upgrades.terrain === 2 ? terrainWave(player.position.x, player.position.z) : 0);
+  const groundY = activeHeightFn(player.position.x, player.position.z);
   if (!isOnGround) {
     if (upgrades.glide && spaceDown && velocityY < 0) {
       velocityY = Math.max(velocityY - 4 * dt, -1.2);
