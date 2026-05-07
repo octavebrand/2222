@@ -7,12 +7,24 @@ import { npcs } from '../npc.js';
 import { addCandies, getCandies } from '../idle.js';
 
 // ── HAUTEUR LOCALE — île de Madère ────────────────────────────────────────────
+let _p1 = 0, _p2 = 0, _p3 = 0, _p4 = 0;
+let _a1 = 18, _a2 = 10;
+
+function _reseedTerrain() {
+  _p1 = Math.random() * Math.PI * 2;
+  _p2 = Math.random() * Math.PI * 2;
+  _p3 = Math.random() * Math.PI * 2;
+  _p4 = Math.random() * Math.PI * 2;
+  _a1 = 14 + Math.random() * 10;  // 14–24
+  _a2 =  7 + Math.random() *  7;  //  7–14
+}
+
 function H3(x, z) {
-  const hills = Math.sin(x * .04) * Math.cos(z * .035) * 18
-              + Math.sin(x * .09 + 1.2) * Math.cos(z * .08 + 0.8) * 10
-              + Math.sin(x * .18 + 2.1) * Math.cos(z * .15 + 1.5) * 5;
-  const detail = Math.sin(x * .35) * Math.cos(z * .32) * 1.5;
-  const dist = Math.sqrt(x*x + z*z);
+  const hills = Math.sin(x * .04 + _p1) * Math.cos(z * .035 + _p2) * _a1
+              + Math.sin(x * .09 + _p3) * Math.cos(z * .08  + _p4) * _a2
+              + Math.sin(x * .18 + _p1 * .7) * Math.cos(z * .15 + _p2 * .5) * 5;
+  const detail = Math.sin(x * .35 + _p3) * Math.cos(z * .32 + _p4) * 1.5;
+  const dist = Math.sqrt(x * x + z * z);
   const edge = Math.max(0, (dist - 45) / 30);
   return (hills + detail) * Math.max(0, 1 - edge * 1.8) - edge * 12;
 }
@@ -312,6 +324,7 @@ function disposeGroup(obj) {
 
 // ── LOAD ──────────────────────────────────────────────────────────────────────
 export function load(_scene) {
+  _reseedTerrain();
   _origTerrainMat = terrainMesh_.material;
   terrainMesh_.material = new THREE.MeshBasicMaterial({ visible: false });
   _terrainMesh = buildTerrain();
@@ -334,6 +347,57 @@ export function load(_scene) {
 
   _initSheepIM();
   _spawnFlocks();
+
+  // Vieillard — garde la légende du prêtre
+  const elderX = 18, elderZ = 12;
+  const elderY = H3(elderX, elderZ);
+  const elderGroup = new THREE.Group();
+
+  const robeMat = new THREE.MeshPhongMaterial({ color: 0x554433, flatShading: true });
+  const skinMat = new THREE.MeshPhongMaterial({ color: 0xDDAA88, flatShading: true });
+  const hairMat = new THREE.MeshPhongMaterial({ color: 0xDDDDCC, flatShading: true });
+
+  // Corps — robe large
+  const robe = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.38, 1.0, 6), robeMat);
+  robe.position.y = 0.5;
+  elderGroup.add(robe);
+
+  // Tête
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.22, 7, 5), skinMat);
+  head.position.y = 1.22;
+  elderGroup.add(head);
+
+  // Cheveux/barbe blancs
+  const beard = new THREE.Mesh(new THREE.SphereGeometry(0.18, 6, 4), hairMat);
+  beard.scale.set(1, 0.55, 1);
+  beard.position.set(0, 1.06, 0.08);
+  elderGroup.add(beard);
+
+  // Bâton
+  const stick = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.04, 0.04, 1.4, 4),
+    new THREE.MeshPhongMaterial({ color: 0x6B4226, flatShading: true })
+  );
+  stick.position.set(0.38, 0.7, 0);
+  stick.rotation.z = 0.15;
+  elderGroup.add(stick);
+
+  elderGroup.position.set(elderX, elderY, elderZ);
+  elderGroup.rotation.y = Math.PI * 1.1;
+  scene.add(elderGroup);
+
+  npcs.push({
+    mesh: elderGroup,
+    name: 'Vieillard',
+    lines: [
+      'Ah… un voyageur. Assieds-toi, j\'ai une histoire à te conter.',
+      'Il y a bien longtemps, un prêtre tomba éperdument amoureux de petites créatures lumineuses… les Mignons.',
+      'Fou d\'amour, il les enferma pour les garder près de lui. Il mourut sans jamais les libérer.',
+      'Son âme en peine erre encore à travers le monde. Essaie de l\'attraper… mais attention, il est très récalcitrant.',
+    ],
+    lineIndex: 0,
+    visible: true,
+  });
 
   for (let i = 0; i < 25; i++) {
     const color = _BIRD_COLS[Math.floor(Math.random() * _BIRD_COLS.length)];

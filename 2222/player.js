@@ -118,24 +118,52 @@ window.addEventListener('mousemove', e => {
 });
 window.addEventListener('mouseup', () => mDown = false);
 
+const joyEl  = document.getElementById('joy');
 const joyDot = document.getElementById('joy-dot');
 const JOY_R  = 48;
-let joyId = null, joyX = 0, joyY = 0, joyDX = 0, joyDY = 0, joyLastTap = 0;
+
+let joyId = null, joyX = 0, joyY = 0, joyDX = 0, joyDY = 0;
 export let camId = null;
 let camTX = 0, camTY = 0;
+
+// Gesture state (côté droit)
+let rightId          = null;
+let rightStartY      = 0, rightStartTime = 0;
+let rightLastTap     = 0;
+let swipeDashed      = false;   // swipe rapide → dash déjà déclenché
+let touchJump        = false;   // double-tap → saut (consommé dans movePlayer)
+let touchJumpActive  = false;   // vrai de la détection du saut jusqu'à l'atterrissage
+let touchGlide       = false;   // calculé chaque frame (touchJumpActive && doigt maintenu)
+
+const SWIPE_PX = 38;   // px vers le haut pour déclencher un dash
+const SWIPE_MS = 220;  // fenêtre temporelle du swipe
 
 renderer.domElement.addEventListener('touchstart', e => {
   e.preventDefault();
   for (const t of e.changedTouches) {
-    if (t.clientX < 160 && t.clientY > innerHeight - 160 && joyId === null) {
+    if (t.clientX < innerWidth * 0.5 && joyId === null) {
+      // ── Joystick flottant (gauche) ───────────────────────────────────────────
       joyId = t.identifier;
-      const r = document.getElementById('joy').getBoundingClientRect();
-      joyX = r.left + r.width / 2; joyY = r.top + r.height / 2;
+      joyX  = t.clientX;
+      joyY  = t.clientY;
+      joyEl.style.left    = (joyX - JOY_R) + 'px';
+      joyEl.style.top     = (joyY - JOY_R) + 'px';
+      joyEl.style.display = 'block';
+      joyDX = 0; joyDY = 0;
+      joyDot.style.transform = 'translate(-50%,-50%)';
+    } else if (t.clientX >= innerWidth * 0.5 && rightId === null) {
+      // ── Gestes (droite) ──────────────────────────────────────────────────────
       const now = performance.now();
-      if (now - joyLastTap < 300) triggerDash();
-      joyLastTap = now;
-    } else if (camId === null) {
-      camId = t.identifier; camTX = t.clientX; camTY = t.clientY;
+      // Double-tap → saut
+      if (now - rightLastTap < 280) { touchJump = true; rightLastTap = 0; }
+      else { rightLastTap = now; }
+      rightId        = t.identifier;
+      camId          = t.identifier;
+      rightStartY    = t.clientY;
+      rightStartTime = now;
+      camTX          = t.clientX;
+      camTY          = t.clientY;
+      swipeDashed    = false;
     }
   }
 }, { passive: false });
@@ -145,12 +173,24 @@ renderer.domElement.addEventListener('touchmove', e => {
   for (const t of e.changedTouches) {
     if (t.identifier === joyId) {
       const dx = t.clientX - joyX, dy = t.clientY - joyY;
-      const len = Math.sqrt(dx*dx+dy*dy) || 1, cl = Math.min(len, JOY_R);
+      const len = Math.sqrt(dx*dx + dy*dy) || 1, cl = Math.min(len, JOY_R);
       joyDX = dx/len*cl/JOY_R; joyDY = dy/len*cl/JOY_R;
       joyDot.style.transform = `translate(calc(-50% + ${joyDX*JOY_R*.7}px),calc(-50% + ${joyDY*JOY_R*.7}px))`;
-    } else if (t.identifier === camId) {
-      camTheta -= (t.clientX - camTX) * .004;
-      camPhi = Math.max(upgrades.fps === 2 ? -1.2 : -.05, Math.min(upgrades.fps === 2 ? 1.2 : .65, camPhi - (t.clientY - camTY) * .003));
+    } else if (t.identifier === rightId) {
+      const dy_up  = rightStartY - t.clientY;
+      const elapsed = performance.now() - rightStartTime;
+      if (!swipeDashed && dy_up > SWIPE_PX && elapsed < SWIPE_MS) {
+        // Swipe rapide vers le haut → dash
+        swipeDashed = true;
+        triggerDash();
+      }
+      if (!swipeDashed) {
+        // Glissement lent → caméra
+        camTheta -= (t.clientX - camTX) * .004;
+        camPhi = Math.max(upgrades.fps === 2 ? -1.2 : -.05,
+                 Math.min(upgrades.fps === 2 ? 1.2  :  .65,
+                 camPhi - (t.clientY - camTY) * .003));
+      }
       camTX = t.clientX; camTY = t.clientY;
     }
   }
@@ -158,9 +198,29 @@ renderer.domElement.addEventListener('touchmove', e => {
 
 renderer.domElement.addEventListener('touchend', e => {
   for (const t of e.changedTouches) {
-    if (t.identifier === joyId) { joyId = null; joyDX = 0; joyDY = 0; joyDot.style.transform = 'translate(-50%,-50%)'; }
-    if (t.identifier === camId) camId = null;
+    if (t.identifier === joyId) {
+      joyId = null; joyDX = 0; joyDY = 0;
+      joyEl.style.display    = 'none';
+      joyDot.style.transform = 'translate(-50%,-50%)';
+    }
+    if (t.identifier === rightId) {
+      rightId     = null;
+      camId       = null;
+      swipeDashed = false;
+    }
   }
+}, { passive: false });
+
+// ── BOUTONS TACTILES ─────────────────────────────────────────────────────────
+const touchEBtn   = document.getElementById('touch-e');
+const touchMenuBtn = document.getElementById('touch-menu');
+touchEBtn?.addEventListener('touchstart', e => {
+  e.preventDefault();
+  window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyE', bubbles: true }));
+}, { passive: false });
+touchMenuBtn?.addEventListener('touchstart', e => {
+  e.preventDefault();
+  window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Tab', bubbles: true }));
 }, { passive: false });
 
 // ── MOVEMENT ──────────────────────────────────────────────────────────────────
@@ -197,7 +257,6 @@ function triggerDash() {
     dashDirX     = lastMoveX;
     dashDirZ     = lastMoveZ;
     addCandies(1);
-    recordKey('SHIFT', performance.now() / 1000);
   }
 }
 
@@ -229,8 +288,9 @@ export function movePlayer(dt) {
 
   // ── JUMP ────────────────────────────────────────────────────────────────────
   const spaceDown = !!keys['Space'];
-  if (spaceDown && !spaceWasDown) {
-    recordKey('SPACE', performance.now() / 1000);
+  if ((spaceDown && !spaceWasDown) || touchJump) {
+    if (touchJump) { touchJump = false; touchJumpActive = true; }
+    recordKey();
     if (jumpsLeft > 0) {
       velocityY  = 8;
       isOnGround = false;
@@ -240,10 +300,13 @@ export function movePlayer(dt) {
   }
   spaceWasDown = spaceDown;
 
+  // Planer tactile : vrai tant que le doigt droit est maintenu après un saut tactile
+  touchGlide = touchJumpActive && rightId !== null;
+
   // ── DASH ────────────────────────────────────────────────────────────────────
   dashCooldown = Math.max(0, dashCooldown - dt);
   const shiftDown = !!(keys['ShiftLeft'] || keys['ShiftRight']);
-  if (shiftDown && !shiftWasDown) triggerDash();
+  if (shiftDown && !shiftWasDown) { recordKey(); triggerDash(); }
   shiftWasDown = shiftDown;
 
   // ── DÉPLACEMENT HORIZONTAL ──────────────────────────────────────────────────
@@ -281,7 +344,7 @@ export function movePlayer(dt) {
   // ── PHYSIQUE VERTICALE ──────────────────────────────────────────────────────
   const groundY = activeHeightFn(player.position.x, player.position.z);
   if (!isOnGround) {
-    if (upgrades.glide && spaceDown && velocityY < 0) {
+    if (upgrades.glide && (spaceDown || touchGlide) && velocityY < 0) {
       velocityY = Math.max(velocityY - 4 * dt, -1.2);
     } else {
       velocityY -= 22 * dt;
@@ -289,11 +352,12 @@ export function movePlayer(dt) {
     player.position.y += velocityY * dt;
     if (player.position.y <= groundY) {
       player.position.y = groundY;
-      velocityY  = 0;
-      isOnGround = true;
-      jumpsLeft  = 1 + upgrades.extraJumps;
-      squashTimer = SQUASH_DUR;
-      lightFlash  = 4.0;
+      velocityY      = 0;
+      isOnGround     = true;
+      jumpsLeft      = 1 + upgrades.extraJumps;
+      squashTimer    = SQUASH_DUR;
+      lightFlash     = 4.0;
+      touchJumpActive = false;
     }
   } else {
     player.position.y = groundY;

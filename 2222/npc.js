@@ -122,6 +122,7 @@ export function makeRedBall(x, z) {
     speed: rr(0.5, 4),
     nextDirChange: rr(2, 5),
     gameModule: null,
+    raceState: null, fogState: null, pacteState: null,
   };
   race.init(npc);
   npc.gameModule    = race;
@@ -227,6 +228,7 @@ export function makeGoddess(x, z, portalNpcRef) {
     type: 'immobile',
     visible: true,
     gameModule: null,
+    raceState: null, fogState: null, pacteState: null,
   };
   fog.init(npc);
   npc.gameModule    = fog;
@@ -328,6 +330,7 @@ export function makeSeaCreature(x, z) {
     visible: true,
     baseScale: 3.5,
     gameModule: null,
+    raceState: null, fogState: null, pacteState: null,
   };
   pacte.init(npc);
   npc.gameModule    = pacte;

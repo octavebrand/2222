@@ -3,25 +3,66 @@ import { rr, isFreeSpot, occupiedPositions, scene, H } from '../world.js';
 export { H as heightFn };
 import { terrainMesh_ } from '../world.js';
 import { makeColumn } from '../objects.js';
-import { makeRedBall } from '../npc.js';
-import * as race  from '../minigames/race.js';
+import { makeRedBall, npcs } from '../npc.js';
+import * as race      from '../minigames/race.js';
 import * as catchGame  from '../minigames/catch.js';
 import * as memoryGame from '../minigames/memory.js';
 
 export const atmosphere = {
-  fogColor:     0x8899CC,
-  fogNear:      30,
-  fogFar:       110,
+  fogColor:     0x223355,
+  fogNear:      50,
+  fogFar:       160,
   dayTimeStart: 210,
   skyPreset:    'default',
 };
 
 const COLS = [0xFFEE44, 0x44DDFF, 0xFF88AA, 0x88FF44, 0xAA44FF, 0xFFAA22, 0x44FFCC, 0xFFFFAA];
 const _objects   = [];
-const _decoBalls = [];  // boules flottantes passées au Memory
+const _decoBalls = [];
+const _planets   = [];
+const _textures  = [];
 let _origTerrainMat = null;
-let _redBallNPC = null;
-const _blueMat = new THREE.MeshPhongMaterial({ color: 0xBBCCFF, emissive: 0x6688FF, emissiveIntensity: 0.12, flatShading: true });
+let _redBallNPC     = null;
+let _hexTex         = null;
+
+function makeGroundTexture() {
+  const S      = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = S;
+  const ctx    = canvas.getContext('2d');
+
+  ctx.fillStyle = '#111318';
+  ctx.fillRect(0, 0, S, S);
+
+  function toRGB(hex) {
+    return [(hex >> 16) & 0xFF, (hex >> 8) & 0xFF, hex & 0xFF];
+  }
+
+  // ~60 soft blobs, tailles et opacités variées
+  for (let i = 0; i < 60; i++) {
+    const [r, g, b] = toRGB(COLS[Math.floor(Math.random() * COLS.length)]);
+    const cx  = Math.random() * S;
+    const cy  = Math.random() * S;
+    const rad = 20 + Math.random() * 80;
+    const op  = 0.06 + Math.random() * 0.12;
+    const gr  = ctx.createRadialGradient(cx, cy, 0, cx, cy, rad);
+    gr.addColorStop(0,   `rgba(${r},${g},${b},${op})`);
+    gr.addColorStop(1,   'rgba(0,0,0,0)');
+    ctx.beginPath();
+    ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+    ctx.fillStyle = gr;
+    ctx.fill();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(5, 5);
+  return tex;
+}
+
+const _terrainMat = new THREE.MeshPhongMaterial({
+  color: 0xFFFFFF, emissive: 0x0a1428, emissiveIntensity: 0.08, flatShading: true,
+});
 
 function add(obj) { scene.add(obj); _objects.push(obj); return obj; }
 
@@ -32,19 +73,301 @@ function findFreeSpot(min, max, minDist) {
   return { x, z };
 }
 
-export function load(_scene) {
-  // Sol bleu
-  _origTerrainMat = terrainMesh_.material;
-  terrainMesh_.material = _blueMat;
+function makeBandTexture(bands) {
+  const W = 512, H = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = W; canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  let y = 0;
+  for (const { hex, frac } of bands) {
+    const r = (hex >> 16) & 0xFF, g = (hex >> 8) & 0xFF, b = hex & 0xFF;
+    ctx.fillStyle = `rgb(${r},${g},${b})`;
+    const bh = Math.round(frac * H);
+    ctx.fillRect(0, Math.round(y), W, bh + 1);
+    y += frac * H;
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  _textures.push(tex);
+  return tex;
+}
 
-  // 250 boules colorées
-  for (let i = 0; i < 250; i++) {
+function orbitPos(angle, r, tilt, axisAngle) {
+  const xi = r * Math.cos(angle);
+  const yi = r * Math.sin(angle) * Math.sin(tilt);
+  const zi = r * Math.sin(angle) * Math.cos(tilt);
+  const cax = Math.cos(axisAngle), sax = Math.sin(axisAngle);
+  return {
+    x: xi * cax + zi * sax,
+    y: yi,
+    z: -xi * sax + zi * cax,
+  };
+}
+
+const GHOST_COLS  = [0xF0EEFF, 0xEEF4FF, 0xFFEEF5, 0xEEFFF8, 0xFFF5EE, 0xF5F0FF];
+const CAGE_CX     = 8;
+const CAGE_CZ     = 6;
+const CAGE_R      = 4.0;
+const CAGE_H      = 5.0;
+const _ghosts     = [];
+const _ghostNpcs  = [];
+let   _mainCage   = null;
+
+function makeBigCage(cx, cz) {
+  const g   = new THREE.Group();
+  const mat = new THREE.MeshPhongMaterial({
+    color: 0xBBCCDD, emissive: 0x334455, emissiveIntensity: 0.12, flatShading: true,
+  });
+
+  const N      = 16;
+  const barGeo = new THREE.CylinderGeometry(0.04, 0.04, CAGE_H, 4);
+  for (let i = 0; i < N; i++) {
+    const a   = (i / N) * Math.PI * 2;
+    const bar = new THREE.Mesh(barGeo, mat);
+    bar.position.set(Math.cos(a) * CAGE_R, CAGE_H * 0.5, Math.sin(a) * CAGE_R);
+    g.add(bar);
+  }
+
+  const ringGeo = new THREE.TorusGeometry(CAGE_R, 0.055, 5, 28);
+  for (const y of [0.05, CAGE_H * 0.5, CAGE_H]) {
+    const ring = new THREE.Mesh(ringGeo, mat);
+    ring.rotation.x = Math.PI / 2;
+    ring.position.y = y;
+    g.add(ring);
+  }
+
+  g.position.set(cx, H(cx, cz), cz);
+  scene.add(g);
+  _objects.push(g);
+  _mainCage = g;
+}
+
+function makeGhostMesh(cx, cz, angle, r, floatH) {
+  const bodyCol = GHOST_COLS[Math.floor(Math.random() * GHOST_COLS.length)];
+  const scale   = rr(0.72, 1.05);
+  const g       = new THREE.Group();
+
+  const bodyMat = new THREE.MeshPhongMaterial({
+    color: bodyCol, emissive: bodyCol, emissiveIntensity: 0.06,
+    flatShading: true, transparent: true, opacity: 0.93,
+  });
+  const body = new THREE.Mesh(new THREE.SphereGeometry(0.42, 9, 7), bodyMat);
+  body.scale.y = 0.88;
+  g.add(body);
+
+  const tailMat  = new THREE.MeshPhongMaterial({ color: bodyCol, flatShading: true, transparent: true, opacity: 0.70 });
+  const tailData = [];
+  for (let t = 0; t < 3; t++) {
+    const tb = new THREE.Mesh(new THREE.SphereGeometry(0.16 - t * 0.03, 5, 4), tailMat);
+    tb.position.set((t - 1) * 0.22, -0.44 - t * 0.14, 0);
+    tb.scale.y = 0.6;
+    g.add(tb);
+    tailData.push(tb);
+  }
+
+  const eyeGeo = new THREE.SphereGeometry(0.13, 7, 6);
+  const eyeMat = new THREE.MeshPhongMaterial({ color: 0x111122, shininess: 80 });
+  const eyeL   = new THREE.Mesh(eyeGeo, eyeMat);
+  eyeL.position.set(-0.15, 0.05, 0.34);
+  g.add(eyeL);
+  const eyeR = new THREE.Mesh(eyeGeo, eyeMat);
+  eyeR.position.set( 0.15, 0.05, 0.34);
+  g.add(eyeR);
+
+  const hlGeo = new THREE.SphereGeometry(0.048, 4, 3);
+  const hlMat = new THREE.MeshBasicMaterial({ color: 0xFFFFFF });
+  const hlL   = new THREE.Mesh(hlGeo, hlMat);
+  hlL.position.set(-0.10, 0.10, 0.44);
+  g.add(hlL);
+  const hlR = new THREE.Mesh(hlGeo, hlMat);
+  hlR.position.set( 0.20, 0.10, 0.44);
+  g.add(hlR);
+
+  const blushGeo = new THREE.CircleGeometry(0.10, 10);
+  const blushMat = new THREE.MeshBasicMaterial({ color: 0xFF99AA, transparent: true, opacity: 0.45, side: THREE.DoubleSide, depthWrite: false });
+  const blushL   = new THREE.Mesh(blushGeo, blushMat);
+  blushL.position.set(-0.28, -0.06, 0.28);
+  blushL.rotation.y = 0.5;
+  g.add(blushL);
+  const blushR = new THREE.Mesh(blushGeo, blushMat);
+  blushR.position.set( 0.28, -0.06, 0.28);
+  blushR.rotation.y = -0.5;
+  g.add(blushR);
+
+  const x     = cx + Math.cos(angle) * r;
+  const z     = cz + Math.sin(angle) * r;
+  const baseY = H(cx, cz) + floatH;
+
+  g.scale.setScalar(scale);
+  g.position.set(x, baseY, z);
+  g.rotation.y = Math.random() * Math.PI * 2;
+  scene.add(g);
+  _objects.push(g);
+
+  _ghosts.push({
+    group: g, baseY,
+    phase:     Math.random() * Math.PI * 2,
+    rotSpeed:  rr(-0.3, 0.3),
+    tailData,
+    freed:     false,
+    dir:       Math.atan2(x - cx, z - cz) + Math.PI, // part vers l'extérieur à la libération
+    turnTimer: rr(1, 3),
+    speed:     rr(0.9, 1.6),
+  });
+}
+
+function makeGhosts(count = 8) {
+  makeBigCage(CAGE_CX, CAGE_CZ);
+
+  for (let i = 0; i < count; i++) {
+    const angle  = (i / count) * Math.PI * 2 + rr(-0.2, 0.2);
+    const r      = rr(0.5, CAGE_R * 0.78);
+    const floatH = rr(0.8, CAGE_H * 0.72);
+    makeGhostMesh(CAGE_CX, CAGE_CZ, angle, r, floatH);
+  }
+
+  // Un seul NPC collectif au centre de la cage
+  const anchor = new THREE.Object3D();
+  anchor.position.set(CAGE_CX, H(CAGE_CX, CAGE_CZ) + 2, CAGE_CZ);
+  scene.add(anchor);
+  _objects.push(anchor);
+
+  const npc = {
+    mesh: anchor,
+    name: 'Fantômes',
+    lines: ['Déliiiivre nous...', 'snif, snif...'],
+    lineIndex: 0,
+    visible: true,
+  };
+  npcs.push(npc);
+  _ghostNpcs.push(npc);
+}
+
+export function freeAllGhosts(candyReward) {
+  if (!_mainCage) return;
+  scene.remove(_mainCage);
+  _mainCage.traverse(c => {
+    if (c.geometry) c.geometry.dispose();
+    if (c.material)  c.material.dispose();
+  });
+  _mainCage = null;
+  for (const gh of _ghosts) gh.freed = true;
+  if (candyReward > 0) {
+    import('../idle.js').then(({ addCandies, showFlash }) => {
+      addCandies(candyReward);
+      showFlash(`+${candyReward} candies !`, true);
+    });
+  }
+}
+
+function makePlanet({ radius, color, emissive = 0x000000, atmColor, bands,
+                      ringColor, ringTilt = 0.38,
+                      orbitRadius, orbitTilt, orbitSpeed, orbitPhase, axisAngle }) {
+  const g = new THREE.Group();
+
+  const map = bands ? makeBandTexture(bands) : null;
+  const sphereMat = new THREE.MeshPhongMaterial({
+    color: map ? 0xFFFFFF : color, emissive, emissiveIntensity: 0.1, shininess: 14, map,
+  });
+  sphereMat.fog = false;
+  const sphere = new THREE.Mesh(new THREE.SphereGeometry(radius, 48, 32), sphereMat);
+  g.add(sphere);
+
+  const glowMat = new THREE.MeshBasicMaterial({
+    color: atmColor ?? color, transparent: true, opacity: 0.25,
+    side: THREE.BackSide, depthWrite: false, blending: THREE.AdditiveBlending,
+  });
+  glowMat.fog = false;
+  g.add(new THREE.Mesh(new THREE.SphereGeometry(radius * 1.12, 24, 16), glowMat));
+
+  if (ringColor) {
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: ringColor, transparent: true, opacity: 0.5,
+      side: THREE.DoubleSide, depthWrite: false,
+    });
+    ringMat.fog = false;
+    const ring = new THREE.Mesh(new THREE.RingGeometry(radius * 1.45, radius * 2.2, 80), ringMat);
+    ring.rotation.x = ringTilt;
+    g.add(ring);
+  }
+
+  const p0 = orbitPos(orbitPhase, orbitRadius, orbitTilt, axisAngle);
+  g.position.set(p0.x, p0.y, p0.z);
+  add(g);
+  _planets.push({ group: g, sphere, orbitRadius, orbitTilt, orbitSpeed, orbitPhase, axisAngle });
+}
+
+function makeStarfield() {
+  const count = 500;
+  const pos   = new Float32Array(count * 3);
+  for (let i = 0; i < count; i++) {
+    const theta    = Math.random() * Math.PI * 2;
+    const dist     = rr(60, 190);
+    pos[i * 3]     = Math.cos(theta) * dist;
+    pos[i * 3 + 1] = rr(15, 160);
+    pos[i * 3 + 2] = Math.sin(theta) * dist;
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const mat = new THREE.PointsMaterial({ color: 0xCCDDFF, size: 1.3, sizeAttenuation: true,
+    transparent: true, opacity: 0.9 });
+  mat.fog = false;
+  add(new THREE.Points(geo, mat));
+}
+
+export function load(_scene) {
+  _origTerrainMat         = terrainMesh_.material;
+  _hexTex                 = makeGroundTexture();
+  _terrainMat.map         = _hexTex;
+  _terrainMat.needsUpdate = true;
+  terrainMesh_.material   = _terrainMat;
+
+  makeStarfield();
+
+  makePlanet({
+    radius: 48, color: 0x4466BB, emissive: 0x112244, atmColor: 0x5588FF,
+    bands: [
+      { hex: 0x334488, frac: 0.07 }, { hex: 0x6677CC, frac: 0.11 },
+      { hex: 0x445599, frac: 0.14 }, { hex: 0x7788DD, frac: 0.08 },
+      { hex: 0x334488, frac: 0.13 }, { hex: 0x5566BB, frac: 0.10 },
+      { hex: 0x3355AA, frac: 0.16 }, { hex: 0x6688CC, frac: 0.09 },
+      { hex: 0x445599, frac: 0.12 },
+    ],
+    ringColor: 0x6699CC, ringTilt: 0.42,
+    orbitRadius: 210, orbitTilt: 0.28, orbitSpeed: 0.008,
+    orbitPhase: 0.1, axisAngle: 0,
+  });
+
+  makePlanet({
+    radius: 32, color: 0xBB5522, emissive: 0x551100, atmColor: 0xFF7744,
+    orbitRadius: 175, orbitTilt: 0.22, orbitSpeed: 0.014,
+    orbitPhase: 0.3, axisAngle: Math.PI * 0.75,
+  });
+
+  makePlanet({
+    radius: 56, color: 0x66BBCC, emissive: 0x1a4455, atmColor: 0x88EEFF,
+    bands: [
+      { hex: 0x66BBCC, frac: 0.18 }, { hex: 0x88CCDD, frac: 0.22 },
+      { hex: 0x55AABB, frac: 0.15 }, { hex: 0xAADDEE, frac: 0.20 },
+      { hex: 0x77BBCC, frac: 0.25 },
+    ],
+    ringColor: 0x99CCDD, ringTilt: -0.52,
+    orbitRadius: 235, orbitTilt: 0.25, orbitSpeed: 0.006,
+    orbitPhase: 0.05, axisAngle: Math.PI * 1.4,
+  });
+
+  makePlanet({
+    radius: 20, color: 0xCCAA44, emissive: 0x554400, atmColor: 0xFFDD88,
+    orbitRadius: 155, orbitTilt: 0.18, orbitSpeed: 0.022,
+    orbitPhase: 0.5, axisAngle: Math.PI * 0.35,
+  });
+
+  for (let i = 0; i < 200; i++) {
     const x = rr(-70, 70), z = rr(-70, 70);
-    const r = rr(0.2, 1.8), dy = rr(0, 8);
+    const r = rr(0.2, 1.8), dy = rr(0, 7);
     const col = COLS[Math.floor(Math.random() * COLS.length)];
     const ball = new THREE.Mesh(
       new THREE.SphereGeometry(r, 24, 16),
-      new THREE.MeshPhongMaterial({ color: col, flatShading: true })
+      new THREE.MeshPhongMaterial({ color: col, emissive: col, emissiveIntensity: 0.12, flatShading: true })
     );
     ball.position.set(x, H(x, z) + r + dy, z);
     add(ball);
@@ -52,11 +375,12 @@ export function load(_scene) {
     occupiedPositions.push({ x, z });
   }
 
-  // 15 colonnes
   for (let i = 0; i < 15; i++) {
     const { x, z } = findFreeSpot(-65, 65, 3);
     add(makeColumn(x, z, H));
   }
+
+  makeGhosts();
 
   _redBallNPC = makeRedBall(rr(-40, 40), rr(-40, 40));
   catchGame.load();
@@ -82,25 +406,77 @@ export function unload(_scene) {
     _redBallNPC = null;
   }
   _objects.forEach(o => {
+    scene.remove(o);
     o.traverse(child => {
-      if (child.isMesh) {
-        child.geometry.dispose();
+      if (child.geometry) child.geometry.dispose();
+      if (child.material) {
         if (Array.isArray(child.material)) child.material.forEach(m => m.dispose());
         else child.material.dispose();
       }
     });
-    scene.remove(o);
   });
+  _textures.forEach(t => t.dispose());
+  if (_hexTex) { _hexTex.dispose(); _hexTex = null; _terrainMat.map = null; }
   catchGame.stop();
   memoryGame.stop();
+  _mainCage = null;
+  for (const npc of _ghostNpcs) {
+    const idx = npcs.indexOf(npc);
+    if (idx !== -1) npcs.splice(idx, 1);
+  }
   _objects.length   = 0;
   _decoBalls.length = 0;
+  _planets.length   = 0;
+  _textures.length  = 0;
+  _ghosts.length    = 0;
+  _ghostNpcs.length = 0;
   occupiedPositions.length = 0;
 }
 
 export function swapTrees() {}
 
 export function updateLevel2(dt, playerPos) {
+  const now = performance.now() / 1000;
+  for (const p of _planets) {
+    const angle = now * p.orbitSpeed + p.orbitPhase;
+    const pos   = orbitPos(angle, p.orbitRadius, p.orbitTilt, p.axisAngle);
+    p.group.position.set(pos.x, pos.y, pos.z);
+    p.sphere.rotation.y += dt * 0.04;
+  }
+  for (const gh of _ghosts) {
+    gh.phase += dt * 0.75;
+
+    if (!gh.freed) {
+      // Flottement dans la cage
+      gh.group.position.y = gh.baseY + Math.sin(gh.phase) * 0.18;
+      gh.group.rotation.y += dt * gh.rotSpeed;
+    } else {
+      // Errance libre après libération
+      gh.turnTimer -= dt;
+      if (gh.turnTimer <= 0) {
+        gh.dir      += rr(-1.1, 1.1);
+        gh.turnTimer = rr(1.5, 4);
+      }
+      const nx = gh.group.position.x + Math.sin(gh.dir) * gh.speed * dt;
+      const nz = gh.group.position.z + Math.cos(gh.dir) * gh.speed * dt;
+      if (Math.abs(nx) < 62 && Math.abs(nz) < 62) {
+        gh.group.position.x = nx;
+        gh.group.position.z = nz;
+        gh.group.rotation.y = gh.dir;
+      } else {
+        gh.dir += Math.PI * 0.5;
+      }
+      gh.group.position.y = H(gh.group.position.x, gh.group.position.z)
+                          + 1.1 + Math.sin(gh.phase) * 0.22;
+    }
+
+    // Queue qui ondule
+    for (let t = 0; t < gh.tailData.length; t++) {
+      gh.tailData[t].position.x = (t - 1) * 0.22 + Math.sin(gh.phase * 1.2 + t) * 0.08;
+      gh.tailData[t].position.y = -0.44 - t * 0.14 + Math.sin(gh.phase + t * 1.1) * 0.05;
+    }
+  }
+
   catchGame.update(dt, playerPos);
   memoryGame.update(dt, playerPos);
 }

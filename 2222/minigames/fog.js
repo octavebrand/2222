@@ -119,7 +119,7 @@ function _updateHud(npc) {
 
 function _onSuccess(npc) {
   _end(npc);
-  const reward = Math.pow(2, upgrades.dashCooldownLevel) * 10;
+  const reward = Math.pow(2, upgrades.dashCooldownLevel) * 10 * (npc.fogLevel + 1) * (npc.fogSeries + 1);
   addSteps(reward);
   showFlash(`+${reward} ✦`, true);
   npc.fogLevel++;

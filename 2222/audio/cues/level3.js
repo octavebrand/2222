@@ -1,6 +1,6 @@
 export const track = {
   file: '/audio/level3.mp3',
-  bpmBeats: [0, 0, 0, 0],  // ← remplacer par 4 timestamps de beats consécutifs (en secondes)
+  bpmBeats: [0, 0.517, 1.034, 1.552],  // ← remplacer par 4 timestamps de beats consécutifs (en secondes)
   cues: [
     // { t: 0,    type: 'fadeIn',     duration: 3 },
     // { t: 12.0, type: 'lightShift', color: 0x2255AA, duration: 5 },

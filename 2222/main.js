@@ -13,6 +13,9 @@ import { animateBirds, animateMoutons }                  from './levels/level3.j
 import { animateMedusas, animateFilaments,
          animateOceanFloor }                             from './levels/level4.js';
 import { animateCity, animatePetals }                   from './levels/level5.js';
+import { animatePool }                                   from './levels/level6.js';
+import { animateRunner, isRaceOver }                     from './minigames/runner/index.js';
+import { updatePriest }                                  from './priest.js';
 import { updateBeat, beatSin }                   from './beat.js';
 import { cueManager }                            from './audio/CueManager.js';
 import { animateVegetation }                     from './vegetation.js';
@@ -21,7 +24,8 @@ import { getCandies, getMultiplicateur, getMultiplierTimer, updateIdle,
 import { updateFactories }                           from './factories.js';
 import { initShop, openShop, closeShop }             from './shop.js';
 
-window._renderer = renderer;
+window._renderer  = renderer;
+window._loadLevel = loadLevel;
 
 // ── ÉCRAN D'ACCUEIL ───────────────────────────────────────────────────────────
 const introEl = document.getElementById('intro-screen');
@@ -63,7 +67,7 @@ function loop(t) {
   updateBeat(dt);
   cueManager.update(dt);
 
-  movePlayer(dt);
+  if (currentLevel !== 7) movePlayer(dt);
 
   // Animations beat — seulement en danceMode
   if (danceMode) {
@@ -82,13 +86,17 @@ function loop(t) {
   const playerPos = getPlayer().position;
   updatePortals(playerPos, currentLevel, (levelIndex) => loadLevel(levelIndex), dt);
   if (currentLevel === 1) updateLevel2(dt, playerPos);
+  updatePriest(dt, playerPos);
   if (currentLevel === 2) { animateBirds(dt); animateMoutons(dt, now); }
   if (currentLevel === 3) { animateMedusas(now); animateFilaments(); animateOceanFloor(now); }
   if (currentLevel === 4) { animateCity(now); animatePetals(dt, now); }
   updateNPCs(dt, now, playerPos);
   updateNPCProximity();
 
+  if (currentLevel === 7) { animateRunner(dt, now); if (isRaceOver) loadLevel(6); }
+
   updateDayNight(dt);
+  if (currentLevel === 5) { animatePool(now, playerPos, dt); }
   ambLight.intensity *= 0.65;
 
   clouds.forEach(c => {
@@ -110,7 +118,7 @@ function loop(t) {
 
   updateStreaks(dt);
   document.getElementById('crosshair').style.display = upgrades.fps === 2 ? 'block' : 'none';
-  applyCamera();
+  if (currentLevel !== 7) applyCamera();
   renderer.render(scene, camera);
 }
 

@@ -10,11 +10,14 @@ import * as level2  from './levels/level2.js';
 import * as level3  from './levels/level3.js';
 import * as level4  from './levels/level4.js';
 import * as level5  from './levels/level5.js';
+import * as level6  from './levels/level6.js';
+import * as level7  from './levels/level7.js';
+import * as runner  from './minigames/runner/index.js';
 
 export let activeHeightFn = H;
 function setHeightFn(fn) { activeHeightFn = fn ?? H; }
 
-const LEVELS = [level1, level2, level3, level4, level5];
+const LEVELS = [level1, level2, level3, level4, level5, level6, level7, runner];
 
 setLevelCallbacks(
   () => loadLevel((currentLevel + 1) % LEVELS.length),

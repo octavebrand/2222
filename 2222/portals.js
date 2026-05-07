@@ -16,7 +16,8 @@ const _portals = [];
 let _transitionCooldown = 0;
 let _blocked = false;
 
-export function setPortalsBlocked(v) { _blocked = v; }
+export function setPortalsBlocked(v)  { _blocked = v; }
+export function setPortalsVisible(v)  { _portals.forEach(p => { p.group.visible = v; }); }
 
 export function spawnAllPortals(_scene, _H, rr, isFreeSpot, occupiedPositions) {
   for (const cfg of PORTAL_CONFIG) {

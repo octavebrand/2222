@@ -1,4 +1,6 @@
-export let candies = 1000000000;
+import { beatPhase } from './beat.js';
+
+export let candies = 100000000;
 
 export function addCandies(n) {
   candies += n * activeMultiplier;
@@ -116,74 +118,34 @@ export function showFlash(text, gold) {
   flashTimer = 2.2;
 }
 
-function keyGlyph(k) { return k === 'SPACE' ? '↑' : '→'; }
-function patternLabel(pat) { return pat.map(keyGlyph).join(' '); }
-function patternKey(pat) { return pat.join(','); }
+// ── RHYTHM SYSTEM ─────────────────────────────────────────────────────────────
+const SUBDIVISIONS  = 2;    // 1 = noire, 2 = croche, 4 = double croche
+const BEAT_WINDOW   = 0.2; // tolérance par subdivision (resserrer si trop facile)
+const KEYS_PER_STEP = 6;
 
-// ── PATTERN DETECTION ─────────────────────────────────────────────────────────
-const MAX_HISTORY = 40;
-const TIME_LIMIT  = 15.0;
-const inputHistory = [];
+let rhythmCount  = 0; // touches on-beat dans le groupe en cours
+let rhythmStreak = 0; // groupes complétés (= reward du prochain groupe)
 
-export let currentPattern     = null;
-export let discoveredPatterns = [];
-let repetitions               = 0;
-let patternPosition           = 0;
+export function recordKey() {
+  const phase  = (beatPhase * SUBDIVISIONS) % 1;
+  const dist   = Math.min(phase, 1 - phase) / SUBDIVISIONS;
+  const onBeat = dist < BEAT_WINDOW;
 
-function findRepeatedPattern(keys) {
-  const n = keys.length;
-  for (let L = 8; L >= 6; L--) {
-    if (n < L * 2) continue;
-    const candidate = keys.slice(n - L);
-    if (new Set(candidate).size < 2) continue;
-    const preceding = keys.slice(n - L * 2, n - L);
-    if (candidate.every((k, i) => k === preceding[i])) return candidate;
-  }
-  return null;
-}
-
-function activatePattern(pat) {
-  currentPattern  = pat;
-  repetitions     = 1;
-  patternPosition = 0;
-  addSteps(1);
-  const pk = patternKey(pat);
-  if (!discoveredPatterns.some(p => patternKey(p) === pk)) {
-    discoveredPatterns.push(pat);
-    showFlash(`✦ ${patternLabel(pat)} ✦  +1 step`, true);
-  } else {
-    showFlash(`${patternLabel(pat)}  +1 step`, false);
-  }
-}
-
-export function recordKey(key, now) {
-  inputHistory.push({ key, time: now });
-  while (inputHistory.length > 0 && now - inputHistory[0].time > TIME_LIMIT) inputHistory.shift();
-  if (inputHistory.length > MAX_HISTORY) inputHistory.shift();
-
-  if (currentPattern) {
-    if (key === currentPattern[patternPosition]) {
-      patternPosition++;
-      if (patternPosition === currentPattern.length) {
-        patternPosition = 0;
-        repetitions++;
-        addSteps(repetitions);
-        showFlash(`${patternLabel(currentPattern)}  +${repetitions} steps`, false);
-      }
-    } else {
-      currentPattern  = null;
-      repetitions     = 0;
-      patternPosition = 0;
-      const keys = inputHistory.map(e => e.key);
-      const pat  = findRepeatedPattern(keys);
-      if (pat) activatePattern(pat);
+  if (onBeat) {
+    rhythmCount++;
+    if (rhythmCount >= KEYS_PER_STEP) {
+      rhythmCount = 0;
+      rhythmStreak++;
+      addSteps(rhythmStreak);
+      showFlash(`+${rhythmStreak} ✦`, true);
+    } else if (rhythmStreak > 0) {
+      showFlash(`♩ ${rhythmCount}`, false);
     }
-    return;
+  } else if (rhythmCount > 0) {
+    if (rhythmStreak > 0) showFlash('↯', false);
+    rhythmCount  = 0;
+    rhythmStreak = 0;
   }
-
-  const keys = inputHistory.map(e => e.key);
-  const pat  = findRepeatedPattern(keys);
-  if (pat) activatePattern(pat);
 }
 
 // ── UPDATE ────────────────────────────────────────────────────────────────────
