@@ -1,7 +1,8 @@
 import { getCandies, getUpgradePrice, upgrades,
          buyUpgrade, getSteps, buyStepUpgrade,
          STEP_BUFFS, setShopOpen } from './idle.js';
-import { spawnFactory } from './factories.js';
+import { spawnFactory, getCubeCountsByLevel, getSynergyMultiplier, getSynergyLevelCount } from './factories.js';
+import { currentLevel } from './levelManager.js';
 import { setWireframe } from './world.js';
 import { currentAtmosphere } from './world.js';
 
@@ -16,10 +17,21 @@ const ROMAN = ['I','II','III','IV','V','VI','VII','VIII','IX','X'];
 function formatPrice(n) { return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ' '); }
 
 function refreshShop() {
-  const c = getCandies();
+  const c  = getCandies();
+  const lc = (getCubeCountsByLevel()[currentLevel] ?? { jump: 0, dash: 0 });
+
+  // Synergie
+  const synEl = document.getElementById('synergy-display');
+  if (synEl) {
+    const n = getSynergyLevelCount();
+    const m = getSynergyMultiplier();
+    synEl.textContent  = n >= 2 ? `synergie ×${m.toFixed(1)}  ·  ${n} niveaux` : '';
+    synEl.style.display = n >= 2 ? '' : 'none';
+  }
+
   document.querySelectorAll('.shop-item[data-buy]').forEach(item => {
     const id    = item.dataset.buy;
-    const price = getUpgradePrice(id);
+    const price = getUpgradePrice(id, lc);
     const priceEl = item.querySelector('[data-price]');
     if (priceEl) priceEl.textContent = formatPrice(price);
 
@@ -112,9 +124,10 @@ export function initShop() {
     item.addEventListener('click', () => {
       const id = item.dataset.buy;
       if (item.classList.contains('shop-item--disabled') || item.classList.contains('shop-item--bought')) return;
-      if (buyUpgrade(id)) {
-        if (id === 'jumpCube') spawnFactory('jump');
-        if (id === 'dashCube') spawnFactory('dash');
+      const lc2 = getCubeCountsByLevel()[currentLevel] ?? { jump: 0, dash: 0 };
+      if (buyUpgrade(id, lc2)) {
+        if (id === 'jumpCube') spawnFactory('jump', currentLevel);
+        if (id === 'dashCube') spawnFactory('dash', currentLevel);
         refreshShop();
       }
     });

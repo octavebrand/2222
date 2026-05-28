@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import { scene } from '../../world.js';
+import { upgrades } from '../../idle.js';
 
 const FOV_BASE  = 68;
-const FOV_MAX   = 98;
+const FOV_MAX   = 102;
 const SPEED_MIN = 8;
-const SPEED_MAX = 42;
 
 const STREAK_COUNT = 80;
 
@@ -67,7 +67,7 @@ function _writeStreaks(pos, col) {
 
 function _updateStreaks(camera, dt, speed) {
   if (!_streaks) return;
-  const t   = Math.max(0, (speed - SPEED_MIN) / (SPEED_MAX - SPEED_MIN));
+  const t   = Math.max(0, Math.min(1, (speed - SPEED_MIN) / (42 + upgrades.runnerSpeed * 4 - SPEED_MIN)));
   const vel = t * t * 80;
   _streaks.material.opacity = t * 0.65;
 
@@ -101,7 +101,8 @@ export function initRaceCamera(camera, theme = 0) {
 // pathTan    : THREE.Vector3 unit tangent of path at player
 // vehicleAboveGround : height of player above ground (for camera lift during jumps)
 export function updateRaceCamera(camera, dt, speed, playerPos, pathTan, vehicleAboveGround = 0) {
-  const t = Math.max(0, (speed - SPEED_MIN) / (SPEED_MAX - SPEED_MIN));
+  const dynMax = 42 + upgrades.runnerSpeed * 4;
+  const t = Math.max(0, Math.min(1, (speed - SPEED_MIN) / (dynMax - SPEED_MIN)));
 
   _camPos.copy(playerPos).addScaledVector(pathTan, -9.0);
   _camPos.y += 3.2 + vehicleAboveGround * 0.4;
@@ -123,8 +124,8 @@ export function updateRaceCamera(camera, dt, speed, playerPos, pathTan, vehicleA
     scene.fog.near = 30 - t * 18;
     scene.fog.far  = 80 - t * 38;
   } else {
-    scene.fog.near = 60 - t * 20;
-    scene.fog.far  = 180 - t * 60;
+    scene.fog.near = 22 - t * 9;
+    scene.fog.far  = 95 - t * 42;
   }
 }
 

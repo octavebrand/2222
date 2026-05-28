@@ -3,7 +3,7 @@ import { beatPhase } from './beat.js';
 export let candies = 100000000;
 
 export function addCandies(n) {
-  candies += n * activeMultiplier;
+  candies += n * activeMultiplier * (1 + _runnerBonus);
 }
 
 export function spendCandies(n) {
@@ -68,19 +68,70 @@ export const upgrades = {
   fps:                0,   // 0=non acheté, 1=acheté+inactif, 2=acheté+actif
   wireframe:          0,   // 0=non acheté, 1=acheté+inactif, 2=acheté+actif
   upsideDown:         0,   // 0=non acheté, 1=acheté+inactif, 2=acheté+actif
+  startSpeedLevel:    0,   // +4 u/s à SPEED_START par niveau
+  runnerSpeed:        0,   // +4 u/s à SPEED_MAX par niveau
+  lateralSpeed:       0,   // +1.5 u/s de vitesse latérale par niveau
+  candyRateLevel:     0,   // ×1.5 sur BASE_CANDY_RATE par niveau
+  bonusPerLapLevel:   0,   // ×1.5 sur BONUS_PER_LAP par niveau
+  shieldRuns:         0,   // courses restantes avec bouclier (consommable)
 };
 
 const BASE_PRICES = {
   glide: 2500,
 };
 
-export function getUpgradePrice(id) {
+// ── BONUS MULTIPLICATEUR DES CIRCUITS ────────────────────────────────────────
+// Le record de course ajoute un % permanent à tous les revenus candy.
+// 5% par lap de record, plafonné à +200%.
+const BONUS_PER_LAP = 0.05;
+let _runnerBonus = 0;
+
+export function resetGame() {
+  candies = 0;
+  steps   = 0;
+  Object.assign(upgrades, {
+    extraJumps: 0, dashCooldownLevel: 0,
+    jumpCubes: 0, dashCubes: 0,
+    jumpCubeLevel: 0, dashCubeLevel: 0,
+    glide: false, cameraZoom: 0, cameraZoomActive: 0,
+    fps: 0, wireframe: 0, upsideDown: 0,
+    startSpeedLevel: 0, runnerSpeed: 0, lateralSpeed: 0,
+    candyRateLevel: 0, bonusPerLapLevel: 0, shieldRuns: 0,
+  });
+  localStorage.removeItem('runner_record_0');
+  localStorage.removeItem('runner_record_1');
+  refreshRunnerPassive();
+}
+
+export function _restoreFromSave(data) {
+  if (data.candies != null) candies = data.candies;
+  if (data.steps   != null) steps   = data.steps;
+  if (data.upgrades)        Object.assign(upgrades, data.upgrades);
+  refreshRunnerPassive();
+}
+
+export function refreshRunnerPassive() {
+  const r0 = parseFloat(localStorage.getItem('runner_record_0') || '0');
+  const r1 = parseFloat(localStorage.getItem('runner_record_1') || '0');
+  const lapMult = Math.pow(1.5, upgrades.bonusPerLapLevel);
+  _runnerBonus = Math.min(2.0, (r0 + r1) * BONUS_PER_LAP * lapMult);
+}
+export function getRunnerBonus() { return _runnerBonus; }
+refreshRunnerPassive();
+
+export function getUpgradePrice(id, levelOverride = {}) {
   if (id === 'extraJumps')       return Math.round(50  * Math.pow(4,    upgrades.extraJumps));
   if (id === 'dashCooldown')     return Math.round(50  * Math.pow(4,    upgrades.dashCooldownLevel));
-  if (id === 'jumpCube')         return Math.round(500  * Math.pow(1.15, upgrades.jumpCubes)  * Math.pow(2.5, upgrades.jumpCubeLevel));
-  if (id === 'dashCube')         return Math.round(800  * Math.pow(1.15, upgrades.dashCubes)  * Math.pow(2.5, upgrades.dashCubeLevel));
+  if (id === 'jumpCube')         return Math.round(500  * Math.pow(1.15, levelOverride.jump ?? upgrades.jumpCubes)  * Math.pow(2.5, upgrades.jumpCubeLevel));
+  if (id === 'dashCube')         return Math.round(800  * Math.pow(1.15, levelOverride.dash ?? upgrades.dashCubes)  * Math.pow(2.5, upgrades.dashCubeLevel));
   if (id === 'upgradeJumpCube')  return Math.round(800  * Math.pow(3,    upgrades.jumpCubeLevel));
   if (id === 'upgradeDashCube')  return Math.round(700  * Math.pow(3,    upgrades.dashCubeLevel));
+  if (id === 'startSpeedLevel')  return Math.round(600  * Math.pow(2, upgrades.startSpeedLevel) + Math.floor(candies * 0.025 * (upgrades.startSpeedLevel + 1)));
+  if (id === 'runnerSpeed')      return Math.round(2000 * Math.pow(2, upgrades.runnerSpeed)      + Math.floor(candies * 0.05  * (upgrades.runnerSpeed + 1)));
+  if (id === 'lateralSpeed')     return Math.round(800  * Math.pow(2, upgrades.lateralSpeed)     + Math.floor(candies * 0.03  * (upgrades.lateralSpeed + 1)));
+  if (id === 'candyRateLevel')   return Math.round(8000  * Math.pow(3,   upgrades.candyRateLevel));
+  if (id === 'bonusPerLapLevel') return Math.round(6000  * Math.pow(3,   upgrades.bonusPerLapLevel));
+  if (id === 'shieldRun')    return Math.max(2000,  Math.floor(candies * 0.08));
   if (id === 'fps')        return 10000000;
   if (id === 'wireframe')  return 30000000;
   if (id === 'upsideDown') return 40000000;
@@ -89,8 +140,8 @@ export function getUpgradePrice(id) {
   return BASE_PRICES[id] ?? Infinity;
 }
 
-export function buyUpgrade(id) {
-  const price = getUpgradePrice(id);
+export function buyUpgrade(id, levelOverride = {}) {
+  const price = getUpgradePrice(id, levelOverride);
   if (!spendCandies(price)) return false;
   if (id === 'extraJumps')      { upgrades.extraJumps++; }
   if (id === 'dashCooldown')    { upgrades.dashCooldownLevel++; }
@@ -99,6 +150,12 @@ export function buyUpgrade(id) {
   if (id === 'upgradeJumpCube') { upgrades.jumpCubeLevel++; }
   if (id === 'upgradeDashCube') { upgrades.dashCubeLevel++; }
   if (id === 'glide')           { upgrades.glide = true; }
+  if (id === 'startSpeedLevel')  { upgrades.startSpeedLevel++; }
+  if (id === 'runnerSpeed')      { upgrades.runnerSpeed++; }
+  if (id === 'lateralSpeed')     { upgrades.lateralSpeed++; }
+  if (id === 'candyRateLevel')   { upgrades.candyRateLevel++; }
+  if (id === 'bonusPerLapLevel') { upgrades.bonusPerLapLevel++; refreshRunnerPassive(); }
+  if (id === 'shieldRun')        { upgrades.shieldRuns++; }
   if (id === 'cameraZoom' && upgrades.cameraZoom < 3) { upgrades.cameraZoom++; upgrades.cameraZoomActive = upgrades.cameraZoom; }
   if (id === 'fps')       { upgrades.fps = 2; }
   if (id === 'wireframe')  { upgrades.wireframe  = 2; }
@@ -161,4 +218,5 @@ export function updateIdle(dt) {
       comboFlashEl.style.opacity = '0';
     }
   }
+
 }

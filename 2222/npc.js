@@ -13,9 +13,10 @@ const dialogueTextEl = document.getElementById('dialogue-text');
 const proximityHint  = document.getElementById('proximity-hint');
 document.getElementById('dialogue-close').addEventListener('click', closeDialogue);
 
-let dialogueOpen          = false;
-let nearbyNPC             = null;
+let dialogueOpen           = false;
+let nearbyNPC              = null;
 let _dialogueCloseCallback = null;
+let _typewriterIv          = null;   // intervalle courant — stopé si closeDialogue() est appelé manuellement
 export const npcs = [];
 
 // ── ÉTAT GLOBAL ───────────────────────────────────────────────────────────────
@@ -34,10 +35,11 @@ export function openDialogue(npc) {
   let i = 0;
   const txt = npc.lines[npc.lineIndex % npc.lines.length];
   npc.lineIndex++;
-  const iv = setInterval(() => {
+  _typewriterIv = setInterval(() => {
     dialogueTextEl.textContent += txt[i++];
     if (i >= txt.length) {
-      clearInterval(iv);
+      clearInterval(_typewriterIv);
+      _typewriterIv = null;
       setTimeout(() => {
         closeDialogue();
         if (npc.onDialogueEnd) npc.onDialogueEnd();
@@ -59,6 +61,7 @@ export function openDialogueRaw(name, html, onClose) {
 }
 
 export function closeDialogue() {
+  if (_typewriterIv) { clearInterval(_typewriterIv); _typewriterIv = null; }
   dialogueEl.classList.remove('visible');
   dialogueOpen = false;
   const cb = _dialogueCloseCallback;

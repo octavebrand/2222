@@ -2,7 +2,9 @@ import { scene, H, setWireframe, setCurrentAtmosphere } from './world.js';
 import { npcs, setLevelCallbacks } from './npc.js';
 import { upgrades } from './idle.js';
 import { getPlayer } from './player.js';
-import { setActiveLevel } from './portals.js';
+import { setActiveLevel, setPortalsVisible } from './portals.js';
+import { setFactoriesLevel } from './factories.js';
+import { save, isExplorationMode } from './saveManager.js';
 import { audioManager } from './audio/AudioManager.js';
 import { cueManager }   from './audio/CueManager.js';
 import * as level1  from './levels/level1.js';
@@ -12,12 +14,13 @@ import * as level4  from './levels/level4.js';
 import * as level5  from './levels/level5.js';
 import * as level6  from './levels/level6.js';
 import * as level7  from './levels/level7.js';
+import * as level8  from './levels/level8.js';
 import * as runner  from './minigames/runner/index.js';
 
 export let activeHeightFn = H;
 function setHeightFn(fn) { activeHeightFn = fn ?? H; }
 
-const LEVELS = [level1, level2, level3, level4, level5, level6, level7, runner];
+const LEVELS = [level1, level2, level3, level4, level5, level6, level7, runner, level8];
 
 setLevelCallbacks(
   () => loadLevel((currentLevel + 1) % LEVELS.length),
@@ -57,21 +60,39 @@ export async function loadLevel(index) {
   applyAtmosphere(currentModule.atmosphere);
   if (upgrades.wireframe === 2) setWireframe(true);
   setActiveLevel(currentLevel);
+  setPortalsVisible(index !== 8);
+  setFactoriesLevel(index);
 
   const player = getPlayer();
   player.position.set(0, activeHeightFn(0, 0), 0);
 
-  // Audio — chargement dynamique des cues et de la musique du level
+  // Audio — slug par level, indépendant de l'index (ajouter/réordonner les levels sans casser les noms)
+  // null = pas de musique pour ce level
+  const AUDIO_SLUG = [
+    'level1',        // 0 — level1  forêt/lobby
+    'level2',        // 1 — level2  espace
+    'level3',        // 2 — level3  Madère
+    'level4',        // 3 — level4  méduses
+    'level5',        // 4 — level5  ville
+    null,            // 5 — level6  désert
+    null,            // 6 — level7  lobby circuit
+    null,            // 7 — runner  (pas encore de mp3)
+    null,            // 8 — level8  caverne d'Ali Baba
+  ];
   audioManager.stop();
-  try {
-    const { track } = await import(`./audio/cues/level${index + 1}.js`);
-    cueManager.loadTrack(track);
-    await audioManager.load(track.file);
-    audioManager.play();
-  } catch (e) {
-    // Fichier audio absent ou cues manquants — le jeu continue sans son
+  const slug = AUDIO_SLUG[index];
+  if (slug) {
+    try {
+      const { track } = await import(/* @vite-ignore */ `./audio/cues/${slug}.js`);
+      cueManager.loadTrack(track);
+      await audioManager.load(track.file);
+      audioManager.play();
+    } catch (e) {
+      // Fichier audio ou cues manquants — le jeu continue sans son
+    }
   }
 
+  if (!isExplorationMode()) save(currentLevel);
   fadeOut();
 }
 

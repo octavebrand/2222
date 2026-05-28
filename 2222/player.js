@@ -394,6 +394,7 @@ export function movePlayer(dt) {
 
 // Getter pour que npc.js puisse lire la position sans import circulaire
 export function getPlayer() { return player; }
+export function setVelocityY(v) { velocityY = v; }
 
 // ── ANIMATION ─────────────────────────────────────────────────────────────────
 // Vitesse de rotation de base — les deux formes tournent en sens opposés

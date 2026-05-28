@@ -4,10 +4,12 @@ import { activeHeightFn } from './levelManager.js';
 
 export const PORTAL_CONFIG = [
   { levelIndex: 0, color: 0xFF8833 },  // level 1 — orange
-  { levelIndex: 1, color: 0x33CCFF },  // level 2 — bleu
+  { levelIndex: 1, color: 0x00CCFF },  // level 2 — bleu aqua espace
   { levelIndex: 2, color: 0x44FF88 },  // level 3 — vert Madère
   { levelIndex: 3, color: 0x4422FF },  // level 4 — bleu profond ville engloutie
   { levelIndex: 4, color: 0xAA00FF },  // level 5 — violet Tokyo futuriste
+  { levelIndex: 5, color: 0xFFDD00 },  // level 6 — jaune désert
+  { levelIndex: 6, color: 0xFF0088 },  // level 7 — rose néon circuit techno
 ];
 
 const _inactiveMat = new THREE.MeshBasicMaterial({ color: 0x444444, transparent: true, opacity: 0.4, side: THREE.DoubleSide });
@@ -59,7 +61,8 @@ export function updatePortals(playerPos, currentLevelIndex, onEnter, dt) {
 
     const dx = playerPos.x - p.x;
     const dz = playerPos.z - p.z;
-    if (Math.sqrt(dx*dx + dz*dz) < 1.5) {
+    const dy = playerPos.y - p.group.position.y;
+    if (Math.sqrt(dx*dx + dz*dz) < 1.5 && dy >= -0.5 && dy < 3.5) {
       _transitionCooldown = 2;
       onEnter(p.levelIndex);
     }

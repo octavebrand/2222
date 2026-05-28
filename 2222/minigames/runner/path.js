@@ -68,5 +68,5 @@ export function buildForestPts() {
     [  8, 0,  -12],
   ];
   const ctrl = raw.map(([x, y, z]) => new THREE.Vector3(x, y, z));
-  return new THREE.CatmullRomCurve3(ctrl, true, 'catmullrom', 0.5).getPoints(400);
+  return new THREE.CatmullRomCurve3(ctrl, true, 'catmullrom', 0.5).getPoints(2000);
 }
