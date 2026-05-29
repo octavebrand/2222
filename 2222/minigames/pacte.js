@@ -1,7 +1,8 @@
+// Mini-jeu : Pacte — parier des candies sur l'un des 3 coffres (rouge/vert/bleu) en déchiffrant des indices.
 import * as THREE from 'three';
 import { scene, rr } from '../world.js';
 import { activeHeightFn } from '../levelManager.js';
-import { getCandies, addCandies, showFlash } from '../idle.js';
+import { getTokens, addTokens, showFlash } from '../idle.js';
 import { fmtNumber } from './index.js';
 import { setPortalsBlocked } from '../portals.js';
 
@@ -51,7 +52,7 @@ export function init(npc) {
 
 export function start(npc, playerPos, dialogueFns) {
   if (npc.pacteState !== 'idle') return;
-  if (getCandies() < 1) { showFlash('pas assez de bonbons…', false); return; }
+  if (getTokens() < 1) { showFlash('pas assez de tokens…', false); return; }
   _dlg           = dialogueFns;
   npc.pacteState = 'betting';
   setPortalsBlocked(true);
@@ -60,13 +61,13 @@ export function start(npc, playerPos, dialogueFns) {
 
 // ── MISE ──────────────────────────────────────────────────────────────────────
 function _showBetUI(npc, playerPos) {
-  const candies  = getCandies();
+  const tokens   = getTokens();
   const multi    = _multi(npc.pacteLevel);
   const lastLine = npc.lines[(npc.lineIndex - 1) % npc.lines.length];
   const opts     = [
-    Math.max(1, Math.floor(candies * 0.10)),
-    Math.max(1, Math.floor(candies * 0.25)),
-    Math.max(1, Math.floor(candies * 0.50)),
+    Math.max(1, Math.floor(tokens * 0.10)),
+    Math.max(1, Math.floor(tokens * 0.25)),
+    Math.max(1, Math.floor(tokens * 0.50)),
   ];
 
   const btnStyle = `background:rgba(255,210,130,.08);color:rgba(255,248,235,.85);` +
@@ -89,7 +90,7 @@ function _showBetUI(npc, playerPos) {
       if (!btn) return;
       const handler = () => {
         _mise = v;
-        addCandies(-v);
+        addTokens(-v);
         _cleanBtnHandlers();
         _spawnChests(npc, playerPos);
       };
@@ -193,7 +194,7 @@ function _openChest(npc, finalIdx) {
 
   if (won) {
     const gain = _mise * multi;
-    addCandies(gain);
+    addTokens(gain);
     showFlash(`pacte honoré !  +${fmtNumber(gain)}`, true);
     npc.pacteLevel++;
   } else {
@@ -211,7 +212,7 @@ function _cancelBet(npc) {
 
 function _cancelActive(npc) {
   if (npc.pacteState !== 'active') return;
-  addCandies(_mise);
+  addTokens(_mise);
   showFlash('pacte annulé', false);
   _end(npc);
 }
@@ -242,7 +243,7 @@ function _end(npc) {
 
 export function dispose(npc) {
   if (!npc || npc.pacteState === 'idle') return;
-  if (npc.pacteState === 'active') addCandies(_mise);
+  if (npc.pacteState === 'active') addTokens(_mise);
   _end(npc);
   if (_dlg) { _dlg.close(); _dlg = null; }
 }

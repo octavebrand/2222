@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { scene, camera, renderer, BOUND, lerp } from './world.js';
 import { activeHeightFn } from './levelManager.js';
 import { beatImpulse } from './beat.js';
-import { addCandies, recordKey, upgrades, isShopOpen } from './idle.js';
+import { addTokens, recordKey, upgrades, isShopOpen } from './idle.js';
 import { resolvePosition } from './collision.js';
 
 export let gameStarted = false;
@@ -256,7 +256,7 @@ function triggerDash() {
     dashCooldown = 0.45 * Math.pow(0.8, upgrades.dashCooldownLevel);
     dashDirX     = lastMoveX;
     dashDirZ     = lastMoveZ;
-    addCandies(1);
+    addTokens(1);
   }
 }
 
@@ -295,7 +295,7 @@ export function movePlayer(dt) {
       velocityY  = 8;
       isOnGround = false;
       jumpsLeft--;
-      addCandies(1);
+      addTokens(1);
     }
   }
   spaceWasDown = spaceDown;

@@ -20,8 +20,8 @@ import { updatePriest }                                  from './priest.js';
 import { updateBeat, beatSin }                   from './beat.js';
 import { cueManager }                            from './audio/CueManager.js';
 import { animateVegetation }                     from './vegetation.js';
-import { getCandies, getMultiplicateur, getMultiplierTimer, getRunnerBonus, updateIdle,
-         getSteps, upgrades, resetGame }                from './idle.js';
+import { getTokens, getMultiplicateur, getMultiplierTimer, getRunnerBonus, updateIdle,
+         getBits, upgrades, resetGame }                from './idle.js';
 import { updateFactories, restoreFactories, resetFactories } from './factories.js';
 import { initShop, openShop, closeShop }             from './shop.js';
 import { initRunnerShop, closeRunnerShop, isRunnerShopOpen } from './minigames/runner/shop.js';
@@ -181,15 +181,15 @@ function loop(t) {
     if (c.position.x > 150) c.position.x = -150;
   });
 
-  document.getElementById('candies-count').textContent =
-    String(Math.floor(getCandies())).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+  document.getElementById('tokens-count').textContent =
+    String(Math.floor(getTokens())).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
   const multi   = getMultiplicateur();
   const mtime   = getMultiplierTimer();
   const multiEl = document.getElementById('multi-display');
   if (multi > 1) { multiEl.textContent = `×${multi}  ·  ${Math.ceil(mtime)}s`; multiEl.style.display = ''; }
   else           { multiEl.style.display = 'none'; }
-  const s       = getSteps();
-  const stepsEl = document.getElementById('steps-count');
+  const s       = getBits();
+  const stepsEl = document.getElementById('bits-count');
   if (s > 0) { stepsEl.textContent = `${String(s).replace(/\B(?=(\d{3})+(?!\d))/g, ' ')} ✦`; stepsEl.style.display = ''; }
   else       { stepsEl.style.display = 'none'; }
   const rb      = getRunnerBonus();

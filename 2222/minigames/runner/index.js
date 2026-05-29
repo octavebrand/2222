@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { scene, camera, terrainMesh_ } from '../../world.js';
 import { getPlayer } from '../../player.js';
-import { upgrades, addCandies, getMultiplicateur, refreshRunnerPassive } from '../../idle.js';
+import { upgrades, addTokens, getTokens, getMultiplicateur, refreshRunnerPassive } from '../../idle.js';
 import { setPortalsBlocked, setPortalsVisible } from '../../portals.js';
 import { setDayTime, lockDayTime, unlockDayTime, CYCLE } from '../../sky.js';
 import { initTrack,  disposeTrack,  circuitPath,  ROAD_HALF, updateTrackEdges  } from './track.js';
@@ -98,9 +98,11 @@ function _endRace() {
   const mult    = _getComboMultiplier(_comboCount);
   const dynMax      = SPEED_MAX + upgrades.runnerSpeed * 4;
   const sFactor     = 0.5 + 0.5 * (_speed / dynMax);
-  const candyRate   = BASE_CANDY_RATE * Math.pow(1.5, upgrades.candyRateLevel);
+  const upgradeRate = BASE_CANDY_RATE * Math.pow(1.5, upgrades.candyRateLevel);
+  const wealthRate  = getTokens() * 0.008;
+  const candyRate   = Math.max(upgradeRate, wealthRate);
   const base        = Math.round(score * mult * sFactor * candyRate);
-  addCandies(base);
+  addTokens(base);
   const displayed = Math.round(base * getMultiplicateur());
   showRaceResult(score, isNew, displayed, mult, () => { isRaceOver = true; });
 }

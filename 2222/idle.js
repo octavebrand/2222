@@ -1,26 +1,26 @@
 import { beatPhase } from './beat.js';
 
-export let candies = 100000000;
+export let tokens = 100000000;
 
-export function addCandies(n) {
-  candies += n * activeMultiplier * (1 + _runnerBonus);
+export function addTokens(n) {
+  tokens += n * activeMultiplier * (1 + _runnerBonus);
 }
 
-export function spendCandies(n) {
-  if (candies < n) return false;
-  candies -= n;
+export function spendTokens(n) {
+  if (tokens < n) return false;
+  tokens -= n;
   return true;
 }
 
-export function getCandies() { return candies; }
+export function getTokens() { return tokens; }
 
-// ── STEPS ─────────────────────────────────────────────────────────────────────
-export let steps = 500;
-export function addSteps(n) { steps += n; }
-export function getSteps()  { return steps; }
-export function spendSteps(n) {
-  if (steps < n) return false;
-  steps -= n;
+// ── BITS ──────────────────────────────────────────────────────────────────────
+export let bits = 500;
+export function addBits(n) { bits += n; }
+export function getBits()  { return bits; }
+export function spendBits(n) {
+  if (bits < n) return false;
+  bits -= n;
   return true;
 }
 
@@ -40,10 +40,10 @@ export const STEP_BUFFS = [
   { id: 'multMAX',  label: '×10000', multi: 10000, duration: 300, price: 999999999999 },
 ];
 
-export function buyStepUpgrade(id) {
+export function buyBitUpgrade(id) {
   const buff = STEP_BUFFS.find(b => b.id === id);
   if (!buff) return false;
-  if (!spendSteps(buff.price)) return false;
+  if (!spendBits(buff.price)) return false;
   activeMultiplier = buff.multi;
   multiplierTimer  = buff.duration;
   showFlash(`${buff.label}  ·  ${buff.duration}s`, true);
@@ -87,8 +87,8 @@ const BONUS_PER_LAP = 0.05;
 let _runnerBonus = 0;
 
 export function resetGame() {
-  candies = 0;
-  steps   = 0;
+  tokens = 0;
+  bits   = 0;
   Object.assign(upgrades, {
     extraJumps: 0, dashCooldownLevel: 0,
     jumpCubes: 0, dashCubes: 0,
@@ -104,8 +104,8 @@ export function resetGame() {
 }
 
 export function _restoreFromSave(data) {
-  if (data.candies != null) candies = data.candies;
-  if (data.steps   != null) steps   = data.steps;
+  if (data.tokens != null) tokens = data.tokens;
+  if (data.bits   != null) bits   = data.bits;
   if (data.upgrades)        Object.assign(upgrades, data.upgrades);
   refreshRunnerPassive();
 }
@@ -126,12 +126,12 @@ export function getUpgradePrice(id, levelOverride = {}) {
   if (id === 'dashCube')         return Math.round(800  * Math.pow(1.15, levelOverride.dash ?? upgrades.dashCubes)  * Math.pow(2.5, upgrades.dashCubeLevel));
   if (id === 'upgradeJumpCube')  return Math.round(800  * Math.pow(3,    upgrades.jumpCubeLevel));
   if (id === 'upgradeDashCube')  return Math.round(700  * Math.pow(3,    upgrades.dashCubeLevel));
-  if (id === 'startSpeedLevel')  return Math.round(600  * Math.pow(2, upgrades.startSpeedLevel) + Math.floor(candies * 0.025 * (upgrades.startSpeedLevel + 1)));
-  if (id === 'runnerSpeed')      return Math.round(2000 * Math.pow(2, upgrades.runnerSpeed)      + Math.floor(candies * 0.05  * (upgrades.runnerSpeed + 1)));
-  if (id === 'lateralSpeed')     return Math.round(800  * Math.pow(2, upgrades.lateralSpeed)     + Math.floor(candies * 0.03  * (upgrades.lateralSpeed + 1)));
+  if (id === 'startSpeedLevel')  return Math.round(600  * Math.pow(2, upgrades.startSpeedLevel) + Math.floor(tokens * 0.025 * (upgrades.startSpeedLevel + 1)));
+  if (id === 'runnerSpeed')      return Math.round(2000 * Math.pow(2, upgrades.runnerSpeed)      + Math.floor(tokens * 0.05  * (upgrades.runnerSpeed + 1)));
+  if (id === 'lateralSpeed')     return Math.round(800  * Math.pow(2, upgrades.lateralSpeed)     + Math.floor(tokens * 0.03  * (upgrades.lateralSpeed + 1)));
   if (id === 'candyRateLevel')   return Math.round(8000  * Math.pow(3,   upgrades.candyRateLevel));
   if (id === 'bonusPerLapLevel') return Math.round(6000  * Math.pow(3,   upgrades.bonusPerLapLevel));
-  if (id === 'shieldRun')    return Math.max(2000,  Math.floor(candies * 0.08));
+  if (id === 'shieldRun')    return Math.max(2000,  Math.floor(tokens * 0.08));
   if (id === 'fps')        return 10000000;
   if (id === 'wireframe')  return 30000000;
   if (id === 'upsideDown') return 40000000;
@@ -142,7 +142,7 @@ export function getUpgradePrice(id, levelOverride = {}) {
 
 export function buyUpgrade(id, levelOverride = {}) {
   const price = getUpgradePrice(id, levelOverride);
-  if (!spendCandies(price)) return false;
+  if (!spendTokens(price)) return false;
   if (id === 'extraJumps')      { upgrades.extraJumps++; }
   if (id === 'dashCooldown')    { upgrades.dashCooldownLevel++; }
   if (id === 'jumpCube')        { upgrades.jumpCubes++; }
@@ -193,7 +193,7 @@ export function recordKey() {
     if (rhythmCount >= KEYS_PER_STEP) {
       rhythmCount = 0;
       rhythmStreak++;
-      addSteps(rhythmStreak);
+      addBits(rhythmStreak);
       showFlash(`+${rhythmStreak} ✦`, true);
     } else if (rhythmStreak > 0) {
       showFlash(`♩ ${rhythmCount}`, false);

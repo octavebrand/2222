@@ -3,7 +3,7 @@ import { scene, rr, occupiedPositions, enableShadows } from '../world.js';
 import { terrainMesh_ } from '../world.js';
 import { setDayTime, CYCLE, dayTime } from '../sky.js';
 import { npcs, openDialogueRaw, closeDialogue } from '../npc.js';
-import { addCandies, spendCandies, getCandies } from '../idle.js';
+import { addTokens, spendTokens, getTokens } from '../idle.js';
 
 // ── TERRAIN ───────────────────────────────────────────────────────────────────
 function _rawH(x, z) {
@@ -465,7 +465,7 @@ export function animateDesert(dt) {
     // Récompense candies au premier passage dans la caverne
     if (!_treasureCollected && _playerPos && _portalPos) {
       const dx = _playerPos.x - _portalPos.x, dz = _playerPos.z - _portalPos.z;
-      if (dx * dx + dz * dz < 5 * 5) { _treasureCollected = true; addCandies(500000); }
+      if (dx * dx + dz * dz < 5 * 5) { _treasureCollected = true; addTokens(500000); }
     }
 
     // Portail → level 8
@@ -812,7 +812,7 @@ function _showPasswordChoices() {
       _questPhase = 'cave_open';
       if (_caveNPC) { const ni = npcs.indexOf(_caveNPC); if (ni >= 0) npcs.splice(ni, 1); }
     } else {
-      spendCandies(getCandies());
+      spendTokens(getTokens());
     }
   };
 

@@ -4,7 +4,7 @@ import { makeTree } from '../objects.js';
 import { scatterGrass, scatterFerns, scatterRocks } from '../vegetation.js';
 import { dayTime, CYCLE } from '../sky.js';
 import { npcs } from '../npc.js';
-import { addCandies, getCandies } from '../idle.js';
+import { addTokens, getTokens } from '../idle.js';
 
 // ── HAUTEUR LOCALE — île de Madère ────────────────────────────────────────────
 let _p1 = 0, _p2 = 0, _p3 = 0, _p4 = 0;
@@ -177,7 +177,7 @@ function _spawnFlocks() {
         npc.onDialogueEnd = () => {
           if (npc.lineIndex === 2 && !_crossRobbed) {
             _crossRobbed = true;
-            addCandies(-Math.floor(getCandies() / 4));
+            addTokens(-Math.floor(getTokens() / 4));
           }
         };
         _crossNPC = npc;

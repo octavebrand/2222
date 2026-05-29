@@ -44,6 +44,7 @@ function applyAtmosphere(atm) {
 }
 
 export async function loadLevel(index) {
+  audioManager.fadeOut(0.65);
   fadeIn();
   await wait(650);
 

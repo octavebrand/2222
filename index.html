@@ -149,7 +149,7 @@
   #hud {
     position: fixed; top: 20px; left: 24px; pointer-events: none; z-index: 1;
   }
-  #candies-count {
+  #tokens-count {
     font: 13px 'Courier New', monospace;
     letter-spacing: .3em;
     color: rgba(255, 240, 200, .8);
@@ -160,7 +160,7 @@
     color: rgba(255, 240, 200, .45);
     margin-top: 4px;
   }
-  #steps-count {
+  #bits-count {
     font: 10px 'Courier New', monospace;
     letter-spacing: .3em;
     color: rgba(180, 240, 255, .6);
@@ -275,9 +275,9 @@
 </head>
 <body>
 <div id="hud">
-  <div id="candies-count">0</div>
+  <div id="tokens-count">0</div>
   <div id="multi-display" style="display:none">x1</div>
-  <div id="steps-count" style="display:none">0 steps</div>
+  <div id="bits-count" style="display:none">0 bits</div>
   <div id="runner-bonus" style="display:none"></div>
   <div id="synergy-display" style="display:none"></div>
 </div>
@@ -458,14 +458,14 @@
         <path d="M10 10 L18 10" stroke="rgba(180,240,255,0.5)" stroke-width="1.2" stroke-linecap="round" stroke-dasharray="2 2"/>
         <path d="M14 7 L18 10 L14 13" stroke="rgba(180,240,255,0.5)" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
       </svg>
-      <div class="shop-item-price">steps →</div>
+      <div class="shop-item-price">bits →</div>
     </div>
 
   </div>
 
   <!-- Step Shop sub-view -->
   <div id="step-shop-view">
-    <div id="step-shop-balance">0 steps</div>
+    <div id="step-shop-balance">0 bits</div>
     <div id="step-shop-grid"></div>
     <span id="step-shop-back">← retour</span>
   </div>

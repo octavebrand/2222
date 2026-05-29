@@ -98,7 +98,7 @@ export function showRaceResult(score, isNew, candies, multiplier, onDismiss) {
     <div style="font-size:0.75em;opacity:0.45;letter-spacing:0.25em;margin-bottom:20px">LAPS</div>
     ${recordLine}
     ${comboLine}
-    <div style="font-size:1.5em;font-weight:bold">+${candies.toLocaleString('fr-FR')} candies</div>
+    <div style="font-size:1.5em;font-weight:bold">+${candies.toLocaleString('fr-FR')} tokens</div>
     <div style="margin-top:40px;font-size:0.6em;opacity:0.25;letter-spacing:0.3em">APPUIE SUR UNE TOUCHE</div>
   `;
 

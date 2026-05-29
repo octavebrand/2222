@@ -1,4 +1,5 @@
-import { getCandies, addCandies, showFlash } from '../idle.js';
+// Mini-jeu : Mémoire — mémoriser l'ordre d'allumage d'une séquence de boules et la reproduire.
+import { getTokens, addTokens, showFlash } from '../idle.js';
 import { calcCandyReward, fmtNumber } from './index.js';
 
 const SHOW_DURATION = 1.5;   // s — chaque boule allumée
@@ -145,8 +146,8 @@ function _startInput(touchedPos) {
 }
 
 function _onSuccess() {
-  const reward = calcCandyReward(getCandies(), _level, _series);
-  addCandies(reward);
+  const reward = calcCandyReward(getTokens(), _level, _series);
+  addTokens(reward);
   showFlash(`séquence !  +${fmtNumber(reward)}`, true);
   _level++;
   if (_level >= 6) { _level = 0; _series++; }

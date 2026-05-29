@@ -1,7 +1,8 @@
+// Mini-jeu : Course poursuite — suivre un cercle lumineux qui accélère et change de direction brusquement.
 import * as THREE from 'three';
 import { scene, rr } from '../world.js';
 import { activeHeightFn } from '../levelManager.js';
-import { getCandies, addCandies, showFlash } from '../idle.js';
+import { getTokens, addTokens, showFlash } from '../idle.js';
 import { fmtNumber, calcCandyReward, createHudSlot, removeHudSlot } from './index.js';
 import { setPortalsBlocked } from '../portals.js';
 
@@ -89,8 +90,8 @@ function _end(npc, won) {
   npc.nextDirChange = rr(2, 5);
 
   if (won) {
-    const reward = calcCandyReward(getCandies(), npc.raceLevel, npc.raceSeries);
-    addCandies(reward);
+    const reward = calcCandyReward(getTokens(), npc.raceLevel, npc.raceSeries);
+    addTokens(reward);
     showFlash(`Bien joué !  +${fmtNumber(reward)}`, true);
     npc.raceLevel++;
     if (npc.raceLevel >= 6) { npc.raceLevel = 0; npc.raceSeries++; }

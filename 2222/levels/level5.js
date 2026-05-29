@@ -3,7 +3,7 @@ import { rr, rp, occupiedPositions, scene, terrainMesh_, _dummy } from '../world
 import { npcs, openDialogueRaw, closeDialogue } from '../npc.js';
 import { getPlayer } from '../player.js';
 import * as pacte from '../minigames/pacte.js';
-import { addCandies, getCandies } from '../idle.js';
+import { addTokens, getTokens } from '../idle.js';
 import { addBoxCollider, clearColliders } from '../collision.js';
 import { lockDayTime, unlockDayTime, CYCLE } from '../sky.js';
 
@@ -448,8 +448,8 @@ function makeDroidBrother(x, y, z) {
       "De toute manière je déteste cache-cache. Maintenant on va jouer à autre chose, tu veux jouer ?",
       () => { /* mini-jeu à venir */ },
       () => {
-        const half = Math.floor(getCandies() / 2);
-        addCandies(-half);
+        const half = Math.floor(getTokens() / 2);
+        addTokens(-half);
         openDialogueRaw("Frère droide 1", "Tant pis, je te prends de l'argent parce que tu m'as énervé.", null);
         setTimeout(() => closeDialogue(), 2800);
       }

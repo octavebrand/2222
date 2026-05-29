@@ -1,7 +1,8 @@
+// Mini-jeu : Brouillard — brouillard très dense, trouver et toucher des objets cachés dans le niveau.
 import * as THREE from 'three';
 import { scene, rr } from '../world.js';
 import { activeHeightFn } from '../levelManager.js';
-import { addSteps, showFlash, upgrades } from '../idle.js';
+import { addBits, showFlash, upgrades } from '../idle.js';
 import { createHudSlot, removeHudSlot } from './index.js';
 import { setPortalsBlocked } from '../portals.js';
 
@@ -120,7 +121,7 @@ function _updateHud(npc) {
 function _onSuccess(npc) {
   _end(npc);
   const reward = Math.pow(2, upgrades.dashCooldownLevel) * 10 * (npc.fogLevel + 1) * (npc.fogSeries + 1);
-  addSteps(reward);
+  addBits(reward);
   showFlash(`+${reward} ✦`, true);
   npc.fogLevel++;
   if (npc.fogLevel >= FOG_MAX_LEVEL) { npc.fogLevel = 0; npc.fogSeries++; }

@@ -1,7 +1,8 @@
+// Mini-jeu : Évitement — des zones hostiles poursuivent le joueur, survivre jusqu'à la fin du timer.
 import * as THREE from 'three';
 import { scene, rr } from '../world.js';
 import { activeHeightFn } from '../levelManager.js';
-import { getCandies, addCandies, showFlash } from '../idle.js';
+import { getTokens, addTokens, showFlash } from '../idle.js';
 import { calcCandyReward, fmtNumber, createHudSlot, removeHudSlot } from './index.js';
 import { setPortalsBlocked } from '../portals.js';
 
@@ -124,8 +125,8 @@ function _clearZones() {
 
 function _onSuccess(npc) {
   _end(npc);
-  const reward = calcCandyReward(getCandies(), npc.avoidLevel, 0);
-  addCandies(reward);
+  const reward = calcCandyReward(getTokens(), npc.avoidLevel, 0);
+  addTokens(reward);
   showFlash(`survécu !  +${fmtNumber(reward)}`, true);
   npc.avoidLevel++;
 }

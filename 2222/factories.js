@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { scene, isFreeSpot, occupiedPositions, rr } from './world.js';
 import { activeHeightFn } from './levelManager.js';
-import { addCandies, upgrades, showFlash } from './idle.js';
+import { addTokens, upgrades, showFlash } from './idle.js';
 
 const jumpCubes     = [];
 const dashCubes     = [];
@@ -236,7 +236,7 @@ export function updateFactories(dt, now) {
     f.timer += dt;
     if (f.timer >= 1 && f.onGround) {
       f.timer = 0; f.velY = 5; f.onGround = false;
-      addCandies(Math.pow(2, upgrades.jumpCubeLevel) * getSynergyMultiplier());
+      addTokens(Math.pow(2, upgrades.jumpCubeLevel) * getSynergyMultiplier());
     }
     if (!f.onGround) {
       f.velY -= 18 * dt;
@@ -255,7 +255,7 @@ export function updateFactories(dt, now) {
     if (f.timer >= 1 && !f.dashing) {
       f.timer = 0; f.dashing = true; f.dashTimer = 0;
       f.dashDir = Math.random() * Math.PI * 2;
-      addCandies(Math.pow(2, upgrades.dashCubeLevel) * getSynergyMultiplier());
+      addTokens(Math.pow(2, upgrades.dashCubeLevel) * getSynergyMultiplier());
     }
     if (f.dashing) {
       f.dashTimer += dt;
@@ -324,7 +324,7 @@ export function updateFactories(dt, now) {
     f.timer += dt;
     if (f.timer >= 1 && f.onGround) {
       f.timer = 0; f.velY = 7; f.onGround = false;
-      addCandies(jumpMegaReward);
+      addTokens(jumpMegaReward);
     }
     if (!f.onGround) {
       f.velY -= 18 * dt;
@@ -344,7 +344,7 @@ export function updateFactories(dt, now) {
     if (f.timer >= 1 && !f.dashing) {
       f.timer = 0; f.dashing = true; f.dashTimer = 0;
       f.dashDir = Math.random() * Math.PI * 2;
-      addCandies(dashMegaReward);
+      addTokens(dashMegaReward);
     }
     if (f.dashing) {
       f.dashTimer += dt;
@@ -370,7 +370,7 @@ export function updateFactories(dt, now) {
       if (f.onGround && f.behaviorTimer >= f.nextBehaviorIn) {
         f.velY = 5; f.onGround = false; f.behaviorTimer = 0;
         f.nextBehaviorIn = rr(1.5, 3); f.currentBehavior = 'dash';
-        addCandies(candyReward);
+        addTokens(candyReward);
       }
       if (!f.onGround) {
         f.velY -= 18 * dt;
@@ -383,7 +383,7 @@ export function updateFactories(dt, now) {
         f.dashing = true; f.dashTimer = 0; f.dashDir = Math.random() * Math.PI * 2;
         f.dashDuration = rr(0.3, 1.2); f.behaviorTimer = 0;
         f.nextBehaviorIn = rr(1.5, 3); f.currentBehavior = 'jump';
-        addCandies(candyReward);
+        addTokens(candyReward);
       }
       if (f.dashing) {
         f.dashTimer += dt;
@@ -410,7 +410,7 @@ export function updateFactories(dt, now) {
       if (f.onGround && f.behaviorTimer >= f.nextBehaviorIn) {
         f.velY = 5; f.onGround = false; f.behaviorTimer = 0;
         f.nextBehaviorIn = rr(1.5, 3); f.currentBehavior = 'dash';
-        addCandies(megaReward);
+        addTokens(megaReward);
       }
       if (!f.onGround) {
         f.velY -= 18 * dt;
@@ -423,7 +423,7 @@ export function updateFactories(dt, now) {
         f.dashing = true; f.dashTimer = 0; f.dashDir = Math.random() * Math.PI * 2;
         f.dashDuration = rr(0.3, 1.2); f.behaviorTimer = 0;
         f.nextBehaviorIn = rr(1.5, 3); f.currentBehavior = 'jump';
-        addCandies(megaReward);
+        addTokens(megaReward);
       }
       if (f.dashing) {
         f.dashTimer += dt;

@@ -4,9 +4,10 @@ export { H as heightFn };
 import { terrainMesh_ } from '../world.js';
 import { makeColumn } from '../objects.js';
 import { makeRedBall, npcs } from '../npc.js';
-import * as race      from '../minigames/race.js';
-import * as catchGame  from '../minigames/catch.js';
-import * as memoryGame from '../minigames/memory.js';
+import * as race           from '../minigames/race.js';
+import * as catchGame      from '../minigames/catch.js';
+import * as memoryGame     from '../minigames/memory.js';
+import * as wireframeGame  from '../minigames/wireframe.js';
 
 export const atmosphere = {
   fogColor:     0x223355,
@@ -23,28 +24,28 @@ const _planets   = [];
 const _textures  = [];
 let _origTerrainMat = null;
 let _redBallNPC     = null;
+let _wireMindNPC    = null;
 let _hexTex         = null;
 
 function makeGroundTexture() {
-  const S      = 512;
+  const S = 512;
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = S;
-  const ctx    = canvas.getContext('2d');
+  const ctx = canvas.getContext('2d');
 
-  ctx.fillStyle = '#111318';
+  ctx.fillStyle = 'rgba(8, 14, 32, 0.55)';
   ctx.fillRect(0, 0, S, S);
 
   function toRGB(hex) {
     return [(hex >> 16) & 0xFF, (hex >> 8) & 0xFF, hex & 0xFF];
   }
 
-  // ~60 soft blobs, tailles et opacités variées
-  for (let i = 0; i < 60; i++) {
+  for (let i = 0; i < 45; i++) {
     const [r, g, b] = toRGB(COLS[Math.floor(Math.random() * COLS.length)]);
     const cx  = Math.random() * S;
     const cy  = Math.random() * S;
-    const rad = 20 + Math.random() * 80;
-    const op  = 0.06 + Math.random() * 0.12;
+    const rad = 22 + Math.random() * 70;
+    const op  = 0.18 + Math.random() * 0.22;
     const gr  = ctx.createRadialGradient(cx, cy, 0, cx, cy, rad);
     gr.addColorStop(0,   `rgba(${r},${g},${b},${op})`);
     gr.addColorStop(1,   'rgba(0,0,0,0)');
@@ -61,7 +62,7 @@ function makeGroundTexture() {
 }
 
 const _terrainMat = new THREE.MeshPhongMaterial({
-  color: 0xFFFFFF, emissive: 0x0a1428, emissiveIntensity: 0.08, flatShading: true,
+  color: 0xFFFFFF, flatShading: true, transparent: true, opacity: 0.52,
 });
 
 function add(obj) { scene.add(obj); _objects.push(obj); return obj; }
@@ -252,9 +253,9 @@ export function freeAllGhosts(candyReward) {
   _mainCage = null;
   for (const gh of _ghosts) gh.freed = true;
   if (candyReward > 0) {
-    import('../idle.js').then(({ addCandies, showFlash }) => {
-      addCandies(candyReward);
-      showFlash(`+${candyReward} candies !`, true);
+    import('../idle.js').then(({ addTokens, showFlash }) => {
+      addTokens(candyReward);
+      showFlash(`+${candyReward} tokens !`, true);
     });
   }
 }
@@ -314,6 +315,38 @@ function makeStarfield() {
   add(new THREE.Points(geo, mat));
 }
 
+function makeWireMind() {
+  const g = new THREE.Group();
+
+  const outerMat = new THREE.MeshBasicMaterial({ color: 0x88AAFF, wireframe: true });
+  const outer    = new THREE.Mesh(new THREE.IcosahedronGeometry(1.2, 1), outerMat);
+  g.add(outer);
+
+  const innerMat = new THREE.MeshBasicMaterial({ color: 0x4466FF, wireframe: true, transparent: true, opacity: 0.35 });
+  const inner    = new THREE.Mesh(new THREE.IcosahedronGeometry(0.55, 0), innerMat);
+  g.add(inner);
+
+  const light = new THREE.PointLight(0x6688FF, 2.5, 12);
+  g.add(light);
+
+  const nx = -20, nz = -22;
+  g.position.set(nx, H(nx, nz) + 2.2, nz);
+  g.userData.outer = outer;
+  g.userData.inner = inner;
+  scene.add(g);
+  _objects.push(g);
+
+  _wireMindNPC = {
+    mesh: g, name: 'L\'Entité',
+    lines: ['...', 'le monde s\'est fragmenté', 'retrouve les nœuds perdus'],
+    lineIndex: 0, type: 'immobile', visible: true,
+    gameModule: null, raceState: null, fogState: null, pacteState: null,
+  };
+  _wireMindNPC.onDialogueEnd = () => wireframeGame.load();
+  npcs.push(_wireMindNPC);
+  _ghostNpcs.push(_wireMindNPC);
+}
+
 export function load(_scene) {
   _origTerrainMat         = terrainMesh_.material;
   _hexTex                 = makeGroundTexture();
@@ -361,6 +394,36 @@ export function load(_scene) {
     orbitPhase: 0.5, axisAngle: Math.PI * 0.35,
   });
 
+  makePlanet({
+    radius: 26, color: 0xAA66FF, emissive: 0x441188, atmColor: 0xCC88FF,
+    ringColor: 0x9955DD, ringTilt: 0.55,
+    orbitRadius: 195, orbitTilt: 0.38, orbitSpeed: 0.009,
+    orbitPhase: 0.72, axisAngle: Math.PI * 0.55,
+  });
+
+  makePlanet({
+    radius: 14, color: 0xDDEEFF, emissive: 0x1A2A44, atmColor: 0xEEF8FF,
+    orbitRadius: 140, orbitTilt: 0.06, orbitSpeed: 0.031,
+    orbitPhase: 0.18, axisAngle: Math.PI * 1.2,
+  });
+
+  makePlanet({
+    radius: 42, color: 0x44AA66, emissive: 0x115533, atmColor: 0x66FFAA,
+    bands: [
+      { hex: 0x44AA66, frac: 0.20 }, { hex: 0x55BB77, frac: 0.25 },
+      { hex: 0x338855, frac: 0.18 }, { hex: 0x66CC88, frac: 0.22 },
+      { hex: 0x44AA66, frac: 0.15 },
+    ],
+    orbitRadius: 262, orbitTilt: 0.12, orbitSpeed: 0.0035,
+    orbitPhase: 0.44, axisAngle: Math.PI * 0.88,
+  });
+
+  makePlanet({
+    radius: 10, color: 0xFF8855, emissive: 0x441100, atmColor: 0xFFAA66,
+    orbitRadius: 168, orbitTilt: 0.52, orbitSpeed: 0.019,
+    orbitPhase: 0.91, axisAngle: Math.PI * 1.65,
+  });
+
   for (let i = 0; i < 200; i++) {
     const x = rr(-70, 70), z = rr(-70, 70);
     const r = rr(0.2, 1.8), dy = rr(0, 7);
@@ -385,6 +448,7 @@ export function load(_scene) {
   _redBallNPC = makeRedBall(rr(-40, 40), rr(-40, 40));
   catchGame.load();
   memoryGame.load(_decoBalls);
+  makeWireMind();
 }
 
 export function unload(_scene) {
@@ -419,6 +483,8 @@ export function unload(_scene) {
   if (_hexTex) { _hexTex.dispose(); _hexTex = null; _terrainMat.map = null; }
   catchGame.stop();
   memoryGame.stop();
+  wireframeGame.stop();
+  _wireMindNPC = null;
   _mainCage = null;
   for (const npc of _ghostNpcs) {
     const idx = npcs.indexOf(npc);
@@ -477,6 +543,13 @@ export function updateLevel2(dt, playerPos) {
     }
   }
 
+  if (_wireMindNPC) {
+    _wireMindNPC.mesh.userData.outer.rotation.y += dt * 0.4;
+    _wireMindNPC.mesh.userData.outer.rotation.x += dt * 0.2;
+    _wireMindNPC.mesh.userData.inner.rotation.y -= dt * 0.7;
+  }
+
   catchGame.update(dt, playerPos);
   memoryGame.update(dt, playerPos);
+  wireframeGame.update(dt, playerPos);
 }

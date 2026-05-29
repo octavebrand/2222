@@ -1,5 +1,5 @@
-import { getCandies, getUpgradePrice, upgrades,
-         buyUpgrade, getSteps, buyStepUpgrade,
+import { getTokens, getUpgradePrice, upgrades,
+         buyUpgrade, getBits, buyBitUpgrade,
          STEP_BUFFS, setShopOpen } from './idle.js';
 import { spawnFactory, getCubeCountsByLevel, getSynergyMultiplier, getSynergyLevelCount } from './factories.js';
 import { currentLevel } from './levelManager.js';
@@ -17,7 +17,7 @@ const ROMAN = ['I','II','III','IV','V','VI','VII','VIII','IX','X'];
 function formatPrice(n) { return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ' '); }
 
 function refreshShop() {
-  const c  = getCandies();
+  const c  = getTokens();
   const lc = (getCubeCountsByLevel()[currentLevel] ?? { jump: 0, dash: 0 });
 
   // Synergie
@@ -82,8 +82,11 @@ function refreshShop() {
     const isFPS       = (id === 'fps');
     const isWireframe  = (id === 'wireframe');
     const isUpsideDown = (id === 'upsideDown');
+    const jumpCapped = id === 'jumpCube' && upgrades.jumpCubes >= (upgrades.jumpCubeLevel + 1) * 5;
+    const dashCapped = id === 'dashCube' && upgrades.dashCubes >= (upgrades.dashCubeLevel + 1) * 5;
     const locked  = (id === 'upgradeJumpCube' && upgrades.jumpCubes === 0)
-                 || (id === 'upgradeDashCube'  && upgrades.dashCubes  === 0);
+                 || (id === 'upgradeDashCube'  && upgrades.dashCubes  === 0)
+                 || jumpCapped || dashCapped;
     item.classList.toggle('shop-item--bought', already);
     const camDisabled  = isCamZoom    && upgrades.cameraZoom === 0 && c < price;
     const fpsDisabled  = isFPS        && upgrades.fps         === 0 && c < price;
@@ -97,8 +100,8 @@ function refreshShop() {
 }
 
 function refreshStepShop() {
-  const s = getSteps();
-  stepBalanceEl.textContent = `${formatPrice(s)} steps`;
+  const s = getBits();
+  stepBalanceEl.textContent = `${formatPrice(s)} bits`;
   document.querySelectorAll('.shop-item[data-step-buy]').forEach(item => {
     const buff = STEP_BUFFS.find(b => b.id === item.dataset.stepBuy);
     if (buff) item.classList.toggle('shop-item--disabled', s < buff.price);
@@ -206,11 +209,11 @@ export function initShop() {
     item.innerHTML = `
       <div style="font:26px 'Courier New',monospace;color:rgba(255,240,200,0.9)">${buff.label}</div>
       <div style="font:9px 'Courier New',monospace;color:rgba(255,240,200,0.4);letter-spacing:.15em">${buff.duration}s</div>
-      <div class="shop-item-price" style="color:rgba(180,240,255,0.65)">${formatPrice(buff.price)} steps</div>
+      <div class="shop-item-price" style="color:rgba(180,240,255,0.65)">${formatPrice(buff.price)} bits</div>
     `;
     item.addEventListener('click', () => {
       if (item.classList.contains('shop-item--disabled')) return;
-      if (buyStepUpgrade(buff.id)) refreshStepShop();
+      if (buyBitUpgrade(buff.id)) refreshStepShop();
     });
     stepShopGridEl.appendChild(item);
   });
