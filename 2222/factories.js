@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { scene, isFreeSpot, occupiedPositions, rr } from './world.js';
 import { activeHeightFn } from './levelManager.js';
-import { addTokens, upgrades, showFlash } from './idle.js';
+import { addTokensPassive, upgrades, showFlash } from './idle.js';
 
 const jumpCubes     = [];
 const dashCubes     = [];
@@ -230,13 +230,18 @@ export function clearFactories() {
 export function updateFactories(dt, now) {
   // ── JUMP CUBES ────────────────────────────────────────────────────────────────
   for (const f of jumpCubes) {
-    if (f.merging || f.levelIndex !== _activeLevelIndex) continue;
+    if (f.merging) continue;
+    if (f.levelIndex !== _activeLevelIndex) {
+      f.timer += dt;
+      if (f.timer >= 1) { f.timer = 0; addTokensPassive(0.5 * Math.pow(2, upgrades.jumpCubeLevel) * getSynergyMultiplier()); }
+      continue;
+    }
     const pulse = 1 + Math.sin(now * 2.5 + f.group.position.x) * 0.12;
     f.box.scale.setScalar(pulse);
     f.timer += dt;
     if (f.timer >= 1 && f.onGround) {
       f.timer = 0; f.velY = 5; f.onGround = false;
-      addTokens(Math.pow(2, upgrades.jumpCubeLevel) * getSynergyMultiplier());
+      addTokensPassive(Math.pow(2, upgrades.jumpCubeLevel) * getSynergyMultiplier());
     }
     if (!f.onGround) {
       f.velY -= 18 * dt;
@@ -248,14 +253,19 @@ export function updateFactories(dt, now) {
 
   // ── DASH CUBES ────────────────────────────────────────────────────────────────
   for (const f of dashCubes) {
-    if (f.merging || f.levelIndex !== _activeLevelIndex) continue;
+    if (f.merging) continue;
+    if (f.levelIndex !== _activeLevelIndex) {
+      f.timer += dt;
+      if (f.timer >= 1) { f.timer = 0; addTokensPassive(0.5 * Math.pow(2, upgrades.dashCubeLevel) * getSynergyMultiplier()); }
+      continue;
+    }
     const pulse = 1 + Math.sin(now * 3.0 + f.group.position.z) * 0.12;
     f.box.scale.setScalar(pulse);
     f.timer += dt;
     if (f.timer >= 1 && !f.dashing) {
       f.timer = 0; f.dashing = true; f.dashTimer = 0;
       f.dashDir = Math.random() * Math.PI * 2;
-      addTokens(Math.pow(2, upgrades.dashCubeLevel) * getSynergyMultiplier());
+      addTokensPassive(Math.pow(2, upgrades.dashCubeLevel) * getSynergyMultiplier());
     }
     if (f.dashing) {
       f.dashTimer += dt;
@@ -318,13 +328,17 @@ export function updateFactories(dt, now) {
   const syn = getSynergyMultiplier();
   const jumpMegaReward = MEGA_SIZE * Math.pow(2, upgrades.jumpCubeLevel) * syn;
   for (const f of jumpMegaCubes) {
-    if (f.levelIndex !== _activeLevelIndex) continue;
+    if (f.levelIndex !== _activeLevelIndex) {
+      f.timer += dt;
+      if (f.timer >= 1 && f.onGround) { f.timer = 0; addTokensPassive(0.5 * jumpMegaReward); }
+      continue;
+    }
     const pulse = 1 + Math.sin(now * 2.0 + f.group.position.x) * 0.18;
     f.box.scale.setScalar(pulse);
     f.timer += dt;
     if (f.timer >= 1 && f.onGround) {
       f.timer = 0; f.velY = 7; f.onGround = false;
-      addTokens(jumpMegaReward);
+      addTokensPassive(jumpMegaReward);
     }
     if (!f.onGround) {
       f.velY -= 18 * dt;
@@ -337,14 +351,18 @@ export function updateFactories(dt, now) {
   // ── DASH MEGA CUBES ───────────────────────────────────────────────────────────
   const dashMegaReward = MEGA_SIZE * Math.pow(2, upgrades.dashCubeLevel) * syn;
   for (const f of dashMegaCubes) {
-    if (f.levelIndex !== _activeLevelIndex) continue;
+    if (f.levelIndex !== _activeLevelIndex) {
+      f.timer += dt;
+      if (f.timer >= 1 && !f.dashing) { f.timer = 0; addTokensPassive(0.5 * dashMegaReward); }
+      continue;
+    }
     const pulse = 1 + Math.sin(now * 2.5 + f.group.position.z) * 0.18;
     f.box.scale.setScalar(pulse);
     f.timer += dt;
     if (f.timer >= 1 && !f.dashing) {
       f.timer = 0; f.dashing = true; f.dashTimer = 0;
       f.dashDir = Math.random() * Math.PI * 2;
-      addTokens(dashMegaReward);
+      addTokensPassive(dashMegaReward);
     }
     if (f.dashing) {
       f.dashTimer += dt;
@@ -362,7 +380,11 @@ export function updateFactories(dt, now) {
   // ── SUPER CUBES ───────────────────────────────────────────────────────────────
   const candyReward = 5 * Math.pow(2, upgrades.jumpCubeLevel + upgrades.dashCubeLevel) * syn;
   for (const f of superCubes) {
-    if (f.levelIndex !== _activeLevelIndex) continue;
+    if (f.levelIndex !== _activeLevelIndex) {
+      f.behaviorTimer += dt;
+      if (f.behaviorTimer >= f.nextBehaviorIn) { f.behaviorTimer = 0; f.nextBehaviorIn = rr(1.5, 3); addTokensPassive(0.5 * candyReward); }
+      continue;
+    }
     const pulse = 1 + Math.sin(now * 2.0 + f.group.position.x) * 0.18;
     f.box.scale.setScalar(pulse);
     f.behaviorTimer += dt;
@@ -370,7 +392,7 @@ export function updateFactories(dt, now) {
       if (f.onGround && f.behaviorTimer >= f.nextBehaviorIn) {
         f.velY = 5; f.onGround = false; f.behaviorTimer = 0;
         f.nextBehaviorIn = rr(1.5, 3); f.currentBehavior = 'dash';
-        addTokens(candyReward);
+        addTokensPassive(candyReward);
       }
       if (!f.onGround) {
         f.velY -= 18 * dt;
@@ -383,7 +405,7 @@ export function updateFactories(dt, now) {
         f.dashing = true; f.dashTimer = 0; f.dashDir = Math.random() * Math.PI * 2;
         f.dashDuration = rr(0.3, 1.2); f.behaviorTimer = 0;
         f.nextBehaviorIn = rr(1.5, 3); f.currentBehavior = 'jump';
-        addTokens(candyReward);
+        addTokensPassive(candyReward);
       }
       if (f.dashing) {
         f.dashTimer += dt;
@@ -402,7 +424,11 @@ export function updateFactories(dt, now) {
   // ── MEGA CUBES ────────────────────────────────────────────────────────────────
   const megaReward = 25 * Math.pow(2, upgrades.jumpCubeLevel + upgrades.dashCubeLevel) * syn;
   for (const f of megaCubes) {
-    if (f.levelIndex !== _activeLevelIndex) continue;
+    if (f.levelIndex !== _activeLevelIndex) {
+      f.behaviorTimer += dt;
+      if (f.behaviorTimer >= f.nextBehaviorIn) { f.behaviorTimer = 0; f.nextBehaviorIn = rr(1.5, 3); addTokensPassive(0.5 * megaReward); }
+      continue;
+    }
     const pulse = 1 + Math.sin(now * 1.6 + f.group.position.x) * 0.22;
     f.box.scale.setScalar(pulse);
     f.behaviorTimer += dt;
@@ -410,7 +436,7 @@ export function updateFactories(dt, now) {
       if (f.onGround && f.behaviorTimer >= f.nextBehaviorIn) {
         f.velY = 5; f.onGround = false; f.behaviorTimer = 0;
         f.nextBehaviorIn = rr(1.5, 3); f.currentBehavior = 'dash';
-        addTokens(megaReward);
+        addTokensPassive(megaReward);
       }
       if (!f.onGround) {
         f.velY -= 18 * dt;
@@ -423,7 +449,7 @@ export function updateFactories(dt, now) {
         f.dashing = true; f.dashTimer = 0; f.dashDir = Math.random() * Math.PI * 2;
         f.dashDuration = rr(0.3, 1.2); f.behaviorTimer = 0;
         f.nextBehaviorIn = rr(1.5, 3); f.currentBehavior = 'jump';
-        addTokens(megaReward);
+        addTokensPassive(megaReward);
       }
       if (f.dashing) {
         f.dashTimer += dt;

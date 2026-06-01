@@ -1,113 +1,170 @@
-// Mini-jeu : Wireframe — le monde passe en mode filaire, collecter des nœuds lumineux éparpillés dans le niveau.
 import * as THREE from 'three';
-import { scene, rr }    from '../world.js';
-import { activeHeightFn } from '../levelManager.js';
-import { setWireframe }   from '../world.js';
-import { addTokens, showFlash } from '../idle.js';
+import { scene }        from '../world.js';
+import { setWireframe } from '../world.js';
+import { addTokens, showFlash, upgrades } from '../idle.js';
 
-const NODE_COUNT   = 10;
-const CATCH_RADIUS = 2.2;
-const REWARD       = 80000;
-const FOG_RESTORE  = 0x223355;
+const ENTER_R    = 2.2;
+const DWELL_TIME = 0.2;
+const REWARD     = 80000;
+const FOG_RESTORE = 0x223355;
+const GOLD        = 0xFFCC44;
 
-let _nodes     = [];
-let _active    = false;
-let _collected = 0;
+const FLEE_RADIUS = 8;
+const FLEE_BASE   = 5;
+const FLEE_LEVEL  = 1.2;
 
-function _makeNodeMesh() {
-  const g = new THREE.Group();
+let _anchors       = [];
+let _currentAnchor = null;
+let _fleeObj       = null;
+let _fleeData      = null;
+let _active        = false;
+let _totalCount    = 0;
+let _restoredCount = 0;
 
-  const coreMat = new THREE.MeshPhongMaterial({
-    color: 0x44FFFF, emissive: 0x44FFFF, emissiveIntensity: 2.5, flatShading: true,
+function _toGold(anchor) {
+  if (anchor.isFlee) {
+    _fleeObj.visible = true;
+    const light = new THREE.PointLight(GOLD, 3.5, 14);
+    light.position.copy(_fleeObj.position);
+    light.position.y += 2;
+    scene.add(light);
+    _fleeData.light = light;
+    return;
+  }
+  const saved = [];
+  anchor.obj.traverse(child => {
+    if (!child.isMesh) return;
+    const orig = Array.isArray(child.material) ? [...child.material] : [child.material];
+    saved.push({ child, orig });
+    child.material = new THREE.MeshBasicMaterial({ color: GOLD, wireframe: true });
   });
-  const core = new THREE.Mesh(new THREE.IcosahedronGeometry(0.14, 0), coreMat);
-  g.add(core);
-
-  // 6 arêtes ±X ±Y ±Z — vertices pairs (origine, bout)
-  const L = 0.9;
-  const pts = new Float32Array([
-    0,0,0,  L,0,0,   0,0,0, -L,0,0,
-    0,0,0,  0,L,0,   0,0,0,  0,-L,0,
-    0,0,0,  0,0,L,   0,0,0,  0,0,-L,
-  ]);
-  const edgeGeo = new THREE.BufferGeometry();
-  edgeGeo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
-  const edgeMat = new THREE.LineBasicMaterial({ color: 0x44FFFF, transparent: true, opacity: 0.85 });
-  g.add(new THREE.LineSegments(edgeGeo, edgeMat));
-
-  return { group: g, core, coreMat, edgeGeo, edgeMat };
+  anchor.saved = saved;
+  const light = new THREE.PointLight(GOLD, 3.5, 16);
+  light.position.copy(anchor.obj.position);
+  light.position.y += 2;
+  scene.add(light);
+  anchor.light = light;
 }
 
-export function load() {
-  for (const n of _nodes) _disposeNode(n);
-  _nodes     = [];
-  _collected = 0;
-  _active    = true;
-  setWireframe(true);
-
-  for (let i = 0; i < NODE_COUNT; i++) {
-    const x    = rr(-60, 60);
-    const z    = rr(-60, 60);
-    const y    = activeHeightFn(x, z) + 1.8;
-    const node = _makeNodeMesh();
-    node.group.position.set(x, y, z);
-    node.baseY = y;
-    node.phase = Math.random() * Math.PI * 2;
-    scene.add(node.group);
-    _nodes.push(node);
+function _restoreAnchor(anchor) {
+  if (anchor.isFlee) {
+    _fleeObj.visible = false;
+    if (_fleeData.light) { scene.remove(_fleeData.light); _fleeData.light = null; }
+    _fleeData.restored = true;
+    return;
   }
-}
-
-export function update(dt, playerPos) {
-  if (!_active) return;
-  const now = performance.now() / 1000;
-
-  for (let i = _nodes.length - 1; i >= 0; i--) {
-    const n = _nodes[i];
-
-    n.group.rotation.y += dt * 0.6;
-    n.group.position.y  = n.baseY + Math.sin(now * 1.1 + n.phase) * 0.22;
-
-    // Longueur des arêtes qui pulse
-    const L   = (0.85 + Math.sin(now * 2.2 + n.phase) * 0.22) * 0.9;
-    const pos = n.edgeGeo.attributes.position;
-    pos.setXYZ(1,  L,  0,  0); pos.setXYZ(3, -L,  0,  0);
-    pos.setXYZ(5,  0,  L,  0); pos.setXYZ(7,  0, -L,  0);
-    pos.setXYZ(9,  0,  0,  L); pos.setXYZ(11, 0,  0, -L);
-    pos.needsUpdate = true;
-
-    const dx = playerPos.x - n.group.position.x;
-    const dz = playerPos.z - n.group.position.z;
-    if (Math.sqrt(dx * dx + dz * dz) < CATCH_RADIUS) _collect(i);
+  for (const { child, orig } of anchor.saved) {
+    child.material.dispose();
+    child.material = orig.length === 1 ? orig[0] : orig;
+    [].concat(child.material).forEach(m => { if ('wireframe' in m) m.wireframe = false; });
   }
+  if (anchor.light) { scene.remove(anchor.light); anchor.light = null; }
+  anchor.restored = true;
 }
 
-function _collect(i) {
-  const n = _nodes[i];
-  _disposeNode(n);
-  _nodes.splice(i, 1);
-  _collected++;
-  showFlash(`nœud ${_collected} / ${NODE_COUNT} ✦`, true);
+function _activateRandom() {
+  const regularLeft = _anchors.filter(a => !a.restored);
+  // la boule fuyante est toujours la dernière cible
+  const pool = regularLeft.length > 0 ? regularLeft
+    : (_fleeData && !_fleeData.restored ? [_fleeData] : []);
+  if (pool.length === 0) return;
+  _currentAnchor = pool[Math.floor(Math.random() * pool.length)];
+  _toGold(_currentAnchor);
+}
 
-  if (_collected >= NODE_COUNT) {
+function _onRestored() {
+  _restoredCount++;
+  showFlash(`${_restoredCount} / ${_totalCount} restauré ✦`, true);
+  if (_restoredCount >= _totalCount) {
     _active = false;
     setWireframe(false, FOG_RESTORE);
     addTokens(REWARD);
-    showFlash(`reconstruction complète !  +${REWARD}`, true);
+    showFlash(`monde reconstruit !  +${REWARD}`, true);
+  } else {
+    _activateRandom();
   }
 }
 
-function _disposeNode(n) {
-  scene.remove(n.group);
-  n.core.geometry.dispose();
-  n.coreMat.dispose();
-  n.edgeGeo.dispose();
-  n.edgeMat.dispose();
+export function load(objs) {
+  const shuffled = [...objs].sort(() => Math.random() - 0.5);
+  _anchors = shuffled.map(obj => ({ obj, saved: null, light: null, dwellTimer: 0, restored: false }));
+
+  const geo = new THREE.SphereGeometry(0.55, 8, 6);
+  const mat = new THREE.MeshBasicMaterial({ color: GOLD, wireframe: true });
+  _fleeObj = new THREE.Mesh(geo, mat);
+  _fleeObj.position.set(18, 1.8, 12);
+  _fleeObj.visible = false;
+  scene.add(_fleeObj);
+  _fleeData = { isFlee: true, obj: _fleeObj, light: null, dwellTimer: 0, restored: false };
+
+  _totalCount    = _anchors.length + 1;
+  _restoredCount = 0;
+  _currentAnchor = null;
+  _active        = true;
+  setWireframe(true);
+  _activateRandom();
+}
+
+export function update(dt, playerPos) {
+  if (!_active || !_currentAnchor) return;
+
+  if (_currentAnchor === _fleeData) {
+    const dx   = playerPos.x - _fleeObj.position.x;
+    const dz   = playerPos.z - _fleeObj.position.z;
+    const dist = Math.sqrt(dx * dx + dz * dz);
+
+    if (dist < FLEE_RADIUS && dist > 0.01) {
+      const speed = FLEE_BASE + upgrades.dashCooldownLevel * FLEE_LEVEL;
+      _fleeObj.position.x -= (dx / dist) * speed * dt;
+      _fleeObj.position.z -= (dz / dist) * speed * dt;
+      _fleeObj.position.x = Math.max(-65, Math.min(65, _fleeObj.position.x));
+      _fleeObj.position.z = Math.max(-65, Math.min(65, _fleeObj.position.z));
+    }
+    if (_fleeData.light) {
+      _fleeData.light.position.copy(_fleeObj.position);
+      _fleeData.light.position.y += 2;
+    }
+    if (dist < ENTER_R) {
+      _restoreAnchor(_fleeData);
+      _onRestored();
+    }
+    return;
+  }
+
+  const a  = _currentAnchor;
+  const dx = playerPos.x - a.obj.position.x;
+  const dz = playerPos.z - a.obj.position.z;
+  const dist = Math.sqrt(dx * dx + dz * dz);
+
+  if (dist < ENTER_R) {
+    a.dwellTimer += dt;
+    if (a.dwellTimer >= DWELL_TIME) {
+      _restoreAnchor(a);
+      _onRestored();
+    }
+  } else {
+    a.dwellTimer = 0;
+  }
 }
 
 export function stop() {
-  if (_active) setWireframe(false, FOG_RESTORE);
-  _active = false;
-  for (const n of _nodes) _disposeNode(n);
-  _nodes = [];
+  if (_active) {
+    for (const a of _anchors) {
+      if (a.saved && !a.restored) _restoreAnchor(a);
+    }
+    setWireframe(false, FOG_RESTORE);
+  }
+  if (_fleeObj) {
+    scene.remove(_fleeObj);
+    _fleeObj.geometry.dispose();
+    _fleeObj.material.dispose();
+    _fleeObj = null;
+  }
+  if (_fleeData?.light) { scene.remove(_fleeData.light); }
+  _fleeData      = null;
+  _active        = false;
+  _anchors       = [];
+  _currentAnchor = null;
+  _restoredCount = 0;
+  _totalCount    = 0;
 }

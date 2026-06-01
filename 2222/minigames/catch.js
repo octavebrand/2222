@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { scene, rr } from '../world.js';
 import { activeHeightFn } from '../levelManager.js';
-import { addBits, showFlash } from '../idle.js';
+import { addTokens, showFlash } from '../idle.js';
 
 const COLS = [0xFFEE44, 0x44DDFF, 0xFF88AA, 0x88FF44, 0xAA44FF, 0xFFAA22, 0x44FFCC, 0xFFFFAA];
 
@@ -48,7 +48,7 @@ export function update(dt, playerPos) {
     // Attrape — en l'air ou au sol
     if (hdist < CATCH_RADIUS && b.mesh.position.y < playerPos.y + 3.5) {
       _remove(i);
-      addBits(REWARD);
+      addTokens(REWARD);
       showFlash(`+${REWARD} ✦`, true);
       continue;
     }

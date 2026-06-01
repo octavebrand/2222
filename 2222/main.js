@@ -12,6 +12,7 @@ import { updateLevel2 }                                  from './levels/level2.j
 import { animateBirds, animateMoutons }                  from './levels/level3.js';
 import { animateMedusas, animateFilaments,
          animateOceanFloor }                             from './levels/level4.js';
+import { updateSpores, FARM_POS }                        from './minigames/spores.js';
 import { animateCity, animatePetals }                   from './levels/level5.js';
 import { animateDesert, updateDesertQuest }              from './levels/level6.js';
 import { animateRunner, isRaceOver }                     from './minigames/runner/index.js';
@@ -21,7 +22,10 @@ import { updateBeat, beatSin }                   from './beat.js';
 import { cueManager }                            from './audio/CueManager.js';
 import { animateVegetation }                     from './vegetation.js';
 import { getTokens, getMultiplicateur, getMultiplierTimer, getRunnerBonus, updateIdle,
-         getBits, upgrades, resetGame }                from './idle.js';
+         upgrades, resetGame,
+         getSporeMultiplier, getSporeMultTimer,
+         getSpeedBuff, getSpeedBuffTimer,
+         getJumpBuff, getJumpBuffTimer }               from './idle.js';
 import { updateFactories, restoreFactories, resetFactories } from './factories.js';
 import { initShop, openShop, closeShop }             from './shop.js';
 import { initRunnerShop, closeRunnerShop, isRunnerShopOpen } from './minigames/runner/shop.js';
@@ -56,6 +60,34 @@ function _startGame(levelIndex, savedLevelCounts = null) {
   introEl.style.display = 'none';
   setGameStarted();
   loadLevel(levelIndex).then(() => {
+    // Pré-enregistre TOUS les NPC connus (tous levels) pour que les portails les évitent,
+    // quelle que soit le level de départ. isFreeSpot(x,z,10) garantit 10u d'exclusion.
+    const _NPC_POSITIONS = [
+      // Level 2
+      { x: -20, z: -22 },  // WireMind
+      { x:   8, z:   6 },  // Cage (CAGE_CX, CAGE_CZ)
+      { x: -38, z:  38 },  // RedBall
+      // Level 3
+      { x:  18, z:  12 },  // Vieillard
+      // Level 4 — farm creatures
+      ...FARM_POS.map(([x, z]) => ({ x, z })),
+      { x: -30, z: -24 },  // Parieur (pacte)
+      // Level 5
+      { x: -18, z: -20 },  // Droid
+      // Level 6
+      { x: -28, z: -22 },  // Riad NPC (RIAD)
+      { x:  58, z:  62 },  // Cave NPC (CAVE) — hors portée portails mais on l'ajoute
+      { x: -50, z:   8 },  // Voyageur 1
+      { x:  38, z: -34 },  // Voyageur 2
+      { x:   2, z:  52 },  // Voyageur 3
+      { x: -24, z:  46 },  // Voyageur 4
+      { x:  48, z:  18 },  // Voyageur 5
+      { x: -58, z: -20 },  // Voyageur 6
+      { x:  16, z: -54 },  // Voyageur 7
+      // Level 7
+      { x:   0, z:  -5 },  // Directeur de course
+    ];
+    _NPC_POSITIONS.forEach(p => occupiedPositions.push(p));
     spawnAllPortals(scene, H, rr, isFreeSpot, occupiedPositions);
     if (savedLevelCounts) restoreFactories(savedLevelCounts);
   });
@@ -162,7 +194,7 @@ function loop(t) {
   if (currentLevel === 1) updateLevel2(dt, playerPos);
   updatePriest(dt, playerPos);
   if (currentLevel === 2) { animateBirds(dt); animateMoutons(dt, now); }
-  if (currentLevel === 3) { animateMedusas(now); animateFilaments(); animateOceanFloor(now); }
+  if (currentLevel === 3) { animateMedusas(now); animateFilaments(); animateOceanFloor(now); updateSpores(dt, playerPos); }
   if (currentLevel === 4) { animateCity(now); animatePetals(dt, now); }
   if (currentLevel === 5) { animateDesert(dt); updateDesertQuest(playerPos); }
   updateNPCs(dt, now, playerPos);
@@ -188,14 +220,23 @@ function loop(t) {
   const multiEl = document.getElementById('multi-display');
   if (multi > 1) { multiEl.textContent = `×${multi}  ·  ${Math.ceil(mtime)}s`; multiEl.style.display = ''; }
   else           { multiEl.style.display = 'none'; }
-  const s       = getBits();
-  const stepsEl = document.getElementById('bits-count');
-  if (s > 0) { stepsEl.textContent = `${String(s).replace(/\B(?=(\d{3})+(?!\d))/g, ' ')} ✦`; stepsEl.style.display = ''; }
-  else       { stepsEl.style.display = 'none'; }
   const rb      = getRunnerBonus();
   const rbEl    = document.getElementById('runner-bonus');
   if (rb > 0) { rbEl.textContent = `+${Math.round(rb * 100)}%`; rbEl.style.display = ''; }
   else        { rbEl.style.display = 'none'; }
+
+  const _fmtBuff = s => s >= 3600 ? `${Math.floor(s/3600)}h${Math.floor((s%3600)/60)}m`
+                      : s >= 60   ? `${Math.floor(s/60)}m${Math.ceil(s%60)}s`
+                      :             `${Math.ceil(s)}s`;
+  const sporeBufEl = document.getElementById('spore-buff-display');
+  const buffParts  = [];
+  const sm = getSporeMultiplier(), st = getSporeMultTimer();
+  if (sm > 1) buffParts.push(`⚗ ×${sm}  ·  ${_fmtBuff(st)}`);
+  const sp = getSpeedBuff(), spt = getSpeedBuffTimer();
+  if (sp > 1) buffParts.push(`⚡ ×${sp.toFixed(1)}  ·  ${_fmtBuff(spt)}`);
+  if (getJumpBuff()) buffParts.push(`↑↑  ·  ${_fmtBuff(getJumpBuffTimer())}`);
+  if (buffParts.length) { sporeBufEl.textContent = buffParts.join('   '); sporeBufEl.style.display = ''; }
+  else                  { sporeBufEl.style.display = 'none'; }
 
   updateStreaks(dt);
   document.getElementById('crosshair').style.display = upgrades.fps === 2 ? 'block' : 'none';

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { scene, camera, terrainMesh_ } from '../../world.js';
 import { getPlayer } from '../../player.js';
-import { upgrades, addTokens, getTokens, getMultiplicateur, refreshRunnerPassive } from '../../idle.js';
+import { upgrades, addTokens, getTokens, getMultiplicateur, setRunnerBonus } from '../../idle.js';
 import { setPortalsBlocked, setPortalsVisible } from '../../portals.js';
 import { setDayTime, lockDayTime, unlockDayTime, CYCLE } from '../../sky.js';
 import { initTrack,  disposeTrack,  circuitPath,  ROAD_HALF, updateTrackEdges  } from './track.js';
@@ -94,7 +94,7 @@ function _endRace() {
   const prev    = parseFloat(localStorage.getItem(key) || '0');
   const isNew   = score > prev;
   if (isNew) localStorage.setItem(key, score.toFixed(4));
-  refreshRunnerPassive();  // recalcule le taux passif (nouveau record ou non)
+  setRunnerBonus(score);
   const mult    = _getComboMultiplier(_comboCount);
   const dynMax      = SPEED_MAX + upgrades.runnerSpeed * 4;
   const sFactor     = 0.5 + 0.5 * (_speed / dynMax);

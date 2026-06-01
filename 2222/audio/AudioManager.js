@@ -47,6 +47,10 @@ class AudioManager {
 
     this.stop();
 
+    // Annule les ramps schedulés (ex: fadeOut précédent) et restaure le volume
+    this._gainNode.gain.cancelScheduledValues(ctx.currentTime);
+    this._gainNode.gain.setValueAtTime(this._volume, ctx.currentTime);
+
     this._source            = ctx.createBufferSource();
     this._source.buffer     = this._buffer;
     this._source.connect(this._gainNode);

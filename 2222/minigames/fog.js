@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { scene, rr } from '../world.js';
 import { activeHeightFn } from '../levelManager.js';
-import { addBits, showFlash, upgrades } from '../idle.js';
+import { addTokens, showFlash, upgrades } from '../idle.js';
 import { createHudSlot, removeHudSlot } from './index.js';
 import { setPortalsBlocked } from '../portals.js';
 
@@ -121,7 +121,7 @@ function _updateHud(npc) {
 function _onSuccess(npc) {
   _end(npc);
   const reward = Math.pow(2, upgrades.dashCooldownLevel) * 10 * (npc.fogLevel + 1) * (npc.fogSeries + 1);
-  addBits(reward);
+  addTokens(reward);
   showFlash(`+${reward} ✦`, true);
   npc.fogLevel++;
   if (npc.fogLevel >= FOG_MAX_LEVEL) { npc.fogLevel = 0; npc.fogSeries++; }

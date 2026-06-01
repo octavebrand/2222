@@ -77,7 +77,7 @@ export async function loadLevel(index) {
     'level5',        // 4 — level5  ville
     null,            // 5 — level6  désert
     null,            // 6 — level7  lobby circuit
-    null,            // 7 — runner  (pas encore de mp3)
+    window._runnerCircuit === 0 ? 'neon-circuit' : null,  // 7 — runner
     null,            // 8 — level8  caverne d'Ali Baba
   ];
   audioManager.stop();

@@ -22,10 +22,11 @@ const _objects   = [];
 const _decoBalls = [];
 const _planets   = [];
 const _textures  = [];
-let _origTerrainMat = null;
-let _redBallNPC     = null;
-let _wireMindNPC    = null;
-let _hexTex         = null;
+let _origTerrainMat  = null;
+let _redBallNPC      = null;
+let _wireMindNPC     = null;
+let _hexTex          = null;
+let _anchorColumns   = [];
 
 function makeGroundTexture() {
   const S = 512;
@@ -342,7 +343,13 @@ function makeWireMind() {
     lineIndex: 0, type: 'immobile', visible: true,
     gameModule: null, raceState: null, fogState: null, pacteState: null,
   };
-  _wireMindNPC.onDialogueEnd = () => wireframeGame.load();
+  _wireMindNPC.onDialogueEnd = () => wireframeGame.load([
+    ..._anchorColumns,
+    _decoBalls[10],
+    _decoBalls[45],
+    _decoBalls[90],
+    _decoBalls[140],
+  ]);
   npcs.push(_wireMindNPC);
   _ghostNpcs.push(_wireMindNPC);
 }
@@ -438,14 +445,17 @@ export function load(_scene) {
     occupiedPositions.push({ x, z });
   }
 
+  _anchorColumns = [];
   for (let i = 0; i < 15; i++) {
     const { x, z } = findFreeSpot(-65, 65, 3);
-    add(makeColumn(x, z, H));
+    const col = makeColumn(x, z, H);
+    add(col);
+    if (i < 2) _anchorColumns.push(col);
   }
 
   makeGhosts();
 
-  _redBallNPC = makeRedBall(rr(-40, 40), rr(-40, 40));
+  _redBallNPC = makeRedBall(-38, 38);
   catchGame.load();
   memoryGame.load(_decoBalls);
   makeWireMind();
@@ -484,7 +494,8 @@ export function unload(_scene) {
   catchGame.stop();
   memoryGame.stop();
   wireframeGame.stop();
-  _wireMindNPC = null;
+  _wireMindNPC   = null;
+  _anchorColumns = [];
   _mainCage = null;
   for (const npc of _ghostNpcs) {
     const idx = npcs.indexOf(npc);

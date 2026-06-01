@@ -1,9 +1,12 @@
-import { beatPhase } from './beat.js';
-
 export let tokens = 100000000;
 
 export function addTokens(n) {
-  tokens += n * activeMultiplier * (1 + _runnerBonus);
+  tokens += n * activeMultiplier * _sporeMult * (1 + _runnerBonus);
+}
+
+// Revenu passif (cubes) — spore mult plafonné via sqrt, pas de step combo
+export function addTokensPassive(n) {
+  tokens += n * Math.sqrt(_sporeMult) * (1 + _runnerBonus);
 }
 
 export function spendTokens(n) {
@@ -14,41 +17,11 @@ export function spendTokens(n) {
 
 export function getTokens() { return tokens; }
 
-// ── BITS ──────────────────────────────────────────────────────────────────────
-export let bits = 500;
-export function addBits(n) { bits += n; }
-export function getBits()  { return bits; }
-export function spendBits(n) {
-  if (bits < n) return false;
-  bits -= n;
-  return true;
-}
-
 // ── ACTIVE MULTIPLIER (step buff) ─────────────────────────────────────────────
 let activeMultiplier = 1;
 let multiplierTimer  = 0;
 export function getMultiplicateur()  { return activeMultiplier; }
 export function getMultiplierTimer() { return multiplierTimer; }
-
-// ── STEP BUFFS ────────────────────────────────────────────────────────────────
-export const STEP_BUFFS = [
-  { id: 'mult2',    label: '×2',     multi: 2,     duration: 30,  price: 250          },
-  { id: 'mult10',   label: '×10',    multi: 10,    duration: 60,  price: 2000         },
-  { id: 'mult50',   label: '×50',    multi: 50,    duration: 90,  price: 10000         },
-  { id: 'mult250',  label: '×250',   multi: 250,   duration: 120, price: 100000        },
-  { id: 'mult1500', label: '×1500',  multi: 1500,  duration: 180, price: 1000000       },
-  { id: 'multMAX',  label: '×10000', multi: 10000, duration: 300, price: 999999999999 },
-];
-
-export function buyBitUpgrade(id) {
-  const buff = STEP_BUFFS.find(b => b.id === id);
-  if (!buff) return false;
-  if (!spendBits(buff.price)) return false;
-  activeMultiplier = buff.multi;
-  multiplierTimer  = buff.duration;
-  showFlash(`${buff.label}  ·  ${buff.duration}s`, true);
-  return true;
-}
 
 // ── SHOP STATE ────────────────────────────────────────────────────────────────
 export let isShopOpen = false;
@@ -67,7 +40,6 @@ export const upgrades = {
   cameraZoomActive:   0,   // niveau actuellement actif (0..cameraZoom)
   fps:                0,   // 0=non acheté, 1=acheté+inactif, 2=acheté+actif
   wireframe:          0,   // 0=non acheté, 1=acheté+inactif, 2=acheté+actif
-  upsideDown:         0,   // 0=non acheté, 1=acheté+inactif, 2=acheté+actif
   startSpeedLevel:    0,   // +4 u/s à SPEED_START par niveau
   runnerSpeed:        0,   // +4 u/s à SPEED_MAX par niveau
   lateralSpeed:       0,   // +1.5 u/s de vitesse latérale par niveau
@@ -81,20 +53,20 @@ const BASE_PRICES = {
 };
 
 // ── BONUS MULTIPLICATEUR DES CIRCUITS ────────────────────────────────────────
-// Le record de course ajoute un % permanent à tous les revenus candy.
-// 5% par lap de record, plafonné à +200%.
-const BONUS_PER_LAP = 0.05;
-let _runnerBonus = 0;
+// Défini après chaque course, proportionnel aux laps courus. S'estompe dans le temps.
+const BONUS_PER_LAP          = 0.05;
+const BONUS_DURATION_PER_LAP = 120;  // secondes de bonus par lap accompli
+let _runnerBonus      = 0;
+let _runnerBonusTimer = 0;
 
 export function resetGame() {
   tokens = 0;
-  bits   = 0;
   Object.assign(upgrades, {
     extraJumps: 0, dashCooldownLevel: 0,
     jumpCubes: 0, dashCubes: 0,
     jumpCubeLevel: 0, dashCubeLevel: 0,
     glide: false, cameraZoom: 0, cameraZoomActive: 0,
-    fps: 0, wireframe: 0, upsideDown: 0,
+    fps: 0, wireframe: 0,
     startSpeedLevel: 0, runnerSpeed: 0, lateralSpeed: 0,
     candyRateLevel: 0, bonusPerLapLevel: 0, shieldRuns: 0,
   });
@@ -105,27 +77,47 @@ export function resetGame() {
 
 export function _restoreFromSave(data) {
   if (data.tokens != null) tokens = data.tokens;
-  if (data.bits   != null) bits   = data.bits;
   if (data.upgrades)        Object.assign(upgrades, data.upgrades);
   refreshRunnerPassive();
 }
 
+// Réinitialise le bonus (appelé au reset jeu ou au chargement de save)
 export function refreshRunnerPassive() {
-  const r0 = parseFloat(localStorage.getItem('runner_record_0') || '0');
-  const r1 = parseFloat(localStorage.getItem('runner_record_1') || '0');
-  const lapMult = Math.pow(1.5, upgrades.bonusPerLapLevel);
-  _runnerBonus = Math.min(2.0, (r0 + r1) * BONUS_PER_LAP * lapMult);
+  _runnerBonus = 0; _runnerBonusTimer = 0;
 }
-export function getRunnerBonus() { return _runnerBonus; }
-refreshRunnerPassive();
+
+// Appelé par le runner à la fin de chaque course
+// score = laps parcourus (float, ex: 3.7), bonusPerLapLevel multiplie amplitude ET durée
+export function setRunnerBonus(score) {
+  const lapMult = Math.pow(1.5, upgrades.bonusPerLapLevel);
+  _runnerBonus      = Math.min(2.0, score * BONUS_PER_LAP * lapMult);
+  _runnerBonusTimer = score * BONUS_DURATION_PER_LAP * (1 + 0.5 * upgrades.bonusPerLapLevel);
+}
+
+export function getRunnerBonus()      { return _runnerBonus; }
+export function getRunnerBonusTimer() { return _runnerBonusTimer; }
+
+// ── SPORE BUFFS ───────────────────────────────────────────────────────────────
+let _sporeMult = 1, _sporeMultTimer = 0;
+let _speedBuff = 1, _speedBuffTimer = 0;
+let _jumpBuff  = false, _jumpBuffTimer  = 0;
+export function activateTokensMult(m, d) { _sporeMult = m; _sporeMultTimer = d; }
+export function activateSpeedBuff(m, d)  { _speedBuff = m; _speedBuffTimer = d; }
+export function activateJumpBuff(d)      { _jumpBuff  = true; _jumpBuffTimer  = d; }
+export function getSporeMultiplier()     { return _sporeMult; }
+export function getSporeMultTimer()      { return _sporeMultTimer; }
+export function getSpeedBuff()           { return _speedBuff; }
+export function getSpeedBuffTimer()      { return _speedBuffTimer; }
+export function getJumpBuff()            { return _jumpBuff ? 1 : 0; }
+export function getJumpBuffTimer()       { return _jumpBuffTimer; }
 
 export function getUpgradePrice(id, levelOverride = {}) {
   if (id === 'extraJumps')       return Math.round(50  * Math.pow(4,    upgrades.extraJumps));
   if (id === 'dashCooldown')     return Math.round(50  * Math.pow(4,    upgrades.dashCooldownLevel));
-  if (id === 'jumpCube')         return Math.round(500  * Math.pow(1.15, levelOverride.jump ?? upgrades.jumpCubes)  * Math.pow(2.5, upgrades.jumpCubeLevel));
-  if (id === 'dashCube')         return Math.round(800  * Math.pow(1.15, levelOverride.dash ?? upgrades.dashCubes)  * Math.pow(2.5, upgrades.dashCubeLevel));
-  if (id === 'upgradeJumpCube')  return Math.round(800  * Math.pow(3,    upgrades.jumpCubeLevel));
-  if (id === 'upgradeDashCube')  return Math.round(700  * Math.pow(3,    upgrades.dashCubeLevel));
+  if (id === 'jumpCube')         return Math.round(500  * Math.pow(1.15, levelOverride.jump ?? upgrades.jumpCubes)  * Math.pow(3, upgrades.jumpCubeLevel));
+  if (id === 'dashCube')         return Math.round(800  * Math.pow(1.15, levelOverride.dash ?? upgrades.dashCubes)  * Math.pow(3, upgrades.dashCubeLevel));
+  if (id === 'upgradeJumpCube')  return Math.round(800  * Math.pow(4,    upgrades.jumpCubeLevel));
+  if (id === 'upgradeDashCube')  return Math.round(700  * Math.pow(4,    upgrades.dashCubeLevel));
   if (id === 'startSpeedLevel')  return Math.round(600  * Math.pow(2, upgrades.startSpeedLevel) + Math.floor(tokens * 0.025 * (upgrades.startSpeedLevel + 1)));
   if (id === 'runnerSpeed')      return Math.round(2000 * Math.pow(2, upgrades.runnerSpeed)      + Math.floor(tokens * 0.05  * (upgrades.runnerSpeed + 1)));
   if (id === 'lateralSpeed')     return Math.round(800  * Math.pow(2, upgrades.lateralSpeed)     + Math.floor(tokens * 0.03  * (upgrades.lateralSpeed + 1)));
@@ -134,7 +126,6 @@ export function getUpgradePrice(id, levelOverride = {}) {
   if (id === 'shieldRun')    return Math.max(2000,  Math.floor(tokens * 0.08));
   if (id === 'fps')        return 10000000;
   if (id === 'wireframe')  return 30000000;
-  if (id === 'upsideDown') return 40000000;
   if (id === 'cameraZoom') return upgrades.cameraZoom >= 3 ? Infinity : Math.round(2500000 * Math.pow(10, upgrades.cameraZoom));
 
   return BASE_PRICES[id] ?? Infinity;
@@ -154,12 +145,11 @@ export function buyUpgrade(id, levelOverride = {}) {
   if (id === 'runnerSpeed')      { upgrades.runnerSpeed++; }
   if (id === 'lateralSpeed')     { upgrades.lateralSpeed++; }
   if (id === 'candyRateLevel')   { upgrades.candyRateLevel++; }
-  if (id === 'bonusPerLapLevel') { upgrades.bonusPerLapLevel++; refreshRunnerPassive(); }
+  if (id === 'bonusPerLapLevel') { upgrades.bonusPerLapLevel++; }
   if (id === 'shieldRun')        { upgrades.shieldRuns++; }
   if (id === 'cameraZoom' && upgrades.cameraZoom < 3) { upgrades.cameraZoom++; upgrades.cameraZoomActive = upgrades.cameraZoom; }
   if (id === 'fps')       { upgrades.fps = 2; }
   if (id === 'wireframe')  { upgrades.wireframe  = 2; }
-  if (id === 'upsideDown') { upgrades.upsideDown = 2; }
 
   return true;
 }
@@ -173,36 +163,6 @@ export function showFlash(text, gold) {
   comboFlashEl.style.color = gold ? 'rgba(255, 220, 80, 0.95)' : 'rgba(255,255,255,0.85)';
   comboFlashEl.style.opacity = '1';
   flashTimer = 2.2;
-}
-
-// ── RHYTHM SYSTEM ─────────────────────────────────────────────────────────────
-const SUBDIVISIONS  = 2;    // 1 = noire, 2 = croche, 4 = double croche
-const BEAT_WINDOW   = 0.2; // tolérance par subdivision (resserrer si trop facile)
-const KEYS_PER_STEP = 6;
-
-let rhythmCount  = 0; // touches on-beat dans le groupe en cours
-let rhythmStreak = 0; // groupes complétés (= reward du prochain groupe)
-
-export function recordKey() {
-  const phase  = (beatPhase * SUBDIVISIONS) % 1;
-  const dist   = Math.min(phase, 1 - phase) / SUBDIVISIONS;
-  const onBeat = dist < BEAT_WINDOW;
-
-  if (onBeat) {
-    rhythmCount++;
-    if (rhythmCount >= KEYS_PER_STEP) {
-      rhythmCount = 0;
-      rhythmStreak++;
-      addBits(rhythmStreak);
-      showFlash(`+${rhythmStreak} ✦`, true);
-    } else if (rhythmStreak > 0) {
-      showFlash(`♩ ${rhythmCount}`, false);
-    }
-  } else if (rhythmCount > 0) {
-    if (rhythmStreak > 0) showFlash('↯', false);
-    rhythmCount  = 0;
-    rhythmStreak = 0;
-  }
 }
 
 // ── UPDATE ────────────────────────────────────────────────────────────────────
@@ -219,4 +179,8 @@ export function updateIdle(dt) {
     }
   }
 
+  if (_sporeMultTimer   > 0) { _sporeMultTimer   -= dt; if (_sporeMultTimer   <= 0) _sporeMult = 1; }
+  if (_speedBuffTimer   > 0) { _speedBuffTimer   -= dt; if (_speedBuffTimer   <= 0) _speedBuff = 1; }
+  if (_jumpBuffTimer    > 0) { _jumpBuffTimer    -= dt; if (_jumpBuffTimer    <= 0) _jumpBuff  = false; }
+  if (_runnerBonusTimer > 0) { _runnerBonusTimer -= dt; if (_runnerBonusTimer <= 0) { _runnerBonusTimer = 0; _runnerBonus = 0; } }
 }

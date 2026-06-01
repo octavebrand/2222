@@ -525,7 +525,7 @@ export function load(_scene) {
   buildPetals(_sakuraTrees);
   for (let i = 0; i < 7;  i++) track(makeBridge(rr(-56, 56), rr(-56, 56)));
 
-  _droidNPC = makeDroid(rr(-28, 28), rr(-28, 28));
+  _droidNPC = makeDroid(-18, -20);
 
   // Frère sur le toit plat le plus haut (sans extension pour qu'il soit visible)
   _brotherFound = false;

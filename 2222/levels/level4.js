@@ -3,7 +3,8 @@ import { rr, isFreeSpot, occupiedPositions, scene, terrainMesh_, _dummy } from '
 import { dayTime, CYCLE } from '../sky.js';
 import { makeTemple, makeStairway } from '../objects.js';
 import { makeSeaCreature } from '../npc.js';
-import * as pacte from '../minigames/pacte.js';
+import * as pacte  from '../minigames/pacte.js';
+import { initSpores, disposeSpores } from '../minigames/spores.js';
 import { scatterRocks, scatterGrass,
          scatterAmphoras, scatterFilaments,
          scatterSeaweed, scatterBubbles, scatterPlankton } from '../vegetation.js';
@@ -287,7 +288,8 @@ export function load(_scene) {
   _bubblesResult  = scatterBubbles(22, H4);
   _planktonResult = scatterPlankton(700, H4);
 
-  _seaCreatureNPC = makeSeaCreature(rr(-40, 40), rr(-40, 40));
+  _seaCreatureNPC = makeSeaCreature(-30, -24); // quadrant opposé aux créatures-hôtes
+  initSpores(H4);
 
   // 5 lumières bioluminescentes — les point lights sont coûteuses, on limite
   for (let i = 0; i < 5; i++) {
@@ -343,6 +345,8 @@ export function unload(_scene) {
 
   _ambientLights.forEach(pl => scene.remove(pl));
   _ambientLights.length = 0;
+
+  disposeSpores();
 
   if (_seaCreatureNPC) {
     pacte.dispose(_seaCreatureNPC);

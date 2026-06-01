@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { scene, camera, renderer, BOUND, lerp } from './world.js';
 import { activeHeightFn } from './levelManager.js';
 import { beatImpulse } from './beat.js';
-import { addTokens, recordKey, upgrades, isShopOpen } from './idle.js';
+import { addTokens, upgrades, isShopOpen, getSpeedBuff, getJumpBuff } from './idle.js';
 import { resolvePosition } from './collision.js';
 
 export let gameStarted = false;
@@ -64,7 +64,7 @@ export function applyCamera() {
   const isFPS = upgrades.fps === 2;
   outerForm.visible = !isFPS;
   innerForm.visible = !isFPS;
-  camera.up.set(0, upgrades.upsideDown === 2 ? -1 : 1, 0);
+  camera.up.set(0, 1, 0);
 
   const px = player.position.x, py = player.position.y, pz = player.position.z;
 
@@ -290,7 +290,6 @@ export function movePlayer(dt) {
   const spaceDown = !!keys['Space'];
   if ((spaceDown && !spaceWasDown) || touchJump) {
     if (touchJump) { touchJump = false; touchJumpActive = true; }
-    recordKey();
     if (jumpsLeft > 0) {
       velocityY  = 8;
       isOnGround = false;
@@ -306,7 +305,7 @@ export function movePlayer(dt) {
   // ── DASH ────────────────────────────────────────────────────────────────────
   dashCooldown = Math.max(0, dashCooldown - dt);
   const shiftDown = !!(keys['ShiftLeft'] || keys['ShiftRight']);
-  if (shiftDown && !shiftWasDown) { recordKey(); triggerDash(); }
+  if (shiftDown && !shiftWasDown) { triggerDash(); }
   shiftWasDown = shiftDown;
 
   // ── DÉPLACEMENT HORIZONTAL ──────────────────────────────────────────────────
@@ -321,8 +320,8 @@ export function movePlayer(dt) {
       player.position.z = Math.max(-BOUND, Math.min(BOUND, player.position.z + dashDirZ * SPEED * 8 * easing * dt));
     }
   } else if (rawLen > 0.02) {
-    player.position.x = Math.max(-BOUND, Math.min(BOUND, player.position.x + tX * SPEED * dt));
-    player.position.z = Math.max(-BOUND, Math.min(BOUND, player.position.z + tZ * SPEED * dt));
+    player.position.x = Math.max(-BOUND, Math.min(BOUND, player.position.x + tX * SPEED * getSpeedBuff() * dt));
+    player.position.z = Math.max(-BOUND, Math.min(BOUND, player.position.z + tZ * SPEED * getSpeedBuff() * dt));
   }
 
   // ── COLLISION BÂTIMENTS ─────────────────────────────────────────────────────
@@ -354,7 +353,7 @@ export function movePlayer(dt) {
       player.position.y = groundY;
       velocityY      = 0;
       isOnGround     = true;
-      jumpsLeft      = 1 + upgrades.extraJumps;
+      jumpsLeft      = 1 + upgrades.extraJumps + getJumpBuff();
       squashTimer    = SQUASH_DUR;
       lightFlash     = 4.0;
       touchJumpActive = false;

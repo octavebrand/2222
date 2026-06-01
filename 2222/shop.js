@@ -1,16 +1,14 @@
 import { getTokens, getUpgradePrice, upgrades,
-         buyUpgrade, getBits, buyBitUpgrade,
-         STEP_BUFFS, setShopOpen } from './idle.js';
+         buyUpgrade, setShopOpen } from './idle.js';
+import { getSporeInventory, SPORE_TYPES, getCatalogue, rewardDesc } from './minigames/spores.js';
 import { spawnFactory, getCubeCountsByLevel, getSynergyMultiplier, getSynergyLevelCount } from './factories.js';
 import { currentLevel } from './levelManager.js';
 import { setWireframe } from './world.js';
 import { currentAtmosphere } from './world.js';
 
-const shopEl         = document.getElementById('shop');
-const shopGridEl     = document.getElementById('shop-grid');
-const stepShopViewEl = document.getElementById('step-shop-view');
-const stepShopGridEl = document.getElementById('step-shop-grid');
-const stepBalanceEl  = document.getElementById('step-shop-balance');
+const shopEl          = document.getElementById('shop');
+const shopGridEl      = document.getElementById('shop-grid');
+const sporeShopViewEl = document.getElementById('spore-shop-view');
 
 const ROMAN = ['I','II','III','IV','V','VI','VII','VIII','IX','X'];
 
@@ -70,48 +68,29 @@ function refreshShop() {
       if (priceEl) priceEl.textContent = upgrades.wireframe > 0 ? '∞' : formatPrice(getUpgradePrice('wireframe'));
     }
 
-    if (id === 'upsideDown') {
-      const badge = document.getElementById('badge-upsideDown');
-      if (badge) badge.textContent = upgrades.upsideDown === 2 ? 'on' : '';
-      const priceEl = item.querySelector('[data-price]');
-      if (priceEl) priceEl.textContent = upgrades.upsideDown > 0 ? '∞' : formatPrice(getUpgradePrice('upsideDown'));
-    }
-
-    const already   = (id === 'glide' && upgrades.glide);
-    const isCamZoom   = (id === 'cameraZoom');
-    const isFPS       = (id === 'fps');
+    const already      = (id === 'glide' && upgrades.glide);
+    const isCamZoom    = (id === 'cameraZoom');
+    const isFPS        = (id === 'fps');
     const isWireframe  = (id === 'wireframe');
-    const isUpsideDown = (id === 'upsideDown');
-    const jumpCapped = id === 'jumpCube' && upgrades.jumpCubes >= (upgrades.jumpCubeLevel + 1) * 5;
-    const dashCapped = id === 'dashCube' && upgrades.dashCubes >= (upgrades.dashCubeLevel + 1) * 5;
+    const jumpCapped   = id === 'jumpCube' && upgrades.jumpCubes >= (upgrades.jumpCubeLevel + 1) * 5;
+    const dashCapped   = id === 'dashCube' && upgrades.dashCubes >= (upgrades.dashCubeLevel + 1) * 5;
     const locked  = (id === 'upgradeJumpCube' && upgrades.jumpCubes === 0)
                  || (id === 'upgradeDashCube'  && upgrades.dashCubes  === 0)
                  || jumpCapped || dashCapped;
     item.classList.toggle('shop-item--bought', already);
-    const camDisabled  = isCamZoom    && upgrades.cameraZoom === 0 && c < price;
-    const fpsDisabled  = isFPS        && upgrades.fps         === 0 && c < price;
-    const wireDisabled = isWireframe  && upgrades.wireframe   === 0 && c < price;
-    const udDisabled   = isUpsideDown && upgrades.upsideDown  === 0 && c < price;
+    const camDisabled  = isCamZoom   && upgrades.cameraZoom === 0 && c < price;
+    const fpsDisabled  = isFPS       && upgrades.fps         === 0 && c < price;
+    const wireDisabled = isWireframe && upgrades.wireframe   === 0 && c < price;
     item.classList.toggle('shop-item--disabled', !already && (
-      isCamZoom ? camDisabled : isFPS ? fpsDisabled : isWireframe ? wireDisabled
-      : isUpsideDown ? udDisabled : (locked || c < price)
+      isCamZoom ? camDisabled : isFPS ? fpsDisabled : isWireframe ? wireDisabled : (locked || c < price)
     ));
   });
 }
 
-function refreshStepShop() {
-  const s = getBits();
-  stepBalanceEl.textContent = `${formatPrice(s)} bits`;
-  document.querySelectorAll('.shop-item[data-step-buy]').forEach(item => {
-    const buff = STEP_BUFFS.find(b => b.id === item.dataset.stepBuy);
-    if (buff) item.classList.toggle('shop-item--disabled', s < buff.price);
-  });
-}
-
 export function closeShop() {
-  shopEl.style.display         = 'none';
-  stepShopViewEl.style.display = 'none';
-  shopGridEl.style.display     = 'grid';
+  shopEl.style.display          = 'none';
+  sporeShopViewEl.style.display = 'none';
+  shopGridEl.style.display      = 'grid';
   setShopOpen(false);
 }
 
@@ -123,7 +102,7 @@ export function openShop() {
 
 export function initShop() {
   // Items du shop principal (handlers séparés pour cameraZoom, fps, wireframe)
-  document.querySelectorAll('.shop-item[data-buy]:not([data-buy="cameraZoom"]):not([data-buy="fps"]):not([data-buy="wireframe"]):not([data-buy="upsideDown"])').forEach(item => {
+  document.querySelectorAll('.shop-item[data-buy]:not([data-buy="cameraZoom"]):not([data-buy="fps"]):not([data-buy="wireframe"])').forEach(item => {
     item.addEventListener('click', () => {
       const id = item.dataset.buy;
       if (item.classList.contains('shop-item--disabled') || item.classList.contains('shop-item--bought')) return;
@@ -161,18 +140,6 @@ export function initShop() {
     refreshShop();
   });
 
-  // Monde à l'envers : achat puis toggle on/off
-  const udItem = document.querySelector('.shop-item[data-buy="upsideDown"]');
-  udItem.addEventListener('click', () => {
-    if (udItem.classList.contains('shop-item--disabled')) return;
-    if (upgrades.upsideDown === 0) {
-      if (!buyUpgrade('upsideDown')) return;
-    } else {
-      upgrades.upsideDown = upgrades.upsideDown === 2 ? 1 : 2;
-    }
-    refreshShop();
-  });
-
   // Mode wireframe : achat puis toggle on/off
   const wireItem = document.querySelector('.shop-item[data-buy="wireframe"]');
   wireItem.addEventListener('click', () => {
@@ -189,32 +156,46 @@ export function initShop() {
 
   document.getElementById('shop-close').addEventListener('click', closeShop);
 
-  // Navigation vers le step shop
-  document.querySelector('.shop-item[data-action="openStepShop"]').addEventListener('click', () => {
-    shopGridEl.style.display     = 'none';
-    stepShopViewEl.style.display = 'block';
-    refreshStepShop();
+  // Navigation spore inventory
+  document.querySelector('.shop-item[data-action="openSporeShop"]').addEventListener('click', () => {
+    shopGridEl.style.display      = 'none';
+    sporeShopViewEl.style.display = 'block';
+    _refreshSporeShop();
+  });
+  document.getElementById('spore-shop-back').addEventListener('click', () => {
+    sporeShopViewEl.style.display = 'none';
+    shopGridEl.style.display      = 'grid';
   });
 
-  document.getElementById('step-shop-back').addEventListener('click', () => {
-    stepShopViewEl.style.display = 'none';
-    shopGridEl.style.display     = 'grid';
-  });
+}
 
-  // Construction dynamique des items du step shop
-  STEP_BUFFS.forEach(buff => {
-    const item = document.createElement('div');
-    item.className = 'shop-item';
-    item.dataset.stepBuy = buff.id;
-    item.innerHTML = `
-      <div style="font:26px 'Courier New',monospace;color:rgba(255,240,200,0.9)">${buff.label}</div>
-      <div style="font:9px 'Courier New',monospace;color:rgba(255,240,200,0.4);letter-spacing:.15em">${buff.duration}s</div>
-      <div class="shop-item-price" style="color:rgba(180,240,255,0.65)">${formatPrice(buff.price)} bits</div>
-    `;
-    item.addEventListener('click', () => {
-      if (item.classList.contains('shop-item--disabled')) return;
-      if (buyBitUpgrade(buff.id)) refreshStepShop();
-    });
-    stepShopGridEl.appendChild(item);
-  });
+function _refreshSporeShop() {
+  const inv  = getSporeInventory();
+  const list = document.getElementById('spore-shop-list');
+  if (!list) return;
+  const invHtml = SPORE_TYPES.map(t => {
+    const cnt = inv[t.id] || 0;
+    const dot = `<span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#${t.color.toString(16).padStart(6,'0')};margin-right:8px;flex-shrink:0"></span>`;
+    return `<div style="display:flex;align-items:center;padding:7px 0;border-bottom:1px solid rgba(80,200,180,0.1);opacity:${cnt === 0 ? '0.3' : '1'}">
+      ${dot}
+      <span style="flex:1;font:200 13px 'Courier New',monospace;color:rgba(200,240,230,0.75);letter-spacing:.08em">${t.name}</span>
+      <span style="font:12px 'Courier New',monospace;color:rgba(200,240,230,0.5)">${cnt}</span>
+    </div>`;
+  }).join('');
+  const cat     = getCatalogue();
+  const entries = Object.values(cat).sort((a, b) => b.ts - a.ts);
+  const catHtml = entries.length === 0
+    ? `<div style="opacity:.3;font:11px 'Courier New',monospace;letter-spacing:.1em;margin-top:6px">aucune découverte</div>`
+    : entries.map(e => {
+        const dots = e.combo.map(id =>
+          `<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#${SPORE_TYPES[id].color.toString(16).padStart(6,'0')};margin-right:3px"></span>`
+        ).join('');
+        return `<div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid rgba(80,200,180,0.07)">
+          <span style="display:flex;align-items:center;flex-shrink:0">${dots}</span>
+          <span style="flex:1;font:200 11px 'Courier New',monospace;color:rgba(200,240,230,0.55);letter-spacing:.06em">${rewardDesc(e.reward)}</span>
+        </div>`;
+      }).join('');
+  list.innerHTML = invHtml
+    + `<div style="font:7px 'Courier New',monospace;letter-spacing:.4em;text-transform:uppercase;opacity:.3;margin:16px 0 8px">découvertes (${entries.length})</div>`
+    + catHtml;
 }
