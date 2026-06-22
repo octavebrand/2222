@@ -132,6 +132,7 @@ const _VOYAGEUR_SPOTS = [
   { x:  16, z: -54, flee: 'run'  },
 ];
 
+let _touaregNPC    = null;
 let _questPhase    = 'none';   // 'none' | 'searching' | 'found_all' | 'cave_open'
 let _foundCount    = 0;
 let _nextToFind    = 0;
@@ -667,6 +668,69 @@ function buildRiad() {
   scene.add(bushIM); _objects.push(bushIM);
 }
 
+// ── TOUAREG ───────────────────────────────────────────────────────────────────
+function buildTouaregNPC() {
+  const g = new THREE.Group();
+
+  const matRobe   = new THREE.MeshPhongMaterial({ color: 0x3A2810, flatShading: true });
+  const matSkin   = new THREE.MeshPhongMaterial({ color: 0x9A6835, flatShading: true });
+  const matTagel  = new THREE.MeshPhongMaterial({ color: 0x12102A, flatShading: true }); // indigo sombre
+  const matSandal = new THREE.MeshPhongMaterial({ color: 0x2E1E08, flatShading: true });
+
+  const sandal = new THREE.Mesh(new THREE.BoxGeometry(0.50, 0.06, 0.32), matSandal);
+  sandal.position.y = 0.03; g.add(sandal);
+
+  const robePoints = [
+    new THREE.Vector2(0.30, 0.05), new THREE.Vector2(0.34, 0.45),
+    new THREE.Vector2(0.31, 1.05), new THREE.Vector2(0.24, 1.65),
+    new THREE.Vector2(0.18, 2.10), new THREE.Vector2(0.12, 2.42),
+    new THREE.Vector2(0.09, 2.55),
+  ];
+  g.add(new THREE.Mesh(new THREE.LatheGeometry(robePoints, 10), matRobe));
+
+  const armL = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.065, 0.68, 6), matRobe);
+  armL.rotation.z = -0.55; armL.position.set(-0.30, 1.88, 0); g.add(armL);
+  const armR = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.065, 0.62, 6), matRobe);
+  armR.rotation.z = 0.42; armR.rotation.x = 0.15; armR.position.set(0.28, 1.82, 0.08); g.add(armR);
+
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 0.16, 7), matSkin);
+  neck.position.y = 2.60; g.add(neck);
+
+  const headPts = [];
+  for (let i = 0; i <= 10; i++) {
+    const a = (i / 10) * Math.PI;
+    headPts.push(new THREE.Vector2(Math.sin(a) * 0.185, 2.70 + (i / 10) * 0.38));
+  }
+  g.add(new THREE.Mesh(new THREE.LatheGeometry(headPts, 10), matSkin));
+
+  // Tagelmust : calotte + voile couvrant le bas du visage
+  const turbBase = new THREE.Mesh(new THREE.CylinderGeometry(0.225, 0.215, 0.26, 8), matTagel);
+  turbBase.position.y = 3.03; g.add(turbBase);
+
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(0.185, 7, 5), matTagel);
+  dome.scale.set(1, 0.68, 1); dome.position.y = 3.22; g.add(dome);
+
+  const veil = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.44, 0.30),
+    new THREE.MeshPhongMaterial({ color: 0x12102A, flatShading: true, side: THREE.DoubleSide })
+  );
+  veil.position.set(0, 2.78, 0.20); g.add(veil);
+
+  g.scale.setScalar(0.78);
+  const nx = 42, nz = 48;
+  g.position.set(nx, heightFn(nx, nz), nz);
+  scene.add(g);
+
+  _touaregNPC = {
+    mesh: g,
+    name: 'Touareg',
+    lines: ['La grotte renferme un trésor inestimable, mais attention, elle peut se montrer cruelle si tu veux forcer le passage.'],
+    lineIndex: 0, type: 'immobile', visible: true,
+    gameModule: null, raceState: null, fogState: null, pacteState: null,
+  };
+  npcs.push(_touaregNPC);
+}
+
 // ── GARDIEN DU RIAD ───────────────────────────────────────────────────────────
 function buildRiadNPC() {
   const g = new THREE.Group();
@@ -1015,6 +1079,7 @@ export function load() {
   buildOases();
   buildRiad();
   buildRiadNPC();
+  buildTouaregNPC();
   buildMinaret();
   buildCaveEntrance();
   buildMoon();
@@ -1045,7 +1110,8 @@ export function unload() {
   _objects.length = 0;
   occupiedPositions.length = 0;
 
-  if (_moonMesh)  { _moonMesh.geometry.dispose(); _moonMesh.material.dispose(); scene.remove(_moonMesh); _moonMesh = null; }
-  if (_moonLight) { scene.remove(_moonLight); _moonLight = null; }
-  if (_riadNPC)   { _riadNPC.mesh.traverse(c => { _dispose(c); }); scene.remove(_riadNPC.mesh); _riadNPC = null; }
+  if (_moonMesh)    { _moonMesh.geometry.dispose(); _moonMesh.material.dispose(); scene.remove(_moonMesh); _moonMesh = null; }
+  if (_moonLight)   { scene.remove(_moonLight); _moonLight = null; }
+  if (_riadNPC)     { _riadNPC.mesh.traverse(c => { _dispose(c); }); scene.remove(_riadNPC.mesh); _riadNPC = null; }
+  if (_touaregNPC)  { _touaregNPC.mesh.traverse(c => { _dispose(c); }); scene.remove(_touaregNPC.mesh); _touaregNPC = null; }
 }

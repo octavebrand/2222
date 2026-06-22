@@ -158,6 +158,90 @@ const COMBOS = {
   '5,6,7':   { grow: 3600, reward: { type: 'unlockSlot'  } },
 };
 
+// ── SOL DU CHAMP ─────────────────────────────────────────────────────────────
+export const FIELD_CX = 12.75, FIELD_CZ = 11.5, FIELD_R = 14;
+
+function _buildFieldMesh() {
+  const rings    = 12;
+  const segments = 40;
+  const cx = FIELD_CX, cz = FIELD_CZ;
+  const verts = [], idxs = [];
+
+  verts.push(cx, (_heightFn ? _heightFn(cx, cz) : 0) + 0.05, cz);
+
+  for (let r = 1; r <= rings; r++) {
+    const radius = FIELD_R * r / rings;
+    for (let s = 0; s < segments; s++) {
+      const a  = (s / segments) * Math.PI * 2;
+      const wx = cx + Math.cos(a) * radius;
+      const wz = cz + Math.sin(a) * radius;
+      verts.push(wx, (_heightFn ? _heightFn(wx, wz) : 0) + 0.05, wz);
+    }
+  }
+
+  // Éventail central — winding CCW vu d'en haut (normale +Y)
+  for (let s = 0; s < segments; s++) {
+    idxs.push(0, 1 + (s + 1) % segments, 1 + s);
+  }
+
+  // Anneaux
+  for (let r = 0; r < rings - 1; r++) {
+    const b0 = 1 + r * segments;
+    const b1 = 1 + (r + 1) * segments;
+    for (let s = 0; s < segments; s++) {
+      const next = (s + 1) % segments;
+      idxs.push(b0 + s, b1 + next, b1 + s);
+      idxs.push(b0 + s, b0 + next, b1 + next);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(verts), 3));
+  geo.setIndex(idxs);
+  geo.computeVertexNormals();
+
+  _fieldUniforms = {
+    uCenter: { value: new THREE.Vector2(cx, cz) },
+    uRadius: { value: FIELD_R },
+    uColor:  { value: new THREE.Color(0x00CC77) },
+    uTime:   { value: 0 },
+  };
+  const mat = new THREE.ShaderMaterial({
+    uniforms: _fieldUniforms,
+    vertexShader: `
+      varying vec3 vWorld;
+      void main() {
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorld = wp.xyz;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform vec2  uCenter;
+      uniform float uRadius;
+      uniform vec3  uColor;
+      uniform float uTime;
+      varying vec3  vWorld;
+      void main() {
+        float d     = length(vec2(vWorld.x, vWorld.z) - uCenter);
+        float shape = 1.0 - smoothstep(uRadius * 0.45, uRadius, d);
+        float pulse = 0.70 + 0.30 * sin(uTime * 0.55);
+        float a     = shape * pulse * 0.42;
+        gl_FragColor = vec4(uColor, a);
+      }
+    `,
+    transparent: true,
+    depthWrite:  false,
+    blending:    THREE.AdditiveBlending,
+    side:        THREE.DoubleSide,
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.frustumCulled = false;
+  mesh.receiveShadow = true;
+  scene.add(mesh);
+  return mesh;
+}
+
 // ── CRÉATURES-HÔTES ───────────────────────────────────────────────────────────
 const FARM_DEFS = [
   { name: 'Knox',     slots: 2 },
@@ -189,6 +273,8 @@ let _fogFxTimer    = 0;
 let _fogOrigColor  = null;
 let _lastPlayerPos = null;
 const _catalogue   = {};
+let _fieldMesh     = null;
+let _fieldUniforms = null;
 
 const COLLECT_R = 1.5;
 const HARVEST_R = 2.5;
@@ -771,7 +857,9 @@ function _onKey(e) {
 
 // ── INIT / DISPOSE ────────────────────────────────────────────────────────────
 export function initSpores(heightFn) {
+  if (_creatures.length > 0) return;
   _heightFn = heightFn;
+  _fieldMesh = _buildFieldMesh();
   _loadInv();
   for (let i = 0; i < 3; i++) _spawnSpore(_randomType());
   _spawnTimer = rr(30, 40);
@@ -797,15 +885,18 @@ export function initSpores(heightFn) {
 export function disposeSpores() {
   window.removeEventListener('keydown', _onKey, true);
   if (_tableOpen) closeFarmTable();
+  if (_fieldMesh) { _fieldMesh.geometry.dispose(); _fieldMesh.material.dispose(); scene.remove(_fieldMesh); _fieldMesh = null; _fieldUniforms = null; }
   for (const s of _floating) { s.mesh.geometry.dispose(); s.mesh.material.dispose(); scene.remove(s.mesh); }
   _floating.length = 0;
   for (const c of _creatures) {
     for (const slot of c.slots) { if (slot.excMesh) { _disposeExc(slot.excMesh); slot.excMesh = null; } }
     c.mesh.traverse(ch => { if (ch.isMesh) { ch.geometry.dispose(); ch.material.dispose(); } });
     scene.remove(c.mesh);
+    const ni = npcs.indexOf(c.npc);
+    if (ni >= 0) npcs.splice(ni, 1);
   }
-  _creatures.length = 0;
   _saveSlots();
+  _creatures.length = 0;
   if (_fogOrigColor) { scene.fog.color.setHex(_fogOrigColor); _fogOrigColor = null; _fogFxTimer = 0; }
 }
 
@@ -821,6 +912,7 @@ export function updateSpores(dt, playerPos) {
   if (_spawnTimer <= 0 && _floating.length < MAX_FLOAT) { _spawnSpore(_randomType()); _spawnTimer = rr(30, 40); }
 
   const t = performance.now() / 1000;
+  if (_fieldUniforms) _fieldUniforms.uTime.value = t;
   for (let i = _floating.length - 1; i >= 0; i--) {
     const s = _floating[i];
     s.mesh.position.y  = s.baseY + Math.sin(t * s.speed + s.phase) * 0.4;

@@ -57,6 +57,7 @@ let _roadHalf     = ROAD_HALF;
 let _playerLight  = null;
 
 const _keys = { left: false, right: false, up: false, down: false, shift: false, space: false };
+let _gpAWas = false, _gpBWas = false;
 
 function _tryDash(dir) {
   if (_dashCooldown > 0) return;
@@ -184,10 +185,22 @@ export function animateRunner(dt) {
   const effectiveMax = _boostOverclock > 0 ? overclockMax : dynMax;
   _boostOverclock = Math.max(0, _boostOverclock - dt);
 
-  if (_keys.down) {
+  const gp    = [...(navigator.getGamepads?.() ?? [])].find(g => g?.connected) ?? null;
+  const gpLX  = gp ? (Math.abs(gp.axes[0]) > 0.15 ? gp.axes[0] : 0) : 0;
+  const gpLY  = gp ? (Math.abs(gp.axes[1]) > 0.15 ? gp.axes[1] : 0) : 0;
+  const gpA   = !!(gp?.buttons[0]?.pressed);
+  const gpB   = !!(gp?.buttons[1]?.pressed || gp?.buttons[5]?.pressed);
+  if (gpA && !_gpAWas && _jumpsLeft > 0) { _vehicleVY = JUMP_FORCE; _onGround = false; _jumpsLeft--; }
+  _gpAWas = gpA;
+  if (gpB && !_gpBWas) { const d = gpLX > 0.15 ? 1 : gpLX < -0.15 ? -1 : (_keys.right ? 1 : _keys.left ? -1 : 0); if (d) _tryDash(d); }
+  _gpBWas = gpB;
+
+  const braking = _keys.down || gpLY > 0.5;
+  const boosting = _keys.up || gpLY < -0.5;
+  if (braking) {
     _speed = Math.max(SPEED_MIN_BRAKE, _speed - BRAKE_FORCE * dt);
   } else {
-    const k = _keys.up ? SPEED_K_BOOST : SPEED_K;
+    const k = boosting ? SPEED_K_BOOST : SPEED_K;
     _speed = Math.min(effectiveMax, _speed + k * (effectiveMax - _speed) * dt);
     // retour progressif à dynMax quand l'overclock expire
     if (_boostOverclock <= 0 && _speed > dynMax) {
@@ -198,7 +211,7 @@ export function animateRunner(dt) {
 
   // Lateral movement (relative to path)
   const prevX = _currentX;
-  const latDir = (_keys.right ? 1 : 0) - (_keys.left ? 1 : 0);
+  const latDir = gpLX || ((_keys.right ? 1 : 0) - (_keys.left ? 1 : 0));
   const latSpeed = BASE_LATERAL + upgrades.lateralSpeed * 1.5;
   _currentX += latDir * latSpeed * dt;
   _dashVX   *= Math.max(0, 1 - DASH_FRICTION * dt);
@@ -218,7 +231,7 @@ export function animateRunner(dt) {
 
   // Vertical physics (vehicleY = absolute world Y)
   if (!_onGround) {
-    const gliding = upgrades.glide && _keys.space && _vehicleVY < 0;
+    const gliding = upgrades.glide && (_keys.space || gpA) && _vehicleVY < 0;
     _vehicleVY += (gliding ? GRAVITY_GLIDE : GRAVITY_NORM) * dt;
     if (gliding) _vehicleVY = Math.max(_vehicleVY, GLIDE_MAX);
     _vehicleY += _vehicleVY * dt;

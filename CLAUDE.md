@@ -9,7 +9,7 @@ Album-jeu : chaque morceau = un niveau. Techno/trance → circuits de course (ru
 ```
 2222/
   main.js          — boucle principale, clavier, import de tout
-  world.js         — renderer, scene, camera, fog, H(), mat(), rr(), rp(), enableShadows(), occupiedPositions, BOUND=72
+  world.js         — renderer, scene, camera, fog, H(), mat(), rr(), rp(), enableShadows(), occupiedPositions, isFreeSpot(), registerExclusionZone(), BOUND=72
   sky.js           — cycle jour/nuit, sun (DirectionalLight, castShadow=true), CYCLE, dayTime
   idle.js          — économie candies, upgrades, buyUpgrade(), addCandies(), shop Tab
   npc.js           — npcs[], openDialogue(), openDialogueRaw(), closeDialogue(), TALK_DIST=4.5u
@@ -74,8 +74,18 @@ Font `scene.add()` en interne. Retournent le(s) mesh(es). Stocker et faire `scen
 ### InstancedMesh dans swapTrees (level1)
 `_treeObjects.forEach(o => scene.remove(o))` fonctionne identiquement avec des InstancedMesh — pas de traversal enfant nécessaire.
 
-### occupiedPositions
-Array global dans world.js. Doit être vidé dans `unload()` : `occupiedPositions.length = 0`.
+### occupiedPositions + isFreeSpot + registerExclusionZone
+Tous trois dans world.js. Convention à respecter partout :
+
+- **Tout placement aléatoire** (NPC, décor, portail, spawn) doit appeler `isFreeSpot(x, z, minDist)` avant de placer, et pousser `{ x, z }` dans `occupiedPositions` après.
+- `isFreeSpot(x, z, minDist = 4)` vérifie à la fois les `occupiedPositions` (points) ET les `_exclusionZones` (zones circulaires). Le paramètre `minDist` représente la marge souhaitée autour du candidat.
+- **Pour réserver une zone circulaire** (ex : champ de spores, arène de mini-jeu) : appeler `registerExclusionZone(x, z, radius)` dans `init/load()`. Ça retourne une fonction de nettoyage à appeler dans `dispose/unload()` :
+  ```js
+  _unregisterZone = registerExclusionZone(cx, cz, radius);
+  // … dans dispose :
+  if (_unregisterZone) { _unregisterZone(); _unregisterZone = null; }
+  ```
+- `occupiedPositions.length = 0` dans `unload()` — les zones d'exclusion sont nettoyées par leur propre callback, pas par ce reset.
 
 ### npcs[]
 Array global dans npc.js. Vidé dans levelManager : `npcs.length = 0`.

@@ -243,6 +243,7 @@ let dashTimer    = 0;
 let isDashing    = false;
 let dashDirX     = 0, dashDirZ = -1;
 let shiftWasDown = false;
+let _gpAWas = false, _gpBWas = false, _gpXWas = false, _gpStartWas = false;
 
 // ── SCALE / LIGHT STATE ───────────────────────────────────────────────────────
 let _scaleY    = 1;
@@ -262,17 +263,34 @@ function triggerDash() {
 
 export function movePlayer(dt) {
   if (!gameStarted) return;
+  const gp   = [...(navigator.getGamepads?.() ?? [])].find(g => g?.connected) ?? null;
+  const gpLX = gp ? (Math.abs(gp.axes[0]) > 0.15 ? gp.axes[0] : 0) : 0;
+  const gpLY = gp ? (Math.abs(gp.axes[1]) > 0.15 ? gp.axes[1] : 0) : 0;
+  const gpRX = gp ? (Math.abs(gp.axes[2]) > 0.15 ? gp.axes[2] : 0) : 0;
+  const gpRY = gp ? (Math.abs(gp.axes[3]) > 0.15 ? gp.axes[3] : 0) : 0;
+  const gpA  = !!(gp?.buttons[0]?.pressed);
+  const gpB  = !!(gp?.buttons[1]?.pressed || gp?.buttons[5]?.pressed);
+  const gpX  = !!(gp?.buttons[2]?.pressed);
+  const gpSt = !!(gp?.buttons[9]?.pressed);
+
   let mx = 0, mz = 0;
   if (keys['KeyW'] || keys['ArrowUp'])    mz = -1;
   if (keys['KeyS'] || keys['ArrowDown'])  mz =  1;
   if (keys['KeyA'] || keys['ArrowLeft'])  mx = -1;
   if (keys['KeyD'] || keys['ArrowRight']) mx =  1;
-  if (joyId !== null) { mx = joyDX; mz = joyDY; }
+  if (joyId !== null)     { mx = joyDX; mz = joyDY; }
+  else if (gpLX || gpLY)  { mx = gpLX;  mz = gpLY;  }
 
   // En FPS : A/D tournent la caméra au lieu de strafer
   if (upgrades.fps === 2 && mx !== 0) {
     camTheta -= mx * 2.0 * dt;
     mx = 0;
+  }
+
+  // Stick droit → caméra
+  if (gpRX || gpRY) {
+    camTheta -= gpRX * 2.5 * dt;
+    camPhi = Math.max(upgrades.fps === 2 ? -1.2 : -.05, Math.min(upgrades.fps === 2 ? 1.2 : .65, camPhi - gpRY * 1.5 * dt));
   }
 
   // Direction caméra-relative
@@ -284,10 +302,14 @@ export function movePlayer(dt) {
   if (rawLen > 0.02) { tX /= rawLen; tZ /= rawLen; lastMoveX = tX; lastMoveZ = tZ; }
   else               { tX = lastMoveX; tZ = lastMoveZ; }
 
-  if (isShopOpen) { spaceWasDown = true; shiftWasDown = true; return; }
+  if (gpX  && !_gpXWas)  window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyE', bubbles: true }));
+  if (gpSt && !_gpStartWas) window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Tab', bubbles: true }));
+  _gpXWas = gpX; _gpStartWas = gpSt;
+
+  if (isShopOpen) { spaceWasDown = true; shiftWasDown = true; _gpBWas = gpB; return; }
 
   // ── JUMP ────────────────────────────────────────────────────────────────────
-  const spaceDown = !!keys['Space'];
+  const spaceDown = !!keys['Space'] || gpA;
   if ((spaceDown && !spaceWasDown) || touchJump) {
     if (touchJump) { touchJump = false; touchJumpActive = true; }
     if (jumpsLeft > 0) {
@@ -305,8 +327,10 @@ export function movePlayer(dt) {
   // ── DASH ────────────────────────────────────────────────────────────────────
   dashCooldown = Math.max(0, dashCooldown - dt);
   const shiftDown = !!(keys['ShiftLeft'] || keys['ShiftRight']);
-  if (shiftDown && !shiftWasDown) { triggerDash(); }
+  if (shiftDown && !shiftWasDown) triggerDash();
+  if (gpB && !_gpBWas) triggerDash();
   shiftWasDown = shiftDown;
+  _gpBWas = gpB;
 
   // ── DÉPLACEMENT HORIZONTAL ──────────────────────────────────────────────────
   if (isDashing) {

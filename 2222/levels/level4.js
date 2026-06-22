@@ -1,10 +1,10 @@
 import * as THREE from 'three';
-import { rr, isFreeSpot, occupiedPositions, scene, terrainMesh_, _dummy } from '../world.js';
+import { rr, isFreeSpot, occupiedPositions, scene, terrainMesh_, _dummy, registerExclusionZone } from '../world.js';
 import { dayTime, CYCLE } from '../sky.js';
 import { makeTemple, makeStairway } from '../objects.js';
 import { makeSeaCreature } from '../npc.js';
 import * as pacte  from '../minigames/pacte.js';
-import { initSpores, disposeSpores } from '../minigames/spores.js';
+import { initSpores, disposeSpores, FIELD_CX, FIELD_CZ, FIELD_R } from '../minigames/spores.js';
 import { scatterRocks, scatterGrass,
          scatterAmphoras, scatterFilaments,
          scatterSeaweed, scatterBubbles, scatterPlankton } from '../vegetation.js';
@@ -34,6 +34,7 @@ export const atmosphere = {
 // ── STATE ─────────────────────────────────────────────────────────────────────
 let _terrainMesh    = null;
 let _origTerrainMat = null;
+let _unregFarm      = null;
 const _decorObjects = [];
 let _grassMesh      = null;
 let _rocksMesh      = null;
@@ -227,9 +228,13 @@ export function load(_scene) {
   terrainMesh_.material  = new THREE.MeshBasicMaterial({ visible: false });
   _terrainMesh           = buildTerrain();
 
+  // Zone champ de spores — enregistrée en premier pour que tout le placement suivant l'évite
+  _unregFarm = registerExclusionZone(FIELD_CX, FIELD_CZ, FIELD_R);
+
   // 25 colonnes isolées toujours cassées
   for (let i = 0; i < 25; i++) {
     const x = rr(-65, 65), z = rr(-65, 65);
+    if (!isFreeSpot(x, z, 4)) continue;
     track(makeBrokenColumn(x, z));
     occupiedPositions.push({ x, z });
   }
@@ -237,6 +242,8 @@ export function load(_scene) {
   // 5 clusters de 4-6 colonnes serrées
   for (let c = 0; c < 5; c++) {
     const cx = rr(-58, 58), cz = rr(-58, 58);
+    if (!isFreeSpot(cx, cz, 12)) continue;
+    occupiedPositions.push({ x: cx, z: cz });
     const count = 4 + Math.floor(Math.random() * 3);
     const angle = Math.random() * Math.PI;
     for (let i = 0; i < count; i++) {
@@ -248,12 +255,15 @@ export function load(_scene) {
   // 3 temples
   for (let i = 0; i < 3; i++) {
     const x = rr(-60, 60), z = rr(-60, 60);
+    if (!isFreeSpot(x, z, 6)) continue;
     track(makeTemple(x, z, H4));
+    occupiedPositions.push({ x, z });
   }
 
   // 8 arches
   for (let i = 0; i < 8; i++) {
     const x = rr(-65, 65), z = rr(-65, 65);
+    if (!isFreeSpot(x, z, 6)) continue;
     track(makeArch(x, z));
     occupiedPositions.push({ x, z });
   }
@@ -261,6 +271,7 @@ export function load(_scene) {
   // 5 escaliers
   for (let i = 0; i < 5; i++) {
     const x = rr(-65, 65), z = rr(-65, 65);
+    if (!isFreeSpot(x, z, 6)) continue;
     track(makeStairway(x, z, H4));
     occupiedPositions.push({ x, z });
   }
@@ -268,6 +279,7 @@ export function load(_scene) {
   // 15 colonnes enfouies — très courtes, comme si elles émergent à peine du sol
   for (let i = 0; i < 15; i++) {
     const x = rr(-65, 65), z = rr(-65, 65);
+    if (!isFreeSpot(x, z, 4)) continue;
     track(makeBuriedColumn(x, z));
     occupiedPositions.push({ x, z });
   }
@@ -275,16 +287,18 @@ export function load(_scene) {
   // 10 méduses flottantes (InstancedMesh)
   buildMedusas(10);
 
+  const _avoidFarm = (x, z) => isFreeSpot(x, z, 2);
+
   // Amphores enfouies — ruines aquatiques
-  _amphoraMeshes = scatterAmphoras(25, H4);
+  _amphoraMeshes = scatterAmphoras(25, H4, _avoidFarm);
 
   // Filaments bioluminescents — mystère
-  _filamentMeshes = scatterFilaments(84, H4);
+  _filamentMeshes = scatterFilaments(84, H4, _avoidFarm);
 
   // Végétation minimale
-  _grassMesh      = scatterGrass(200, H4);
-  _rocksMesh      = scatterRocks(60, H4);
-  _seaweedResult  = scatterSeaweed(220, H4);
+  _grassMesh      = scatterGrass(200, H4, _avoidFarm);
+  _rocksMesh      = scatterRocks(60, H4, _avoidFarm);
+  _seaweedResult  = scatterSeaweed(220, H4, _avoidFarm);
   _bubblesResult  = scatterBubbles(22, H4);
   _planktonResult = scatterPlankton(700, H4);
 
@@ -317,6 +331,7 @@ function disposeGroup(obj) {
 
 // ── UNLOAD ────────────────────────────────────────────────────────────────────
 export function unload(_scene) {
+  if (_unregFarm) { _unregFarm(); _unregFarm = null; }
   if (_origTerrainMat) { terrainMesh_.material = _origTerrainMat; _origTerrainMat = null; }
   if (_terrainMesh) { disposeObject(_terrainMesh); scene.remove(_terrainMesh); _terrainMesh = null; }
 

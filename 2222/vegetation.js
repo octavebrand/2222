@@ -23,7 +23,7 @@ export function animateVegetation() {
   }
 }
 
-export function scatterGrass(count, heightFn) {
+export function scatterGrass(count, heightFn, avoidFn = null) {
   const BLADES    = count * 7;
   const geo       = new THREE.ConeGeometry(.04, 1, 3);
   const grassCols = [0x4A6B30, 0x5A7B3A, 0x3A5B28, 0x6A8B40, 0x304A20, 0x7A9B45];
@@ -32,7 +32,9 @@ export function scatterGrass(count, heightFn) {
   mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   let idx = 0;
   for (let p = 0; p < count; p++) {
-    const px = rr(-68, 68), pz = rr(-68, 68), py = heightFn(px, pz);
+    const px = rr(-68, 68), pz = rr(-68, 68);
+    if (avoidFn && !avoidFn(px, pz)) continue;
+    const py = heightFn(px, pz);
     const n  = 5 + Math.floor(Math.random() * 10);
     for (let b = 0; b < n && idx < BLADES; b++) {
       const h = rr(.25, 1.15);
@@ -139,7 +141,7 @@ export function scatterFlowers(count, heightFn) {
   return [stemMesh, petalMesh, centreMesh];
 }
 
-export function scatterSeaweed(count, heightFn) {
+export function scatterSeaweed(count, heightFn, avoidFn = null) {
   const geo = new THREE.PlaneGeometry(1, 1);
   geo.translate(0, 0.5, 0); // pivot en bas pour le balancement
   const cols = [0x1A5A3A, 0x0F4A2A, 0x2A6A4A, 0x0A4030, 0x156040, 0x0D3528];
@@ -147,9 +149,11 @@ export function scatterSeaweed(count, heightFn) {
   const mesh = new THREE.InstancedMesh(geo, mat, count);
   mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   const data = [];
+  let idx = 0;
 
   for (let i = 0; i < count; i++) {
     const px = rr(-68, 68), pz = rr(-68, 68);
+    if (avoidFn && !avoidFn(px, pz)) continue;
     const py = heightFn(px, pz);
     const h  = rr(0.5, 2.8);
     const w  = rr(0.10, 0.42);
@@ -160,10 +164,12 @@ export function scatterSeaweed(count, heightFn) {
     _dummy.rotation.set(0, ry, 0);
     _dummy.scale.set(w, h, 1);
     _dummy.updateMatrix();
-    mesh.setMatrixAt(i, _dummy.matrix);
-    mesh.setColorAt(i, col);
+    mesh.setMatrixAt(idx, _dummy.matrix);
+    mesh.setColorAt(idx, col);
+    idx++;
   }
 
+  mesh.count = idx;
   mesh.instanceMatrix.needsUpdate = true;
   if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
   scene.add(mesh);
@@ -232,7 +238,7 @@ export function scatterPlankton(count, heightFn) {
   return { points, positions, baseY, phases, speeds };
 }
 
-export function scatterAmphoras(count, heightFn) {
+export function scatterAmphoras(count, heightFn, avoidFn = null) {
   // Forme ovale allongée — plus haute que large
   const points = [
     new THREE.Vector2(0.03, 0.00),
@@ -250,9 +256,11 @@ export function scatterAmphoras(count, heightFn) {
   const stoneCols = [0xB0A090, 0x9A8878, 0xC0B0A0, 0xA89888, 0x907060];
   const mat       = new THREE.MeshPhongMaterial({ flatShading: true });
   const mesh      = new THREE.InstancedMesh(geo, mat, count);
+  let idx = 0;
 
   for (let i = 0; i < count; i++) {
     const px    = rr(-65, 65), pz = rr(-65, 65);
+    if (avoidFn && !avoidFn(px, pz)) continue;
     const py    = heightFn(px, pz);
     const scale = rr(0.5, 1.2);
     const col   = new THREE.Color(stoneCols[Math.floor(Math.random() * stoneCols.length)]);
@@ -273,17 +281,19 @@ export function scatterAmphoras(count, heightFn) {
     }
     _dummy.scale.setScalar(scale);
     _dummy.updateMatrix();
-    mesh.setMatrixAt(i, _dummy.matrix);
-    mesh.setColorAt(i, col);
+    mesh.setMatrixAt(idx, _dummy.matrix);
+    mesh.setColorAt(idx, col);
+    idx++;
   }
 
+  mesh.count = idx;
   mesh.instanceMatrix.needsUpdate = true;
   if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
   scene.add(mesh);
   return [mesh];
 }
 
-export function scatterFilaments(clusterCount, heightFn) {
+export function scatterFilaments(clusterCount, heightFn, avoidFn = null) {
   const PALETTE = [
     { color: 0x00FFAA, emissive: 0x00FFAA }, // cyan-vert
     { color: 0x44AAFF, emissive: 0x2288FF }, // bleu
@@ -300,6 +310,7 @@ export function scatterFilaments(clusterCount, heightFn) {
 
   for (let c = 0; c < clusterCount; c++) {
     const cx  = rr(-65, 65), cz = rr(-65, 65);
+    if (avoidFn && !avoidFn(cx, cz)) continue;
     const cy  = heightFn(cx, cz);
     const n   = 5 + Math.floor(Math.random() * 5);
     const mi  = Math.floor(Math.random() * PALETTE.length); // couleur du cluster
@@ -428,7 +439,7 @@ export function scatterAnemones(count, heightFn) {
   return [petalMesh, centreMesh];
 }
 
-export function scatterRocks(count, heightFn) {
+export function scatterRocks(count, heightFn, avoidFn = null) {
   const PIECES   = count * 2;
   const geo      = new THREE.IcosahedronGeometry(1, 0);
   const rockCols = [0xC8B89A, 0xB8A885, 0xD0C0A5, 0xA89070];
@@ -436,7 +447,9 @@ export function scatterRocks(count, heightFn) {
     new THREE.MeshPhongMaterial({ flatShading: true }), PIECES);
   let idx = 0;
   for (let p = 0; p < count; p++) {
-    const px = rr(-68, 68), pz = rr(-68, 68), py = heightFn(px, pz);
+    const px = rr(-68, 68), pz = rr(-68, 68);
+    if (avoidFn && !avoidFn(px, pz)) continue;
+    const py = heightFn(px, pz);
     const n = 1 + Math.floor(Math.random() * 3);
     for (let r = 0; r < n && idx < PIECES; r++) {
       const rs = rr(.3, 1.8);

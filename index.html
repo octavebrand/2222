@@ -4,15 +4,12 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
 <title>SOFTBODY</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=VT323&family=Press+Start+2P&display=swap">
 <style>
   * { margin:0; padding:0; box-sizing:border-box; }
   body { overflow:hidden; touch-action:none; background:#FF9977; }
   canvas { display:block; }
-  #hint {
-    position:fixed; bottom:28px; left:50%; transform:translateX(-50%); z-index: 1;
-    font:9px 'Courier New',monospace; letter-spacing:.4em;
-    color:rgba(255,230,200,.5); text-transform:uppercase; pointer-events:none;
-  }
   #joy {
     position:fixed; z-index: 1;
     width:96px; height:96px; display:none; pointer-events:all; touch-action:none;
@@ -26,7 +23,7 @@
     background:rgba(255,210,170,.45); position:absolute;
     top:50%; left:50%; transform:translate(-50%,-50%); pointer-events:none;
   }
-  @media (pointer:coarse) { #hint { display:none; } }
+
 
   #touch-e, #touch-menu {
     display: none;
@@ -326,6 +323,39 @@
     color: rgba(255, 200, 160, 0.38);
     margin-top: 3px;
   }
+
+  body.font-vt323 * { font-family: 'VT323', monospace !important; }
+  body.font-vt323 #intro-screen button                       { font-size: 1.2rem !important; }
+  body.font-vt323 #tokens-count                              { font-size: 22px !important; }
+  body.font-vt323 #multi-display,
+  body.font-vt323 #runner-bonus,
+  body.font-vt323 #spore-buff-display                        { font-size: 17px !important; }
+  body.font-vt323 #dialogue-text                             { font-size: 28px !important; }
+  body.font-vt323 #dialogue-name,
+  body.font-vt323 #dialogue-close,
+  body.font-vt323 #proximity-hint                            { font-size: 14px !important; }
+
+  body.font-press * { font-family: 'Press Start 2P', monospace !important; }
+  body.font-press #intro-screen button                       { font-size: 0.72rem !important; }
+  body.font-press #tokens-count                              { font-size: 11px !important; }
+  body.font-press #multi-display,
+  body.font-press #runner-bonus,
+  body.font-press #spore-buff-display                        { font-size: 8px !important; }
+  body.font-press #dialogue-text                             { font-size: 16px !important; }
+  body.font-press #dialogue-name,
+  body.font-press #dialogue-close,
+  body.font-press #proximity-hint                            { font-size: 6px !important; }
+
+  body.crt-mode canvas {
+    width: 100vw !important;
+    height: 100vh !important;
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+  }
+  body.crt-mode #hud { zoom: 1.4; }
+  body.crt-mode #farm-table-panel { zoom: 1.6; }
+  body.crt-mode #shop { font-size: 1.6em; }
+  body.crt-mode #proximity-hint { font-size: 14px; letter-spacing: .3em; }
 </style>
 </head>
 <body>
@@ -534,6 +564,14 @@
     <button id="btn-continue" style="display:none;font-family:monospace;font-size:1.15rem;color:#fff;background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.28);padding:14px 40px;border-radius:4px;cursor:pointer;letter-spacing:0.1em;margin-bottom:4px;">▶ continuer</button>
     <button id="btn-new-game" style="font-family:monospace;font-size:0.85rem;color:rgba(255,255,255,0.45);background:none;border:none;padding:6px 0;cursor:pointer;letter-spacing:0.1em;">nouvelle partie</button>
     <button id="btn-exploration" style="font-family:monospace;font-size:0.85rem;color:rgba(180,220,255,0.5);background:none;border:none;padding:6px 0;cursor:pointer;letter-spacing:0.1em;margin-top:8px;">exploration</button>
+    <button id="btn-settings" style="font-family:monospace;font-size:0.7rem;color:rgba(255,255,255,0.2);background:none;border:none;padding:4px 0;cursor:pointer;letter-spacing:0.1em;margin-top:24px;">paramètres</button>
+  </div>
+
+  <!-- Vue 3 : paramètres -->
+  <div id="settings-view" style="display:none;flex-direction:column;align-items:center;gap:20px;">
+    <button id="btn-crt" style="font-family:monospace;font-size:0.9rem;color:rgba(255,255,255,0.7);background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.18);padding:12px 36px;border-radius:4px;cursor:pointer;letter-spacing:0.12em;">240p · désactivé</button>
+    <button id="btn-font" style="font-family:monospace;font-size:0.9rem;color:rgba(255,255,255,0.7);background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.18);padding:12px 36px;border-radius:4px;cursor:pointer;letter-spacing:0.12em;">police · courier new</button>
+    <button id="btn-settings-back" style="font-family:monospace;font-size:0.8rem;color:rgba(255,255,255,0.3);background:none;border:none;padding:4px 0;cursor:pointer;letter-spacing:0.1em;margin-top:8px;">← retour</button>
   </div>
 
   <!-- Vue 2 : choix du niveau -->
@@ -561,7 +599,6 @@
 </div>
 <div id="combo-flash"></div>
 <div id="minigame-hud"></div>
-<div id="hint">WASD — marcher &nbsp;·&nbsp; souris — regarder</div>
 <div id="joy"><div id="joy-ring"><div id="joy-dot"></div></div></div>
 <div id="touch-e">E</div>
 <div id="touch-menu">≡</div>

@@ -75,7 +75,7 @@ export async function loadLevel(index) {
     'level3',        // 2 — level3  Madère
     'level4',        // 3 — level4  méduses
     'level5',        // 4 — level5  ville
-    null,            // 5 — level6  désert
+    'level6',        // 5 — level6  piscine
     null,            // 6 — level7  lobby circuit
     window._runnerCircuit === 0 ? 'neon-circuit' : null,  // 7 — runner
     null,            // 8 — level8  caverne d'Ali Baba

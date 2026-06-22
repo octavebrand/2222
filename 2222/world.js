@@ -45,7 +45,23 @@ export const BOUND = 72;
 
 export const occupiedPositions = [];
 
-export function isFreeSpot(x, z, minDist) {
+// Zones d'exclusion circulaires — déclarées par les mini-jeux ou systèmes qui réservent une aire.
+// Retourne une fonction de nettoyage à appeler dans unload().
+const _exclusionZones = [];
+export function registerExclusionZone(x, z, radius) {
+  const zone = { x, z, r: radius };
+  _exclusionZones.push(zone);
+  return () => { const i = _exclusionZones.indexOf(zone); if (i >= 0) _exclusionZones.splice(i, 1); };
+}
+
+// Vérifie qu'un point (x,z) est libre : distance > minDist de tout occupiedPosition,
+// et hors de toute exclusionZone (+ minDist de marge).
+// minDist par défaut = 4u, convenable pour la plupart des NPC et décorations.
+export function isFreeSpot(x, z, minDist = 4) {
+  for (const z_ of _exclusionZones) {
+    const dx = x - z_.x, dz = z - z_.z;
+    if (Math.sqrt(dx*dx + dz*dz) < z_.r + minDist) return false;
+  }
   for (const p of occupiedPositions) {
     const dx = x - p.x, dz = z - p.z;
     if (Math.sqrt(dx*dx + dz*dz) < minDist) return false;

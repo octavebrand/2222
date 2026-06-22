@@ -39,22 +39,86 @@ window._loadLevel = loadLevel;
 const introEl   = document.getElementById('intro-screen');
 const menuView  = document.getElementById('menu-view');
 const levelView = document.getElementById('level-view');
-const btnContinue   = document.getElementById('btn-continue');
-const btnNewGame    = document.getElementById('btn-new-game');
+const settingsView   = document.getElementById('settings-view');
+const btnContinue    = document.getElementById('btn-continue');
+const btnNewGame     = document.getElementById('btn-new-game');
 const btnExploration = document.getElementById('btn-exploration');
-const btnBack       = document.getElementById('btn-back');
+const btnBack        = document.getElementById('btn-back');
+const btnSettings    = document.getElementById('btn-settings');
+const btnSettingsBack = document.getElementById('btn-settings-back');
+const btnCRT         = document.getElementById('btn-crt');
+const btnFont        = document.getElementById('btn-font');
 
 const _saved = hasSave() ? loadSave() : null;
 let _pendingMode = 'new'; // 'new' | 'continue' | 'exploration'
 
 function _showLevelView() {
-  menuView.style.display  = 'none';
-  levelView.style.display = 'flex';
+  menuView.style.display    = 'none';
+  levelView.style.display   = 'flex';
 }
 function _showMenuView() {
-  levelView.style.display = 'none';
-  menuView.style.display  = 'flex';
+  levelView.style.display   = 'none';
+  settingsView.style.display = 'none';
+  menuView.style.display    = 'flex';
 }
+function _showSettingsView() {
+  menuView.style.display    = 'none';
+  settingsView.style.display = 'flex';
+}
+
+// ── POLICE ────────────────────────────────────────────────────────────────────
+const _FONTS = ['default', 'vt323', 'press'];
+const _FONT_LABELS = { default: 'police · courier new', vt323: 'police · vt323', press: 'police · press start 2p' };
+let _fontMode = localStorage.getItem('font') ?? 'default';
+
+function _applyFont(f) {
+  _fontMode = f;
+  localStorage.setItem('font', f);
+  document.body.classList.remove('font-vt323', 'font-press');
+  if (f === 'vt323') document.body.classList.add('font-vt323');
+  if (f === 'press') document.body.classList.add('font-press');
+  if (btnFont) btnFont.textContent = _FONT_LABELS[f];
+}
+
+_applyFont(_fontMode);
+btnFont?.addEventListener('click', () => {
+  _applyFont(_FONTS[(_FONTS.indexOf(_fontMode) + 1) % _FONTS.length]);
+});
+
+// ── MODE CRT 240p ─────────────────────────────────────────────────────────────
+let _crtMode = localStorage.getItem('crt') === '1';
+
+function _updateCRTBtn() {
+  if (btnCRT) btnCRT.textContent = _crtMode ? '240p · activé' : '240p · désactivé';
+}
+
+function _updateFilter() {
+  renderer.domElement.style.filter = (_crtMode && currentLevel === 4)
+    ? 'contrast(0.95) saturate(1.1) brightness(1.45)'
+    : 'contrast(1.10) saturate(1.0)';
+}
+
+function _applyCRT(on) {
+  _crtMode = on;
+  localStorage.setItem('crt', on ? '1' : '0');
+  if (on) {
+    renderer.setPixelRatio(1);
+    renderer.setSize(320, 240);
+    camera.aspect = 320 / 240;
+    document.body.classList.add('crt-mode');
+  } else {
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    renderer.setSize(innerWidth, innerHeight);
+    camera.aspect = innerWidth / innerHeight;
+    document.body.classList.remove('crt-mode');
+  }
+  _updateFilter();
+  camera.updateProjectionMatrix();
+  _updateCRTBtn();
+}
+
+if (_crtMode) _applyCRT(true);
+_updateCRTBtn();
 
 function _startGame(levelIndex, savedLevelCounts = null) {
   introEl.style.display = 'none';
@@ -118,6 +182,9 @@ btnExploration?.addEventListener('click', () => {
 });
 
 btnBack?.addEventListener('click', _showMenuView);
+btnSettings?.addEventListener('click', _showSettingsView);
+btnSettingsBack?.addEventListener('click', _showMenuView);
+btnCRT?.addEventListener('click', () => _applyCRT(!_crtMode));
 
 document.querySelectorAll('.level-dot').forEach(dot => {
   dot.addEventListener('click', () => {
@@ -145,6 +212,12 @@ initShop();
 initRunnerShop();
 
 window.addEventListener('keydown', e => {
+  if (e.code === 'KeyF' && e.metaKey) {
+    e.preventDefault();
+    if (!document.fullscreenElement) document.documentElement.requestFullscreen();
+    else document.exitFullscreen();
+  }
+
   if (e.code === 'Tab') {
     e.preventDefault();
     if (isExplorationMode()) return;
@@ -159,6 +232,7 @@ window.addEventListener('keydown', e => {
 
 let prevT         = 0;
 let prevDanceMode = false;
+let _prevLevel    = -1;
 
 setInterval(() => { if (!isExplorationMode()) save(currentLevel); }, 30_000);
 
@@ -167,6 +241,8 @@ function loop(t) {
   const dt  = Math.min((t - prevT) / 1000, .05);
   const now = t / 1000;
   prevT = t;
+
+  if (currentLevel !== _prevLevel) { _prevLevel = currentLevel; _updateFilter(); }
 
   updateIdle(dt);
   updateFactories(dt, now);

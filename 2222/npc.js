@@ -17,6 +17,7 @@ let dialogueOpen           = false;
 let nearbyNPC              = null;
 let _dialogueCloseCallback = null;
 let _typewriterIv          = null;   // intervalle courant — stopé si closeDialogue() est appelé manuellement
+let _dialogueOpenTime      = 0;
 export const npcs = [];
 
 // ── ÉTAT GLOBAL ───────────────────────────────────────────────────────────────
@@ -28,6 +29,7 @@ export function setLevelCallbacks(_next, _prev) { }
 export function openDialogue(npc) {
   if (dialogueOpen) return;
   dialogueOpen = true;
+  _dialogueOpenTime = performance.now();
   dialogueNameEl.textContent = npc.name;
   dialogueTextEl.textContent = '';
   dialogueEl.classList.add('visible');
@@ -43,7 +45,7 @@ export function openDialogue(npc) {
       setTimeout(() => {
         closeDialogue();
         if (npc.onDialogueEnd) npc.onDialogueEnd();
-      }, 900);
+      }, 3000);
     }
   }, 38);
 }
@@ -53,6 +55,7 @@ export function openDialogueRaw(name, html, onClose) {
   dialogueNameEl.textContent = name;
   dialogueTextEl.innerHTML   = html;
   _dialogueCloseCallback     = onClose ?? null;
+  _dialogueOpenTime = performance.now();
   if (!dialogueOpen) {
     dialogueOpen = true;
     dialogueEl.classList.add('visible');
@@ -70,8 +73,11 @@ export function closeDialogue() {
 }
 
 window.addEventListener('keydown', e => {
-  if (e.code === 'KeyE') {
-    if (dialogueOpen) { closeDialogue(); return; }
+  if (e.code === 'KeyE' && !e.repeat) {
+    if (dialogueOpen) {
+      if (performance.now() - _dialogueOpenTime > 250) closeDialogue();
+      return;
+    }
     if (nearbyNPC) {
       if (nearbyNPC.customOpen) nearbyNPC.customOpen();
       else openDialogue(nearbyNPC);
