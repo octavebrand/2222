@@ -13,7 +13,7 @@ const ITEMS = [
   // Consommables
   { id: 'shieldRun',        label: 'BOUCLIER',           sub: 'absorbe 1 collision',        section: 'CONSOMMABLES', lvl: () => upgrades.shieldRuns > 0 ? `×${upgrades.shieldRuns}` : '' },
   // Revenus
-  { id: 'candyRateLevel',   label: 'TAUX CANDIES',       sub: '×1.5 sur base par niveau',   section: 'REVENUS',     lvl: () => ROMAN[upgrades.candyRateLevel] ?? upgrades.candyRateLevel },
+  { id: 'candyRateLevel',   label: 'TAUX TOKENS',        sub: '×1.5 sur base par niveau',   section: 'REVENUS',     lvl: () => ROMAN[upgrades.candyRateLevel] ?? upgrades.candyRateLevel },
   { id: 'bonusPerLapLevel', label: 'BONUS LAP',          sub: '×1.5 sur record par niveau', section: '',            lvl: () => ROMAN[upgrades.bonusPerLapLevel] ?? upgrades.bonusPerLapLevel },
 ];
 

@@ -26,6 +26,7 @@ let _flowerMeshes   = [];
 let _redBallNPC     = null;
 let _goddessNPC     = null;
 
+
 function spawnTree(x, z) {
   const obj = makeTree(x, z, H);
   treePositions.push({ x, z });
@@ -73,9 +74,12 @@ export function swapTrees(toMode) {
   }
 }
 
+
 export function load(_scene) {
   for (let i = 0; i < 4; i++) {
-    const tx = rr(-60, 60), tz = rr(-60, 60);
+    let tx, tz;
+    do { tx = rr(-60, 60); tz = rr(-60, 60); } while (!isFreeSpot(tx, tz, 8));
+    occupiedPositions.push({ x: tx, z: tz });
     track(makeTemple(tx, tz, H), tx, tz);
   }
 

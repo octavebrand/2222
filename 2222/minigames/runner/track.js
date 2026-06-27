@@ -10,6 +10,7 @@ const _objs       = [];
 const _envObjects = [];
 const _envPlanets = [];
 let _edgeMatL = null, _edgeMatR = null;
+let _inScene  = false;
 
 function _orbitPos(angle, r, tilt, axisA) {
   const xi = r * Math.cos(angle);
@@ -144,6 +145,12 @@ function _makeRoadTex(totalLen) {
 }
 
 export function initTrack() {
+  if (_inScene) {
+    for (const o of _objs)       scene.add(o);
+    for (const o of _envObjects)  scene.add(o);
+    return;
+  }
+  _objs.length = 0; _envObjects.length = 0; _envPlanets.length = 0;
   const pts   = buildOvalPts();
   circuitPath = buildPath(pts);
   const L     = circuitPath.totalLen;
@@ -179,6 +186,7 @@ export function initTrack() {
   scene.add(amb); _objs.push(amb);
 
   _initEnv();
+  _inScene = true;
 }
 
 export function updateTrackEdges(elapsed) {
@@ -196,22 +204,8 @@ export function updateTrackEdges(elapsed) {
 }
 
 export function disposeTrack() {
-  for (const o of _objs) {
-    if (o.isLight) { scene.remove(o); continue; }
-    o.geometry?.dispose();
-    [].concat(o.material).forEach(m => { m.map?.dispose(); m.dispose(); });
-    scene.remove(o);
-  }
-  for (const o of _envObjects) {
-    o.traverse(c => {
-      if (c.geometry) c.geometry.dispose();
-      if (c.material) [].concat(c.material).forEach(m => m.dispose());
-    });
-    scene.remove(o);
-  }
-  _objs.length       = 0;
-  _envObjects.length = 0;
-  _envPlanets.length = 0;
-  circuitPath  = null;
-  _edgeMatL = _edgeMatR = null;
+  for (const o of _objs)      scene.remove(o);
+  for (const o of _envObjects) scene.remove(o);
+  _inScene = false;
+  // Géométries conservées en mémoire — re-ajoutées sans rebuild à la prochaine course
 }

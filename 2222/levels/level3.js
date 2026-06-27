@@ -601,6 +601,7 @@ export function unload(_scene) {
   if (_crossSensor) { scene.remove(_crossSensor); _crossSensor = null; }
   _crossRobbed = false;
 
+
   _treeObjects.length = 0;
   _rocksMesh          = null;
   _fernsMeshes        = [];

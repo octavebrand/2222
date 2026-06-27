@@ -11,6 +11,7 @@ const _objs   = [];
 const _groups = [];  // THREE.Group objects (temples) — disposed separately
 const _dummy  = new THREE.Object3D();
 const _col    = new THREE.Color();
+let _inScene  = false;
 
 // ── CLEARANCE CHECK ──────────────────────────────────────────────────────────
 // 200 points pré-calculés du circuit. Permet de détecter qu'une décoration
@@ -451,6 +452,12 @@ function _buildFlowers(path) {
 
 // ── INIT / DISPOSE ───────────────────────────────────────────────────────────
 export function initTrack2() {
+  if (_inScene) {
+    for (const o of _objs)   scene.add(o);
+    for (const g of _groups) scene.add(g);
+    return;
+  }
+  _objs.length = 0; _groups.length = 0;
   const pts    = buildForestPts();
   circuitPath2 = buildPath(pts);
   const L      = circuitPath2.totalLen;
@@ -474,24 +481,12 @@ export function initTrack2() {
   _buildGrass(circuitPath2);
   _buildFerns(circuitPath2);
   _buildFlowers(circuitPath2);
+  _inScene = true;
 }
 
 export function disposeTrack2() {
-  for (const o of _objs) {
-    if (o.isLight) { scene.remove(o); continue; }
-    o.geometry?.dispose();
-    [].concat(o.material).forEach(m => { m.map?.dispose(); m.dispose(); });
-    scene.remove(o);
-  }
-  _objs.length = 0;
-  for (const g of _groups) {
-    g.traverse(o => {
-      if (o.geometry) o.geometry.dispose();
-      if (o.material) [].concat(o.material).forEach(m => { m.map?.dispose(); m.dispose(); });
-    });
-    scene.remove(g);
-  }
-  _groups.length = 0;
-  _pathSamples = null;
-  circuitPath2 = null;
+  for (const o of _objs)   scene.remove(o);
+  for (const g of _groups) scene.remove(g);
+  _inScene = false;
+  // Géométries conservées en mémoire — re-ajoutées sans rebuild à la prochaine course
 }

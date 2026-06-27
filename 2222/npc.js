@@ -333,7 +333,7 @@ export function makeSeaCreature(x, z) {
   const npc = {
     mesh: g, lureLight,
     name: '???',
-    lines: ['tié fada !', '...'],
+    lines: [],
     lineIndex: 0,
     type: 'immobile',
     visible: true,
@@ -342,8 +342,62 @@ export function makeSeaCreature(x, z) {
     raceState: null, fogState: null, pacteState: null,
   };
   pacte.init(npc);
-  npc.gameModule    = pacte;
-  npc.onDialogueEnd = () => pacte.start(npc, getPlayer().position, { openRaw: openDialogueRaw, close: closeDialogue });
+  npc.gameModule  = pacte;
+  npc.customOpen  = () => pacte.start(npc, getPlayer().position, { openRaw: openDialogueRaw, close: closeDialogue });
+  npcs.push(npc);
+  return npc;
+}
+
+// ── ESSAIM (guide spores, level 4) ───────────────────────────────────────────
+export function makeSporeWisp(x, z) {
+  const g = new THREE.Group();
+
+  const bodyMat = new THREE.MeshPhongMaterial({
+    color: 0x44CCBB, emissive: 0x22BBAA, emissiveIntensity: 1.6,
+    transparent: true, opacity: 0.6, flatShading: true,
+  });
+  const body = new THREE.Mesh(new THREE.IcosahedronGeometry(0.38, 1), bodyMat);
+  body.position.y = 0.9;
+  g.add(body);
+
+  const sporeMat = new THREE.MeshBasicMaterial({ color: 0xAAFFEE });
+  const sporeGeo = new THREE.SphereGeometry(0.07, 4, 4);
+  const orbData  = [];
+  for (let i = 0; i < 6; i++) {
+    const orb = new THREE.Mesh(sporeGeo, sporeMat);
+    g.add(orb);
+    orbData.push({
+      orb,
+      phase:  (i / 6) * Math.PI * 2,
+      speed:  0.38 + i * 0.09,
+      radius: 0.48 + (i % 3) * 0.22,
+      height: 0.9 + (i % 3 - 1) * 0.28,
+    });
+  }
+
+  g.position.set(x, activeHeightFn(x, z), z);
+  scene.add(g);
+  occupiedPositions.push({ x, z });
+
+  const npc = {
+    mesh: g,
+    name: 'Essaim',
+    lines: [
+      'Atchoum, satané spore, et dire que je suis sorti sans mes antihistaminiques.',
+      '...Tu sais que t\'en as respiré au moins douze depuis que t\'es là ?',
+      'Les créatures du fond les cultivent. Enfin, elles essaient. C\'est compliqué quand tout le monde éternue.',
+    ],
+    lineIndex: 0,
+    type: 'wanderer',
+    visible: true,
+    orbData,
+    targetX: rr(-40, 40),
+    targetZ: rr(-40, 40),
+    speed: rr(1.5, 2.5),
+    nextDirChange: rr(5, 10),
+    gameModule: null,
+    raceState: null, fogState: null, pacteState: null,
+  };
   npcs.push(npc);
   return npc;
 }

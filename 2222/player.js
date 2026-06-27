@@ -266,10 +266,10 @@ export function movePlayer(dt) {
   const gp   = [...(navigator.getGamepads?.() ?? [])].find(g => g?.connected) ?? null;
   const gpLX = gp ? (Math.abs(gp.axes[0]) > 0.15 ? gp.axes[0] : 0) : 0;
   const gpLY = gp ? (Math.abs(gp.axes[1]) > 0.15 ? gp.axes[1] : 0) : 0;
-  const gpRX = gp ? (Math.abs(gp.axes[2]) > 0.15 ? gp.axes[2] : 0) : 0;
-  const gpRY = gp ? (Math.abs(gp.axes[3]) > 0.15 ? gp.axes[3] : 0) : 0;
+  const gpRX = gp ? (Math.abs(gp.axes[2]) > 0.22 ? gp.axes[2] : 0) : 0;
+  const gpRY = gp ? (Math.abs(gp.axes[3]) > 0.22 ? gp.axes[3] : 0) : 0;
   const gpA  = !!(gp?.buttons[0]?.pressed);
-  const gpB  = !!(gp?.buttons[1]?.pressed || gp?.buttons[5]?.pressed);
+  const gpB  = !!(gp?.buttons[1]?.pressed || gp?.buttons[4]?.pressed);
   const gpX  = !!(gp?.buttons[2]?.pressed);
   const gpSt = !!(gp?.buttons[9]?.pressed);
 
@@ -278,8 +278,8 @@ export function movePlayer(dt) {
   if (keys['KeyS'] || keys['ArrowDown'])  mz =  1;
   if (keys['KeyA'] || keys['ArrowLeft'])  mx = -1;
   if (keys['KeyD'] || keys['ArrowRight']) mx =  1;
-  if (joyId !== null)     { mx = joyDX; mz = joyDY; }
-  else if (gpLX || gpLY)  { mx = gpLX;  mz = gpLY;  }
+  if (joyId !== null)                       { mx = joyDX; mz = joyDY; }
+  else if (!_gpMenuActive && (gpLX || gpLY)) { mx = gpLX;  mz = gpLY;  }
 
   // En FPS : A/D tournent la caméra au lieu de strafer
   if (upgrades.fps === 2 && mx !== 0) {
@@ -302,14 +302,16 @@ export function movePlayer(dt) {
   if (rawLen > 0.02) { tX /= rawLen; tZ /= rawLen; lastMoveX = tX; lastMoveZ = tZ; }
   else               { tX = lastMoveX; tZ = lastMoveZ; }
 
-  if (gpX  && !_gpXWas)  window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyE', bubbles: true }));
-  if (gpSt && !_gpStartWas) window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Tab', bubbles: true }));
+  if (gpX  && !_gpXWas)  document.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyE', bubbles: true }));
+  if (gpSt && !_gpStartWas) document.dispatchEvent(new KeyboardEvent('keydown', { code: 'Tab', bubbles: true }));
   _gpXWas = gpX; _gpStartWas = gpSt;
+  _gpAWas = gpA;
 
-  if (isShopOpen) { spaceWasDown = true; shiftWasDown = true; _gpBWas = gpB; return; }
+  if (isShopOpen)    { spaceWasDown = true; shiftWasDown = true; _gpBWas = gpB; return; }
+  if (_gpMenuActive) { spaceWasDown = true; shiftWasDown = true; _gpBWas = gpB; return; }
 
   // ── JUMP ────────────────────────────────────────────────────────────────────
-  const spaceDown = !!keys['Space'] || gpA;
+  const spaceDown = !!keys['Space'] || (gpA && !_gpMenuActive);
   if ((spaceDown && !spaceWasDown) || touchJump) {
     if (touchJump) { touchJump = false; touchJumpActive = true; }
     if (jumpsLeft > 0) {
@@ -328,7 +330,7 @@ export function movePlayer(dt) {
   dashCooldown = Math.max(0, dashCooldown - dt);
   const shiftDown = !!(keys['ShiftLeft'] || keys['ShiftRight']);
   if (shiftDown && !shiftWasDown) triggerDash();
-  if (gpB && !_gpBWas) triggerDash();
+  if (gpB && !_gpBWas && !_gpMenuActive) triggerDash();
   shiftWasDown = shiftDown;
   _gpBWas = gpB;
 
@@ -418,6 +420,188 @@ export function movePlayer(dt) {
 // Getter pour que npc.js puisse lire la position sans import circulaire
 export function getPlayer() { return player; }
 export function setVelocityY(v) { velocityY = v; }
+
+// ── GAMEPAD MENU NAV ──────────────────────────────────────────────────────────
+
+const _introVisible = () => document.getElementById('intro-screen')?.style.display !== 'none';
+
+const _GP_MENUS = [
+  {
+    id:     'intro-menu',
+    isOpen: () => _introVisible() && document.getElementById('menu-view')?.style.display !== 'none',
+    items:  () => [...document.querySelectorAll('#menu-view button')].filter(el => el.style.display !== 'none'),
+    close:  () => {},
+  },
+  {
+    id:     'intro-settings',
+    isOpen: () => _introVisible() && document.getElementById('settings-view')?.style.display === 'flex',
+    items:  () => [...document.querySelectorAll('#settings-view button')],
+    close:  () => document.getElementById('btn-settings-back')?.click(),
+  },
+  {
+    id:     'intro-levels',
+    isOpen: () => _introVisible() && document.getElementById('level-view')?.style.display === 'flex',
+    items:  () => [...document.querySelectorAll('.level-dot, #btn-back')],
+    close:  () => document.getElementById('btn-back')?.click(),
+  },
+  {
+    id:     'dialogue',
+    isOpen: () => !!document.getElementById('dialogue')?.classList.contains('visible'),
+    items:  () => [...document.querySelectorAll('#dialogue-text button')],
+    close:  () => document.getElementById('dialogue-close')?.click(),
+  },
+  {
+    id:     'rshop',
+    isOpen: () => document.getElementById('runner-shop')?.style.display === 'block',
+    items:  () => [...document.querySelectorAll('.rshop-item:not(.rshop-item--disabled)')],
+    close:  () => document.dispatchEvent(new KeyboardEvent('keydown', { code: 'Tab', bubbles: true })),
+  },
+  {
+    id:     'shop',
+    isOpen: () => document.getElementById('shop')?.style.display === 'block',
+    items:  () => [...document.querySelectorAll('.shop-item:not(.shop-item--disabled):not(.shop-item--bought)')],
+    close:  () => document.dispatchEvent(new KeyboardEvent('keydown', { code: 'Tab', bubbles: true })),
+  },
+  {
+    id:     'farmtable',
+    isOpen: () => document.getElementById('farm-table')?.style.display === 'flex',
+    items:  () => [
+      ...document.querySelectorAll('#farm-table-panel .fts-spore:not(.fts-empty)'),
+      ...document.querySelectorAll('#farm-table-panel button.fts-btn:not([disabled])'),
+    ],
+    close:  () => document.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape', bubbles: true })),
+  },
+];
+
+let _gpNavTimer = 0, _gpMenuIdx = 0, _gpLastItemCount = 0, _gpActiveId = null;
+let _gpDUWas = false, _gpDDWas = false, _gpDLWas = false, _gpDRWas = false;
+let _gpNavAWas = false, _gpNavBWas = false;
+let _gpMenuActive = false;
+
+document.addEventListener('mouseover', e => {
+  if (!_gpActiveId) return;
+  const menu = _GP_MENUS.find(m => m.id === _gpActiveId);
+  if (!menu) return;
+  const items = menu.items();
+  const idx = items.findIndex(el => el === e.target || el.contains(e.target));
+  if (idx >= 0) { _gpMenuIdx = idx; _setFocus(items, idx); }
+});
+
+function _setFocus(items, idx) {
+  items.forEach((el, i) => {
+    el.style.outline   = i === idx ? '2px solid rgba(255,210,130,.9)' : '';
+    el.style.boxShadow = i === idx ? '0 0 10px rgba(255,210,130,.3)'  : '';
+  });
+}
+
+// Trouve l'item le plus proche dans la direction (dx, dy) selon positions DOM.
+function _nearest(items, idx, dx, dy) {
+  const c  = items[idx].getBoundingClientRect();
+  const cx = (c.left + c.right) / 2, cy = (c.top + c.bottom) / 2;
+  let best = -1, bestScore = Infinity;
+  items.forEach((el, i) => {
+    if (i === idx) return;
+    const r = el.getBoundingClientRect();
+    const rx = (r.left + r.right) / 2 - cx, ry = (r.top + r.bottom) / 2 - cy;
+    if (dx !== 0 && Math.sign(rx) !== Math.sign(dx)) return;
+    if (dy !== 0 && Math.sign(ry) !== Math.sign(dy)) return;
+    const score = (dx !== 0 ? Math.abs(rx) : Math.abs(ry)) + (dx !== 0 ? Math.abs(ry) : Math.abs(rx)) * 0.3;
+    if (score < bestScore) { bestScore = score; best = i; }
+  });
+  return best;
+}
+
+// Détecte la disposition : 'v' colonne, 'h' ligne, 'grid' 2D.
+function _layout(items) {
+  if (items.length < 2) return 'v';
+  const rs  = items.map(el => el.getBoundingClientRect());
+  const dxs = Math.max(...rs.map(r => r.left)) - Math.min(...rs.map(r => r.left));
+  const dys = Math.max(...rs.map(r => r.top))  - Math.min(...rs.map(r => r.top));
+  if (dxs < 20) return 'v';
+  if (dys < 20) return 'h';
+  return 'grid';
+}
+
+export function updateGamepadMenuNav(dt) {
+  const gp   = [...(navigator.getGamepads?.() ?? [])].find(g => g?.connected) ?? null;
+  const menu = _GP_MENUS.find(m => m.isOpen()) ?? null;
+
+  if (!menu) {
+    if (_gpActiveId !== null) {
+      _GP_MENUS.forEach(m => m.items().forEach(el => {
+        el.style.outline = ''; el.style.boxShadow = '';
+      }));
+      _gpActiveId = null;
+    }
+    _gpMenuActive = false;
+    _gpNavAWas = !!(gp?.buttons[0]?.pressed); _gpNavBWas = !!(gp?.buttons[1]?.pressed);
+    _gpDUWas = !!(gp?.buttons[12]?.pressed);  _gpDDWas = !!(gp?.buttons[13]?.pressed);
+    _gpDLWas = !!(gp?.buttons[14]?.pressed);  _gpDRWas = !!(gp?.buttons[15]?.pressed);
+    return;
+  }
+
+  const items = menu.items();
+  _gpMenuActive = items.length > 0;
+
+  if (menu.id !== _gpActiveId || items.length !== _gpLastItemCount) {
+    _gpMenuIdx = 0; _gpNavTimer = 0;
+    _gpActiveId = menu.id; _gpLastItemCount = items.length;
+  }
+
+  if (items.length === 0) return;
+  if (_gpMenuIdx >= items.length) _gpMenuIdx = 0;
+
+  const lx   = gp ? (Math.abs(gp.axes[0]) > 0.2  ? gp.axes[0] : 0) : 0;
+  const ly   = gp ? (Math.abs(gp.axes[1]) > 0.2  ? gp.axes[1] : 0) : 0;
+  const ry   = gp ? (Math.abs(gp.axes[3]) > 0.22 ? gp.axes[3] : 0) : 0;
+
+  if (ry) {
+    let scrollTarget = items[_gpMenuIdx]?.parentElement;
+    while (scrollTarget && scrollTarget !== document.body) {
+      if (scrollTarget.scrollHeight > scrollTarget.clientHeight &&
+          getComputedStyle(scrollTarget).overflowY !== 'visible') {
+        scrollTarget.scrollTop += ry * 420 * dt;
+        break;
+      }
+      scrollTarget = scrollTarget.parentElement;
+    }
+  }
+
+  const gpDU = !!(gp?.buttons[12]?.pressed), gpDD = !!(gp?.buttons[13]?.pressed);
+  const gpDL = !!(gp?.buttons[14]?.pressed), gpDR = !!(gp?.buttons[15]?.pressed);
+  const gpA  = !!(gp?.buttons[0]?.pressed),  gpB  = !!(gp?.buttons[1]?.pressed);
+  const can  = _gpNavTimer <= 0;
+
+  const tryNav = (dx, dy) => {
+    let next = _nearest(items, _gpMenuIdx, dx, dy);
+    if (next < 0) {
+      // Wrap uniquement pour les listes 1D dans leur axe naturel
+      const lay = _layout(items);
+      if ((lay === 'v' && dy !== 0) || (lay === 'h' && dx !== 0)) {
+        next = dy > 0 || dx > 0
+          ? (_gpMenuIdx + 1) % items.length
+          : (_gpMenuIdx - 1 + items.length) % items.length;
+      }
+    }
+    if (next >= 0 && next !== _gpMenuIdx) { _gpMenuIdx = next; _gpNavTimer = 0.18; }
+  };
+
+  // Axe dominant pour le stick — évite les doubles déclenchements sur un stick diagonal
+  const ax = Math.abs(lx), ay = Math.abs(ly);
+  if ((gpDU && !_gpDUWas) || (ay >= ax && ly < -0.5 && can)) tryNav( 0, -1);
+  if ((gpDD && !_gpDDWas) || (ay >= ax && ly >  0.5 && can)) tryNav( 0,  1);
+  if ((gpDL && !_gpDLWas) || (ax >  ay && lx < -0.5 && can)) tryNav(-1,  0);
+  if ((gpDR && !_gpDRWas) || (ax >  ay && lx >  0.5 && can)) tryNav( 1,  0);
+
+  _gpNavTimer = Math.max(0, _gpNavTimer - dt);
+  _gpDUWas = gpDU; _gpDDWas = gpDD; _gpDLWas = gpDL; _gpDRWas = gpDR;
+
+  _setFocus(items, _gpMenuIdx);
+
+  if (gpA && !_gpNavAWas) items[_gpMenuIdx]?.click();
+  if (gpB && !_gpNavBWas) menu.close();
+  _gpNavAWas = gpA; _gpNavBWas = gpB;
+}
 
 // ── ANIMATION ─────────────────────────────────────────────────────────────────
 // Vitesse de rotation de base — les deux formes tournent en sens opposés

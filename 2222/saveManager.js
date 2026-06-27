@@ -1,4 +1,4 @@
-import { getTokens, upgrades, _restoreFromSave } from './idle.js';
+import { getTokens, getPeakTokens, upgrades, _restoreFromSave, getUnlockedLevels } from './idle.js';
 import { getCubeCountsByLevel } from './factories.js';
 
 const KEY     = 'softbody_save';
@@ -12,6 +12,8 @@ export function save(currentLevel) {
   const data = {
     version: VERSION,
     tokens: getTokens(),
+    peakTokens: getPeakTokens(),
+    unlockedLevels: getUnlockedLevels(),
     upgrades: { ...upgrades },
     runner: {
       record0: parseFloat(localStorage.getItem('runner_record_0') || '0'),

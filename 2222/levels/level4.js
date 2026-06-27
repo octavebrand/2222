@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { rr, isFreeSpot, occupiedPositions, scene, terrainMesh_, _dummy, registerExclusionZone } from '../world.js';
 import { dayTime, CYCLE } from '../sky.js';
 import { makeTemple, makeStairway } from '../objects.js';
-import { makeSeaCreature } from '../npc.js';
+import { makeSeaCreature, makeSporeWisp } from '../npc.js';
 import * as pacte  from '../minigames/pacte.js';
 import { initSpores, disposeSpores, FIELD_CX, FIELD_CZ, FIELD_R } from '../minigames/spores.js';
 import { scatterRocks, scatterGrass,
@@ -48,6 +48,7 @@ let _medusaTentacleMesh = null;
 const _medusaData       = [];
 const _ambientLights    = [];
 let _seaCreatureNPC     = null;
+let _sporeWispNPC       = null;
 
 // ── HELPERS LOCAUX ────────────────────────────────────────────────────────────
 function putL(obj, x, z, dy) {
@@ -303,6 +304,7 @@ export function load(_scene) {
   _planktonResult = scatterPlankton(700, H4);
 
   _seaCreatureNPC = makeSeaCreature(-30, -24); // quadrant opposé aux créatures-hôtes
+  _sporeWispNPC   = makeSporeWisp(8, -6);     // sud du champ de spores, premier contact
   initSpores(H4);
 
   // 5 lumières bioluminescentes — les point lights sont coûteuses, on limite
@@ -373,6 +375,17 @@ export function unload(_scene) {
     });
     scene.remove(_seaCreatureNPC.mesh);
     _seaCreatureNPC = null;
+  }
+
+  if (_sporeWispNPC) {
+    _sporeWispNPC.mesh.traverse(child => {
+      if (!child.isMesh) return;
+      child.geometry.dispose();
+      if (Array.isArray(child.material)) child.material.forEach(m => m.dispose());
+      else child.material.dispose();
+    });
+    scene.remove(_sporeWispNPC.mesh);
+    _sporeWispNPC = null;
   }
 
   occupiedPositions.length = 0;

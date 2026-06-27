@@ -2,12 +2,15 @@ import { renderer, scene, camera, H, rr, isFreeSpot, occupiedPositions } from '.
 import { updateDayNight, clouds, ambLight }      from './sky.js';
 import { movePlayer, applyCamera,
          animatePlayerBob, getPlayer,
-         setGameStarted, setVelocityY }          from './player.js';
+         setGameStarted, setVelocityY,
+         updateGamepadMenuNav }                  from './player.js';
 import { updateNPCProximity, updateNPCs,
-         danceMode }                             from './npc.js';
+         danceMode,
+         openDialogueRaw, closeDialogue }        from './npc.js';
 import { updateStreaks }                          from './streaks.js';
-import { loadLevel, nextLevel, prevLevel, currentLevel } from './levelManager.js';
-import { spawnAllPortals, updatePortals }                from './portals.js';
+import { loadLevel, nextLevel, prevLevel, currentLevel, getLastMainLevel } from './levelManager.js';
+import { spawnAllPortals, updatePortals, setActiveLevel as _setActiveLevel,
+         refreshPortalLocks, getLockedPortalHint } from './portals.js';
 import { updateLevel2 }                                  from './levels/level2.js';
 import { animateBirds, animateMoutons }                  from './levels/level3.js';
 import { animateMedusas, animateFilaments,
@@ -22,7 +25,7 @@ import { updateBeat, beatSin }                   from './beat.js';
 import { cueManager }                            from './audio/CueManager.js';
 import { animateVegetation }                     from './vegetation.js';
 import { getTokens, getMultiplicateur, getMultiplierTimer, getRunnerBonus, updateIdle,
-         upgrades, resetGame,
+         upgrades, resetGame, unlockLevel, initUnlockedLevels,
          getSporeMultiplier, getSporeMultTimer,
          getSpeedBuff, getSpeedBuffTimer,
          getJumpBuff, getJumpBuffTimer }               from './idle.js';
@@ -34,6 +37,31 @@ import { hasSave, loadSave, applyLoad, save, deleteSave,
 
 window._renderer  = renderer;
 window._loadLevel = loadLevel;
+
+// ── DÉBLOCAGE PORTAILS ────────────────────────────────────────────────────────
+const _LEVEL_NAMES = ['forêt', 'espace', 'madère', 'abysses', 'piscine', 'ville', 'circuits'];
+
+function _onTryUnlock(targetLevel, price) {
+  const name   = _LEVEL_NAMES[targetLevel] ?? `niveau ${targetLevel + 1}`;
+  const fmtPx  = price.toLocaleString('fr-FR');
+  openDialogueRaw('portail',
+    `<em>${name}</em> — ${fmtPx} tokens<br><br>` +
+    `<button onclick="window._portalYes(${targetLevel})">oui</button>` +
+    `&nbsp;&nbsp;<button onclick="window._portalNo()">non</button>`
+  );
+}
+
+window._portalYes = (targetLevel) => {
+  if (unlockLevel(targetLevel)) {
+    refreshPortalLocks(getLastMainLevel());
+    save(currentLevel);
+    closeDialogue();
+  } else {
+    openDialogueRaw('portail', 'tokens insuffisants');
+    setTimeout(closeDialogue, 2200);
+  }
+};
+window._portalNo = () => closeDialogue();
 
 // ── ÉCRAN D'ACCUEIL ───────────────────────────────────────────────────────────
 const introEl   = document.getElementById('intro-screen');
@@ -53,8 +81,27 @@ const _saved = hasSave() ? loadSave() : null;
 let _pendingMode = 'new'; // 'new' | 'continue' | 'exploration'
 
 function _showLevelView() {
-  menuView.style.display    = 'none';
-  levelView.style.display   = 'flex';
+  menuView.style.display  = 'none';
+  levelView.style.display = 'flex';
+  _updateLevelDots();
+}
+
+function _updateLevelDots() {
+  document.querySelectorAll('.level-dot').forEach(dot => {
+    const level = parseInt(dot.dataset.level);
+    let clickable = false;
+    if (_pendingMode === 'exploration') {
+      clickable = true;
+    } else if (_pendingMode === 'new') {
+      clickable = level === 0;
+    } else if (_pendingMode === 'continue' && _saved) {
+      const unlocked = _saved.unlockedLevels ?? [0];
+      clickable = unlocked.includes(level) || level === 0;
+    }
+    dot.style.opacity      = clickable ? '1' : '0.22';
+    dot.style.cursor       = clickable ? 'pointer' : 'default';
+    dot.style.pointerEvents = clickable ? 'all' : 'none';
+  });
 }
 function _showMenuView() {
   levelView.style.display   = 'none';
@@ -93,7 +140,7 @@ function _updateCRTBtn() {
 }
 
 function _updateFilter() {
-  renderer.domElement.style.filter = (_crtMode && currentLevel === 4)
+  renderer.domElement.style.filter = (_crtMode && currentLevel === 5)
     ? 'contrast(0.95) saturate(1.1) brightness(1.45)'
     : 'contrast(1.10) saturate(1.0)';
 }
@@ -153,6 +200,7 @@ function _startGame(levelIndex, savedLevelCounts = null) {
     ];
     _NPC_POSITIONS.forEach(p => occupiedPositions.push(p));
     spawnAllPortals(scene, H, rr, isFreeSpot, occupiedPositions);
+    _setActiveLevel(currentLevel, getLastMainLevel());  // applique couleurs/locks après spawn
     if (savedLevelCounts) restoreFactories(savedLevelCounts);
   });
 }
@@ -162,6 +210,7 @@ function _applyExplorationPreset() {
   upgrades.dashCooldownLevel = 12;
   upgrades.glide             = true;
   document.getElementById('hud').style.display = 'none';
+  initUnlockedLevels([0, 1, 2, 3, 4, 5, 6]);  // tous les portails ouverts en exploration
 }
 
 if (_saved && btnContinue) btnContinue.style.display = 'block';
@@ -233,6 +282,7 @@ window.addEventListener('keydown', e => {
 let prevT         = 0;
 let prevDanceMode = false;
 let _prevLevel    = -1;
+let _gpSelectWas  = false;
 
 setInterval(() => { if (!isExplorationMode()) save(currentLevel); }, 30_000);
 
@@ -249,7 +299,16 @@ function loop(t) {
   updateBeat(dt);
   cueManager.update(dt);
 
+  updateGamepadMenuNav(dt);
   if (currentLevel !== 7) movePlayer(dt);
+
+  const _gp    = [...(navigator.getGamepads?.() ?? [])].find(g => g?.connected) ?? null;
+  const gpSel  = !!(_gp?.buttons[8]?.pressed);
+  if (gpSel && !_gpSelectWas && introEl.style.display === 'none') {
+    if (!isExplorationMode()) save(currentLevel);
+    introEl.style.display = 'flex';
+  }
+  _gpSelectWas = gpSel;
 
   // Animations beat — seulement en danceMode
   if (danceMode) {
@@ -266,13 +325,15 @@ function loop(t) {
   prevDanceMode = danceMode;
 
   const playerPos = getPlayer().position;
-  updatePortals(playerPos, currentLevel, (levelIndex) => loadLevel(levelIndex), dt);
-  if (currentLevel === 1) updateLevel2(dt, playerPos);
+  updatePortals(playerPos, currentLevel, (levelIndex) => loadLevel(levelIndex), _onTryUnlock, dt);
+  // Indices 1 et 3 inversés après swap level2/level4 :
+  if (currentLevel === 1) { animateMedusas(now); animateFilaments(); animateOceanFloor(now); updateSpores(dt, playerPos); }  // level4.js à l'index 1
+  if (currentLevel === 3) updateLevel2(dt, playerPos);  // level2.js à l'index 3
   updatePriest(dt, playerPos);
   if (currentLevel === 2) { animateBirds(dt); animateMoutons(dt, now); }
-  if (currentLevel === 3) { animateMedusas(now); animateFilaments(); animateOceanFloor(now); updateSpores(dt, playerPos); }
-  if (currentLevel === 4) { animateCity(now); animatePetals(dt, now); }
-  if (currentLevel === 5) { animateDesert(dt); updateDesertQuest(playerPos); }
+  // Indices 4 et 5 inversés après swap level5/level6 :
+  if (currentLevel === 4) { animateDesert(dt); updateDesertQuest(playerPos); }  // level6.js (piscine) à l'index 4
+  if (currentLevel === 5) { animateCity(now); animatePetals(dt, now); }          // level5.js (ville) à l'index 5
   updateNPCs(dt, now, playerPos);
   updateNPCProximity();
 

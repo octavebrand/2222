@@ -26,6 +26,7 @@ const DASH_FORCE    = 26;
 const DASH_FRICTION = 9;
 const DASH_CD       = 0.55;
 const JUMP_FORCE    = 8;
+const JUMP_CEIL     = 5.0;   // plafond invisible — évite de s'élever indéfiniment avec multi-sauts
 const GRAVITY_NORM  = -22;
 const GRAVITY_GLIDE = -4;
 const GLIDE_MAX     = -1.2;
@@ -57,7 +58,8 @@ let _roadHalf     = ROAD_HALF;
 let _playerLight  = null;
 
 const _keys = { left: false, right: false, up: false, down: false, shift: false, space: false };
-let _gpAWas = false, _gpBWas = false;
+let _gpAWas = false, _gpBWas = false, _gpStWas = false, _gpDismissWas = false;
+let _raceEnded = false;
 
 function _tryDash(dir) {
   if (_dashCooldown > 0) return;
@@ -89,7 +91,8 @@ function _getComboMultiplier(n) {
 }
 
 function _endRace() {
-  if (isRaceOver) return;
+  if (isRaceOver || _raceEnded) return;
+  _raceEnded = true;
   const score   = _playerDist / (_path?.totalLen ?? 1);
   const key     = `runner_record_${_circuit}`;
   const prev    = parseFloat(localStorage.getItem(key) || '0');
@@ -120,6 +123,7 @@ export function load() {
   _hitCooldown = 0; _nearMissCooldown = 0; _nearMissFlash = 0; _boostFlash = 0; _boostOverclock = 0; _elapsed = 0;
   _comboCount = 0; _shieldActive = upgrades.shieldRuns > 0; _lapCount = 0; _prevLapIdx = 0;
   _keys.left = _keys.right = _keys.up = _keys.down = _keys.shift = _keys.space = false;
+  _raceEnded = false; _gpDismissWas = false;
 
   if (_circuit === 1) {
     setDayTime(0.0 * CYCLE);
@@ -177,6 +181,14 @@ export function unload() {
 export function animateRunner(dt) {
   if (isRaceOver || !_path) return;
 
+  if (_raceEnded) {
+    const gp  = [...(navigator.getGamepads?.() ?? [])].find(g => g?.connected) ?? null;
+    const any = gp ? gp.buttons.some(b => b?.pressed) : false;
+    if (any && !_gpDismissWas) document.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space', key: ' ', bubbles: true }));
+    _gpDismissWas = any;
+    return;
+  }
+
   _elapsed += dt;
   if (_circuit === 0) updateTrackEdges(_elapsed);
 
@@ -189,11 +201,14 @@ export function animateRunner(dt) {
   const gpLX  = gp ? (Math.abs(gp.axes[0]) > 0.15 ? gp.axes[0] : 0) : 0;
   const gpLY  = gp ? (Math.abs(gp.axes[1]) > 0.15 ? gp.axes[1] : 0) : 0;
   const gpA   = !!(gp?.buttons[0]?.pressed);
-  const gpB   = !!(gp?.buttons[1]?.pressed || gp?.buttons[5]?.pressed);
+  const gpB   = !!(gp?.buttons[1]?.pressed || gp?.buttons[4]?.pressed);
   if (gpA && !_gpAWas && _jumpsLeft > 0) { _vehicleVY = JUMP_FORCE; _onGround = false; _jumpsLeft--; }
   _gpAWas = gpA;
   if (gpB && !_gpBWas) { const d = gpLX > 0.15 ? 1 : gpLX < -0.15 ? -1 : (_keys.right ? 1 : _keys.left ? -1 : 0); if (d) _tryDash(d); }
   _gpBWas = gpB;
+  const gpSt = !!(gp?.buttons[9]?.pressed);
+  if (gpSt && !_gpStWas) _endRace();
+  _gpStWas = gpSt;
 
   const braking = _keys.down || gpLY > 0.5;
   const boosting = _keys.up || gpLY < -0.5;
@@ -235,6 +250,9 @@ export function animateRunner(dt) {
     _vehicleVY += (gliding ? GRAVITY_GLIDE : GRAVITY_NORM) * dt;
     if (gliding) _vehicleVY = Math.max(_vehicleVY, GLIDE_MAX);
     _vehicleY += _vehicleVY * dt;
+    if (_vehicleY >= groundY + JUMP_CEIL) {
+      _vehicleY = groundY + JUMP_CEIL; _vehicleVY = Math.min(0, _vehicleVY);
+    }
     if (_vehicleY <= groundY) {
       _vehicleY = groundY; _vehicleVY = 0; _onGround = true;
       _jumpsLeft = 1 + upgrades.extraJumps;

@@ -1,12 +1,35 @@
 export let tokens = 100000000;
+let _peakTokens = 100000000;
+
+// ── DÉBLOCAGE PORTAILS ────────────────────────────────────────────────────────
+// Coût pour voyager VERS le niveau d'index N (one-time unlock)
+const PORTAL_PRICES = [0, 5_000, 30_000, 150_000, 750_000, 3_000_000, 2_000_000];
+//                    0  1      2       3         4         5           6=runner
+
+let _unlockedLevels = new Set([0]);  // level 0 toujours accessible
+
+export function isLevelUnlocked(idx)      { return idx === 0 || _unlockedLevels.has(idx); }
+export function getPortalUnlockPrice(idx) { return PORTAL_PRICES[idx] ?? Infinity; }
+export function getUnlockedLevels()       { return [..._unlockedLevels]; }
+export function initUnlockedLevels(arr)   { _unlockedLevels = new Set(arr ?? [0]); }
+
+export function unlockLevel(idx) {
+  if (_unlockedLevels.has(idx)) return true;
+  const price = PORTAL_PRICES[idx] ?? Infinity;
+  if (!spendTokens(price)) return false;
+  _unlockedLevels.add(idx);
+  return true;
+}
 
 export function addTokens(n) {
   tokens += n * activeMultiplier * _sporeMult * (1 + _runnerBonus);
+  if (tokens > _peakTokens) _peakTokens = tokens;
 }
 
 // Revenu passif (cubes) — spore mult plafonné via sqrt, pas de step combo
 export function addTokensPassive(n) {
   tokens += n * Math.sqrt(_sporeMult) * (1 + _runnerBonus);
+  if (tokens > _peakTokens) _peakTokens = tokens;
 }
 
 export function spendTokens(n) {
@@ -15,7 +38,13 @@ export function spendTokens(n) {
   return true;
 }
 
+export function addTokensFlat(n) {
+  tokens += n;
+  if (tokens > _peakTokens) _peakTokens = tokens;
+}
+
 export function getTokens() { return tokens; }
+export function getPeakTokens() { return _peakTokens; }
 
 // ── ACTIVE MULTIPLIER (step buff) ─────────────────────────────────────────────
 let activeMultiplier = 1;
@@ -61,6 +90,8 @@ let _runnerBonusTimer = 0;
 
 export function resetGame() {
   tokens = 0;
+  _peakTokens = 0;
+  _unlockedLevels = new Set([0]);
   Object.assign(upgrades, {
     extraJumps: 0, dashCooldownLevel: 0,
     jumpCubes: 0, dashCubes: 0,
@@ -77,7 +108,10 @@ export function resetGame() {
 
 export function _restoreFromSave(data) {
   if (data.tokens != null) tokens = data.tokens;
-  if (data.upgrades)        Object.assign(upgrades, data.upgrades);
+  if (data.peakTokens != null) _peakTokens = data.peakTokens;
+  else if (data.tokens != null) _peakTokens = data.tokens;
+  if (data.upgrades) Object.assign(upgrades, data.upgrades);
+  initUnlockedLevels(data.unlockedLevels ?? [0]);
   refreshRunnerPassive();
 }
 
@@ -118,12 +152,12 @@ export function getUpgradePrice(id, levelOverride = {}) {
   if (id === 'dashCube')         return Math.round(800  * Math.pow(1.15, levelOverride.dash ?? upgrades.dashCubes)  * Math.pow(3, upgrades.dashCubeLevel));
   if (id === 'upgradeJumpCube')  return Math.round(800  * Math.pow(4,    upgrades.jumpCubeLevel));
   if (id === 'upgradeDashCube')  return Math.round(700  * Math.pow(4,    upgrades.dashCubeLevel));
-  if (id === 'startSpeedLevel')  return Math.round(600  * Math.pow(2, upgrades.startSpeedLevel) + Math.floor(tokens * 0.025 * (upgrades.startSpeedLevel + 1)));
-  if (id === 'runnerSpeed')      return Math.round(2000 * Math.pow(2, upgrades.runnerSpeed)      + Math.floor(tokens * 0.05  * (upgrades.runnerSpeed + 1)));
-  if (id === 'lateralSpeed')     return Math.round(800  * Math.pow(2, upgrades.lateralSpeed)     + Math.floor(tokens * 0.03  * (upgrades.lateralSpeed + 1)));
-  if (id === 'candyRateLevel')   return Math.round(8000  * Math.pow(3,   upgrades.candyRateLevel));
-  if (id === 'bonusPerLapLevel') return Math.round(6000  * Math.pow(3,   upgrades.bonusPerLapLevel));
-  if (id === 'shieldRun')    return Math.max(2000,  Math.floor(tokens * 0.08));
+  if (id === 'startSpeedLevel')  return Math.round(Math.max(200, _peakTokens * 0.287 * Math.pow(1.149, upgrades.startSpeedLevel)));
+  if (id === 'runnerSpeed')      return Math.round(Math.max(200, _peakTokens * 0.287 * Math.pow(1.149, upgrades.runnerSpeed)));
+  if (id === 'lateralSpeed')     return Math.round(Math.max(200, _peakTokens * 0.287 * Math.pow(1.149, upgrades.lateralSpeed)));
+  if (id === 'candyRateLevel')   return Math.round(5000  * Math.pow(4, upgrades.candyRateLevel));
+  if (id === 'bonusPerLapLevel') return Math.round(4000  * Math.pow(4, upgrades.bonusPerLapLevel));
+  if (id === 'shieldRun')    return Math.max(2000,  Math.floor(_peakTokens * 0.08));
   if (id === 'fps')        return 10000000;
   if (id === 'wireframe')  return 30000000;
   if (id === 'cameraZoom') return upgrades.cameraZoom >= 3 ? Infinity : Math.round(2500000 * Math.pow(10, upgrades.cameraZoom));
