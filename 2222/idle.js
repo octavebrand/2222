@@ -1,5 +1,5 @@
-export let tokens = 100000000;
-let _peakTokens = 100000000;
+export let tokens = 0;
+let _peakTokens = 0;
 
 // ── DÉBLOCAGE PORTAILS ────────────────────────────────────────────────────────
 // Coût pour voyager VERS le niveau d'index N (one-time unlock)
@@ -89,8 +89,8 @@ let _runnerBonus      = 0;
 let _runnerBonusTimer = 0;
 
 export function resetGame() {
-  tokens = 10000000000;
-  _peakTokens = 10000000000;
+  tokens = 0;
+  _peakTokens = 0;
   _unlockedLevels = new Set([0]);
   Object.assign(upgrades, {
     extraJumps: 0, dashCooldownLevel: 0,

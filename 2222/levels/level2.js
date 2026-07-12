@@ -9,6 +9,7 @@ import * as catchGame      from '../minigames/catch.js';
 import * as memoryGame     from '../minigames/memory.js';
 import * as wireframeGame  from '../minigames/wireframe.js';
 import { openTerminus, isTerminusOpen } from '../minigames/terminus.js';
+import { addTokens, showFlash } from '../idle.js';
 
 export const atmosphere = {
   fogColor:     0x223355,
@@ -260,10 +261,8 @@ export function freeAllGhosts(candyReward) {
   _mainCage = null;
   for (const gh of _ghosts) gh.freed = true;
   if (candyReward > 0) {
-    import('../idle.js').then(({ addTokens, showFlash }) => {
-      addTokens(candyReward);
-      showFlash(`+${candyReward} tokens !`, true);
-    });
+    addTokens(candyReward);
+    showFlash(`+${candyReward} tokens !`, true);
   }
 }
 

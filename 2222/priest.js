@@ -3,6 +3,7 @@ import { scene, rr } from './world.js';
 import { activeHeightFn, currentLevel } from './levelManager.js';
 import { openDialogue } from './npc.js';
 import { markPriestCaptured, isPriestCaptured } from './questState.js';
+import { freeAllGhosts } from './levels/level2.js';
 
 const LINES = [
   'Je les aimais... je voulais juste... les garder...',
@@ -100,7 +101,7 @@ function _onCatch() {
     onDialogueEnd: () => {
       _cleanup();
       if (allDone) {
-        import('./levels/level2.js').then(m => m.freeAllGhosts(50000));
+        freeAllGhosts(50000);
       }
     },
   };
