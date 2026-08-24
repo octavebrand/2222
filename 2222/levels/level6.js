@@ -3,7 +3,10 @@ import { scene, rr, occupiedPositions, enableShadows } from '../world.js';
 import { terrainMesh_ } from '../world.js';
 import { setDayTime, CYCLE, dayTime } from '../sky.js';
 import { npcs, openDialogueRaw, closeDialogue } from '../npc.js';
-import { addTokens, spendTokens, getTokens } from '../idle.js';
+import { addData, spendData, getData } from '../idle.js';
+import { triggerMonologue, clearAmbientPool } from '../monologue.js';
+import { initSonar, disposeSonar, addSonarTextNodes } from '../minigames/sonar.js';
+import { makeBuriedSphere, removeVestige } from '../vestiges.js';
 
 // ── TERRAIN ───────────────────────────────────────────────────────────────────
 function _rawH(x, z) {
@@ -74,6 +77,8 @@ let   _origTerrainMat = null;
 let   _moonMesh  = null;
 let   _moonLight = null;
 let   _riadNPC   = null;
+let   _sphere1NPC = null;
+let   _sphere3NPC = null;
 
 // ── QUÊTE CAVERNE ─────────────────────────────────────────────────────────────
 const _PASSWORDS = ['BARAKAH', 'MAKTOUB', 'TARIQAH', 'KHALIFA'];
@@ -466,7 +471,7 @@ export function animateDesert(dt) {
     // Récompense candies au premier passage dans la caverne
     if (!_treasureCollected && _playerPos && _portalPos) {
       const dx = _playerPos.x - _portalPos.x, dz = _playerPos.z - _portalPos.z;
-      if (dx * dx + dz * dz < 5 * 5) { _treasureCollected = true; addTokens(500000); }
+      if (dx * dx + dz * dz < 5 * 5) { _treasureCollected = true; addData(500000); }
     }
 
     // Portail → level 8
@@ -876,7 +881,7 @@ function _showPasswordChoices() {
       _questPhase = 'cave_open';
       if (_caveNPC) { const ni = npcs.indexOf(_caveNPC); if (ni >= 0) npcs.splice(ni, 1); }
     } else {
-      spendTokens(getTokens());
+      spendData(getData());
     }
   };
 
@@ -1064,6 +1069,24 @@ export function updateDesertQuest(playerPos) {
 }
 
 export function load() {
+  triggerMonologue('Région aride. Population nomade. Les transmissions locales contiennent des structures inhabituelles.', 'l6_arrival');
+  initSonar({
+    heightFn,
+    color: 0xFFAA44,
+    nodes: [
+      { x:  35, z: -22, text: 'Couche sédimentaire ancienne. Traces d\'occupation. Civilisation non-identifiée. Présence confirmée il y a au moins 4000 ans.', reward: 1600 },
+      { x: -30, z:  40, text: 'Amplitude thermique : 48°C en 12 heures. Les capteurs enregistrent aux limites opérationnelles. Fonctionnement nominal.', reward: 1600 },
+      { x:  48, z:  15, text: 'Formation dunaire en spirale. Géométrie non-aléatoire. Indice probable de structure sous-jacente. À investiguer.', reward: 1600 },
+      { x: -18, z: -50, text: 'L\'oasis contient de l\'eau potable. Microorganismes présents. Le désert conserve ce dont il a besoin.', reward: 1600 },
+    ],
+  });
+  addSonarTextNodes([
+    'Le sable efface les traces. Ce que j\'enregistre ici n\'existera plus demain.',
+    'Les nomades parlent en acrostiches. Quelqu\'un leur a appris à cacher des messages.',
+    'L\'oasis existe. Je l\'ai vérifiée. Trois fois.',
+    'La grotte attend. Je n\'ai pas encore les codes.',
+    'Chaleur : extrême. Capteurs : nominaux. Rapport : en cours.',
+  ]);
   setDayTime(0.42 * CYCLE);
   _origTerrainMat       = terrainMesh_.material;
   terrainMesh_.material = new THREE.MeshBasicMaterial({ visible: false });
@@ -1083,9 +1106,13 @@ export function load() {
   buildMinaret();
   buildCaveEntrance();
   buildMoon();
+  _sphere1NPC = makeBuriedSphere( 22,  18, heightFn, 'Rainmember. An 2382');
+  _sphere3NPC = makeBuriedSphere( 40, -35, heightFn, 'Préservons le nouveau monde');
 }
 
 export function unload() {
+  clearAmbientPool();
+  disposeSonar();
   closeDialogue();
   delete window.__caveChoose; delete window.__caveConfirm; delete window.__caveBack;
 
@@ -1114,4 +1141,6 @@ export function unload() {
   if (_moonLight)   { scene.remove(_moonLight); _moonLight = null; }
   if (_riadNPC)     { _riadNPC.mesh.traverse(c => { _dispose(c); }); scene.remove(_riadNPC.mesh); _riadNPC = null; }
   if (_touaregNPC)  { _touaregNPC.mesh.traverse(c => { _dispose(c); }); scene.remove(_touaregNPC.mesh); _touaregNPC = null; }
+  removeVestige(_sphere1NPC); _sphere1NPC = null;
+  removeVestige(_sphere3NPC); _sphere3NPC = null;
 }

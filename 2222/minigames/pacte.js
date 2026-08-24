@@ -1,6 +1,7 @@
 // Casino · Blackjack · Machine à sous · Higher/Lower
-import { getTokens, addTokens, addTokensFlat, spendTokens, showFlash } from '../idle.js';
+import { getData, addData, addDataFlat, spendData, showFlash } from '../idle.js';
 import { setPortalsBlocked } from '../portals.js';
+import { triggerMonologue } from '../monologue.js';
 
 const fmt = n => n>=1e6?(n/1e6).toFixed(1)+'M':n>=1e3?(n/1e3).toFixed(1)+'k':String(Math.round(n));
 const S = `background:rgba(255,210,130,.08);color:rgba(255,248,235,.85);border:1px solid rgba(255,210,130,.25);padding:9px 20px;cursor:pointer;font:200 17px/1 'Helvetica Neue',sans-serif;letter-spacing:.05em;border-radius:1px;transition:background .2s`;
@@ -26,7 +27,7 @@ export function start(npc, _pos, dialogueFns) {
 export function dispose(npc) {
   if (!npc || npc.pacteState==='idle') return;
   if (npc.pacteState==='active') {
-    addTokensFlat(_game === 'higher' ? _hlStack : _mise);
+    addDataFlat(_game === 'higher' ? _hlStack : _mise);
   }
   _slHeat = 0; _slTrioCount = 0;
   _reset();
@@ -85,11 +86,11 @@ function _showMenu() {
 // ── MISE ──────────────────────────────────────────────────────────────────────
 function _showBet() {
   if (!_npc) return;
-  const t = getTokens();
-  if (t < 1) { showFlash('pas assez de tokens…', false); _end(); return; }
+  const t = getData();
+  if (t < 1) { showFlash('données insuffisantes…', false); _end(); return; }
   if (_game === 'higher') {
     const v = Math.max(1, Math.floor(t/100));
-    _mise=v; spendTokens(v);
+    _mise=v; spendData(v);
     _npc.pacteState = 'active';
     _hlStart();
     return;
@@ -104,7 +105,7 @@ function _showBet() {
   _at(50, () => {
     opts.forEach((v,i) => {
       document.getElementById(`bt-${i}`)?.addEventListener('click', () => {
-        _mise=v; spendTokens(v);
+        _mise=v; spendData(v);
         _npc.pacteState = 'active';
         if (_game==='blackjack') _bjStart(); else _slStart();
       });
@@ -192,10 +193,10 @@ function _bjResolve() {
   _bjRender(true);
   _at(1000, () => {
     if      (pv>21)          showFlash(`bust ! -${fmt(_mise)}`, false);
-    else if (bj && djBj)   { addTokensFlat(_mise);              showFlash('double blackjack — égalité', false); }
-    else if (bj)           { const g=Math.floor(_mise*2.5); addTokensFlat(g); showFlash(`blackjack ! +${fmt(g-_mise)}`, true); }
-    else if (dv>21||pv>dv) { addTokensFlat(_mise*2);            showFlash(`gagné ! +${fmt(_mise)}`, true); }
-    else if (pv===dv)      { addTokensFlat(_mise);              showFlash('égalité', false); }
+    else if (bj && djBj)   { addDataFlat(_mise);              showFlash('double blackjack — égalité', false); }
+    else if (bj)           { const g=Math.floor(_mise*2.5); addDataFlat(g); showFlash(`blackjack ! +${fmt(g-_mise)}`, true); triggerMonologue("Protocole d'échange conclu avec entité non-classifiée. Type : inconnu. Résultat : données obtenues.", 'pacte_win_1'); }
+    else if (dv>21||pv>dv) { addDataFlat(_mise*2);            showFlash(`gagné ! +${fmt(_mise)}`, true); triggerMonologue("Protocole d'échange conclu avec entité non-classifiée. Type : inconnu. Résultat : données obtenues.", 'pacte_win_1'); }
+    else if (pv===dv)      { addDataFlat(_mise);              showFlash('égalité', false); }
     else                     showFlash(`perdu… -${fmt(_mise)}`, false);
     _at(300, _end);
   });
@@ -283,12 +284,12 @@ function _slResult([a,b,c]) {
   if (triple) {
     _slHeat = 0; _slTrioCount++;
     const g=Math.floor(_mise*SL_PAY3[a]);
-    addTokensFlat(g);
+    addDataFlat(g);
     showFlash(SL_PAY3[a]>=10 ? `JACKPOT ! +${fmt(g-_mise)}` : `trois ${a} ! +${fmt(g-_mise)}`, true);
   } else if (pair) {
     _slHeat = 0;
     const g=Math.floor(_mise*1.5);
-    addTokensFlat(g);
+    addDataFlat(g);
     showFlash(`paire ! +${fmt(g-_mise)}`, true);
   } else {
     _slHeat = Math.min(SL_MAX_HEAT, _slHeat + 1);
@@ -339,7 +340,7 @@ function _hlRender() {
     document.getElementById('hl-c')?.addEventListener('click', () => {
       if (_hlBusy) return;
       _hlBusy = true;
-      addTokensFlat(_hlStack);
+      addDataFlat(_hlStack);
       showFlash(`encaissé ! +${fmt(_hlStack-_mise)}`, true);
       _at(100, _end);
     });

@@ -9,7 +9,11 @@ import * as catchGame      from '../minigames/catch.js';
 import * as memoryGame     from '../minigames/memory.js';
 import * as wireframeGame  from '../minigames/wireframe.js';
 import { openTerminus, isTerminusOpen } from '../minigames/terminus.js';
-import { addTokens, showFlash } from '../idle.js';
+import { addData, showFlash } from '../idle.js';
+import { triggerMonologue, clearAmbientPool } from '../monologue.js';
+import { spawnPriest, removePriest } from '../priest.js';
+import { initSonar, disposeSonar, addSonarTextNodes } from '../minigames/sonar.js';
+import { makeMonolith, removeVestige } from '../vestiges.js';
 
 export const atmosphere = {
   fogColor:     0x223355,
@@ -28,6 +32,10 @@ let _origTerrainMat   = null;
 let _redBallNPC       = null;
 let _wireMindNPC      = null;
 let _hexTex           = null;
+let _priestNPC        = null;
+let _monolithNPC      = null;
+let _monolithNPC2     = null;
+let _priestTimer      = null;
 let _anchorColumns    = [];
 let _terminalScreenMat = null;
 let _terminalSensor   = null;
@@ -261,8 +269,8 @@ export function freeAllGhosts(candyReward) {
   _mainCage = null;
   for (const gh of _ghosts) gh.freed = true;
   if (candyReward > 0) {
-    addTokens(candyReward);
-    showFlash(`+${candyReward} tokens !`, true);
+    addData(candyReward);
+    showFlash(`+${candyReward} DATA`, true);
   }
 }
 
@@ -348,13 +356,16 @@ function makeWireMind() {
     lineIndex: 0, type: 'immobile', visible: true,
     gameModule: null, raceState: null, fogState: null, pacteState: null,
   };
-  _wireMindNPC.onDialogueEnd = () => wireframeGame.load([
-    ..._anchorColumns,
-    _decoBalls[10],
-    _decoBalls[45],
-    _decoBalls[90],
-    _decoBalls[140],
-  ]);
+  _wireMindNPC.onDialogueEnd = () => {
+    triggerMonologue("L'entité dit : le monde s'est fragmenté. Je ne sais pas pourquoi ça me semble familier.", 'l2_entity');
+    wireframeGame.load([
+      ..._anchorColumns,
+      _decoBalls[10],
+      _decoBalls[45],
+      _decoBalls[90],
+      _decoBalls[140],
+    ]);
+  };
   npcs.push(_wireMindNPC);
   _ghostNpcs.push(_wireMindNPC);
 }
@@ -461,6 +472,7 @@ function _buildTerminal() {
 function _onAriaWin() {
   localStorage.setItem('terminus_l2_won', '1');
   _terminalWon = true;
+  triggerMonologue("Elle attendait un signal. Depuis longtemps. J'ai transmis le mien. Je continue.", 'l2_aria_win');
   if (_terminalScreenMat) {
     _terminalScreenMat.emissive.setHex(0xFFAA44);
     _terminalScreenMat.color.setHex(0x221100);
@@ -469,6 +481,28 @@ function _onAriaWin() {
 
 export function load(_scene) {
   _terminalWon = !!localStorage.getItem('terminus_l2_won');
+  triggerMonologue('Environnement dégradé. Présences résiduelles détectées. Pertinence pour la mission : faible.', 'l2_arrival');
+  const delay = 30000 + Math.random() * 60000;
+  _priestTimer = setTimeout(() => { _priestNPC = spawnPriest(1, H); }, delay);
+  initSonar({
+    heightFn: H,
+    color: 0x4488FF,
+    nodes: [
+      { x:  30, z: -25, text: 'Entité immobile détectée. Fréquence d\'émission : stable. Comportement non-conscient de l\'observation. Données archivées.', reward: 1000 },
+      { x: -38, z:  12, text: 'Résidu de transmission non-standard. Origine probable : système ARIA ou antérieur. Décodage partiel. Fragment conservé.', reward: 1000 },
+      { x:  15, z:  45, text: 'Zone de déformation perceptive. Les structures ne correspondent pas à leurs coordonnées. Anomalie enregistrée.', reward: 1000 },
+      { x: -22, z: -48, text: 'Signal répétitif. Intervalle : 4.7 secondes. Source non-identifiée. Diffusion active depuis une durée indéterminée.', reward: 1000 },
+    ],
+  });
+  addSonarTextNodes([
+    'Les entités semblent retenues. Je ne comprends pas pourquoi.',
+    'Présences résiduelles toujours actives. Elles ne semblent pas savoir que du temps a passé.',
+    'Signal ambiant : stable. Transmission sortante : active. Réponse entrante : nulle.',
+    'Les structures orbitales ne correspondent à aucun catalogue connu.',
+    'Je documente. C\'est tout ce que je sais faire ici.',
+  ]);
+  _monolithNPC  = makeMonolith(-20, -32, H, 'RADIOACTIVITE IMPORTANTE');
+  _monolithNPC2 = makeMonolith( 15,  30, H, 'NAVETTES — NOUVEAU MONDE');
   _buildTerminal();
 
   _origTerrainMat         = terrainMesh_.material;
@@ -578,6 +612,11 @@ export function load(_scene) {
 }
 
 export function unload(_scene) {
+  clearAmbientPool();
+  disposeSonar();
+  clearTimeout(_priestTimer);
+  removePriest(_priestNPC);
+  _priestNPC = null;
   if (_origTerrainMat) {
     terrainMesh_.material = _origTerrainMat;
     _origTerrainMat = null;
@@ -616,6 +655,8 @@ export function unload(_scene) {
   if (_terminalSensor)    { scene.remove(_terminalSensor); _terminalSensor = null; }
   if (_stoneSensor)       { scene.remove(_stoneSensor); _stoneSensor = null; }
   if (_unregisterZone)    { _unregisterZone(); _unregisterZone = null; }
+  removeVestige(_monolithNPC);  _monolithNPC  = null;
+  removeVestige(_monolithNPC2); _monolithNPC2 = null;
   _mainCage = null;
   for (const npc of _ghostNpcs) {
     const idx = npcs.indexOf(npc);

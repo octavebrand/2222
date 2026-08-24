@@ -5,6 +5,9 @@ import { makeTemple, makeStairway } from '../objects.js';
 import { makeSeaCreature, makeSporeWisp } from '../npc.js';
 import * as pacte  from '../minigames/pacte.js';
 import { initSpores, disposeSpores, FIELD_CX, FIELD_CZ, FIELD_R } from '../minigames/spores.js';
+import { triggerMonologue, clearAmbientPool } from '../monologue.js';
+import { initSonar, disposeSonar, addSonarTextNodes } from '../minigames/sonar.js';
+import { makeBuriedSphere, removeVestige } from '../vestiges.js';
 import { scatterRocks, scatterGrass,
          scatterAmphoras, scatterFilaments,
          scatterSeaweed, scatterBubbles, scatterPlankton } from '../vegetation.js';
@@ -48,6 +51,7 @@ let _medusaTentacleMesh = null;
 const _medusaData       = [];
 const _ambientLights    = [];
 let _seaCreatureNPC     = null;
+let _sphereNPC          = null;
 let _sporeWispNPC       = null;
 
 // ── HELPERS LOCAUX ────────────────────────────────────────────────────────────
@@ -225,6 +229,25 @@ function buildTerrain() {
 
 // ── LOAD ──────────────────────────────────────────────────────────────────────
 export function load(_scene) {
+  triggerMonologue('Profondeur maximale atteinte. Visibilité critique. La créature ne communique pas. Elle me regarde quand même.', 'l4_arrival');
+  initSonar({
+    heightFn: H4,
+    color: 0x00DDFF,
+    nodes: [
+      { x:  20, z: -35, text: 'Réseau bioluminescent coordonné. Les organismes synchronisent leurs émissions. Protocole de communication : en cours d\'analyse.', reward: 600 },
+      { x: -30, z:  20, text: 'Pression stabilisée anormalement à cette profondeur. Source de l\'équilibre : inconnue. Capteurs dans les limites.', reward: 600 },
+      { x:  40, z:  30, text: 'Structure immergée d\'origine non-naturelle. Colonisée. Fonction d\'origine : indéterminée. Ajouté au rapport.', reward: 600 },
+      { x: -25, z: -40, text: 'Courant thermique ascendant à +14°C. Organismes concentrés autour de la source. Zone d\'intérêt confirmée.', reward: 600 },
+    ],
+  });
+  addSonarTextNodes([
+    'Pression atmosphérique anormale. Adaptation en cours.',
+    'Les organismes bioluminescents émettent des patterns réguliers. Classification impossible.',
+    'Je transmets. Toujours. Le signal traverse l\'eau sans problème.',
+    'Aucun référentiel architectural ici. Ce monde se construit autrement.',
+    'Les spores ont une forme d\'existence fascinante.',
+  ]);
+  _sphereNPC = makeBuriedSphere(-12, 18, H4, 'Je n\'ai plus aucun espoir. Ce monde est mort.');
   _origTerrainMat        = terrainMesh_.material;
   terrainMesh_.material  = new THREE.MeshBasicMaterial({ visible: false });
   _terrainMesh           = buildTerrain();
@@ -333,6 +356,8 @@ function disposeGroup(obj) {
 
 // ── UNLOAD ────────────────────────────────────────────────────────────────────
 export function unload(_scene) {
+  clearAmbientPool();
+  disposeSonar();
   if (_unregFarm) { _unregFarm(); _unregFarm = null; }
   if (_origTerrainMat) { terrainMesh_.material = _origTerrainMat; _origTerrainMat = null; }
   if (_terrainMesh) { disposeObject(_terrainMesh); scene.remove(_terrainMesh); _terrainMesh = null; }
@@ -388,6 +413,7 @@ export function unload(_scene) {
     _sporeWispNPC = null;
   }
 
+  removeVestige(_sphereNPC); _sphereNPC = null;
   occupiedPositions.length = 0;
 }
 

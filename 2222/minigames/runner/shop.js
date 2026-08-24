@@ -1,4 +1,4 @@
-import { getTokens, getUpgradePrice, upgrades, buyUpgrade } from '../../idle.js';
+import { getData, getUpgradePrice, upgrades, buyUpgrade } from '../../idle.js';
 
 const ROMAN = ['I','II','III','IV','V','VI','VII','VIII','IX','X'];
 function fmt(n) { return n === Infinity ? '∞' : String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ' '); }
@@ -13,7 +13,7 @@ const ITEMS = [
   // Consommables
   { id: 'shieldRun',        label: 'BOUCLIER',           sub: 'absorbe 1 collision',        section: 'CONSOMMABLES', lvl: () => upgrades.shieldRuns > 0 ? `×${upgrades.shieldRuns}` : '' },
   // Revenus
-  { id: 'candyRateLevel',   label: 'TAUX TOKENS',        sub: '×1.5 sur base par niveau',   section: 'REVENUS',     lvl: () => ROMAN[upgrades.candyRateLevel] ?? upgrades.candyRateLevel },
+  { id: 'dataRateLevel',    label: 'TAUX DATA',           sub: '×1.5 sur base par niveau',   section: 'REVENUS',     lvl: () => ROMAN[upgrades.dataRateLevel] ?? upgrades.dataRateLevel },
   { id: 'bonusPerLapLevel', label: 'BONUS LAP',          sub: '×1.5 sur record par niveau', section: '',            lvl: () => ROMAN[upgrades.bonusPerLapLevel] ?? upgrades.bonusPerLapLevel },
 ];
 
@@ -47,8 +47,8 @@ function _makeEl() {
 }
 
 function _refresh() {
-  const c = getTokens();
-  document.getElementById('rshop-balance').textContent = `${fmt(Math.floor(c))} tokens`;
+  const c = getData();
+  document.getElementById('rshop-balance').textContent = `${fmt(Math.floor(c))} DATA`;
   document.querySelectorAll('.rshop-item').forEach(item => {
     const id = item.dataset.id;
     const price = getUpgradePrice(id);

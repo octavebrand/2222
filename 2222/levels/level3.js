@@ -4,7 +4,11 @@ import { makeTree } from '../objects.js';
 import { scatterGrass, scatterFerns, scatterRocks } from '../vegetation.js';
 import { dayTime, CYCLE } from '../sky.js';
 import { npcs } from '../npc.js';
-import { addTokens, getTokens } from '../idle.js';
+import { addData, getData } from '../idle.js';
+import { triggerMonologue, clearAmbientPool } from '../monologue.js';
+import { spawnPriest, removePriest } from '../priest.js';
+import { initSonar, disposeSonar, addSonarTextNodes } from '../minigames/sonar.js';
+import { makeMonolith, makeBuriedSphere, removeVestige } from '../vestiges.js';
 
 // ── HAUTEUR LOCALE — île de Madère ────────────────────────────────────────────
 let _p1 = 0, _p2 = 0, _p3 = 0, _p4 = 0;
@@ -47,6 +51,10 @@ export const atmosphere = {
 // ── STATE ─────────────────────────────────────────────────────────────────────
 let _terrainMesh    = null;
 let _origTerrainMat = null;
+let _priestNPC  = null;
+let _monolithNPC = null;
+let _sphereNPC   = null;
+let _priestTimer = null;
 const _treeObjects  = [];
 let _grassMesh      = null;
 let _fernsMeshes    = [];
@@ -177,7 +185,7 @@ function _spawnFlocks() {
         npc.onDialogueEnd = () => {
           if (npc.lineIndex === 2 && !_crossRobbed) {
             _crossRobbed = true;
-            addTokens(-Math.floor(getTokens() / 4));
+            addData(-Math.floor(getData() / 4));
           }
         };
         _crossNPC = npc;
@@ -324,6 +332,28 @@ function disposeGroup(obj) {
 
 // ── LOAD ──────────────────────────────────────────────────────────────────────
 export function load(_scene) {
+  triggerMonologue('Faune locale détectée. Espèces non-répertoriées. Comportement : errance pacifique.', 'l3_arrival');
+  const delay = 30000 + Math.random() * 60000;
+  _priestTimer = setTimeout(() => { _priestNPC = spawnPriest(2, H3); }, delay);
+  initSonar({
+    heightFn: H3,
+    color: 0xFF88AA,
+    nodes: [
+      { x:  32, z: -20, text: 'Espèce aviaire non-répertoriée. Vol synchronisé. Communication par modulation de fréquence. Données ajoutées.', reward: 800 },
+      { x: -28, z:  35, text: 'Végétation à bioluminescence partielle. Mécanisme inconnu. Corrélation avec les conditions lumineuses : non-confirmée.', reward: 800 },
+      { x:  45, z:  18, text: 'Formation rocheuse atypique. Composition : proche du basalte terrestre. Présence de strates inexpliquées. Archivé.', reward: 800 },
+      { x: -15, z: -50, text: 'Mammifère quadrupède. Pelage bioluminescent. Aucune réaction à la présence de la sonde. Note enregistrée.', reward: 800 },
+    ],
+  });
+  addSonarTextNodes([
+    'Les créatures volantes suivent des trajectoires circulaires. Protocole inconnu.',
+    'Lumière ici différente. Note sans valeur opérationnelle. Enregistrée quand même.',
+    'Les troupeaux ne fuient pas. Ils m\'observent.',
+    'Aucune trace d\'infrastructure. La nature a tout récupéré.',
+    'Le vieillard m\'a parlé comme si j\'étais attendue.',
+  ]);
+  _monolithNPC = makeMonolith(20, -22, H3, 'SECTEUR 4 — EAU POTABLE JUSQU\'AU 15');
+  _sphereNPC   = makeBuriedSphere(-28, 15, H3, 'Elle voulait qu\'on garde les noyaux.');
   _reseedTerrain();
   _origTerrainMat = terrainMesh_.material;
   terrainMesh_.material = new THREE.MeshBasicMaterial({ visible: false });
@@ -557,6 +587,11 @@ export function animateMoutons(dt, now) {
 
 // ── UNLOAD ────────────────────────────────────────────────────────────────────
 export function unload(_scene) {
+  clearAmbientPool();
+  disposeSonar();
+  clearTimeout(_priestTimer);
+  removePriest(_priestNPC);
+  _priestNPC = null;
   if (_origTerrainMat) {
     terrainMesh_.material = _origTerrainMat;
     _origTerrainMat = null;
@@ -600,7 +635,8 @@ export function unload(_scene) {
   }
   if (_crossSensor) { scene.remove(_crossSensor); _crossSensor = null; }
   _crossRobbed = false;
-
+  removeVestige(_monolithNPC); _monolithNPC = null;
+  removeVestige(_sphereNPC);   _sphereNPC   = null;
 
   _treeObjects.length = 0;
   _rocksMesh          = null;

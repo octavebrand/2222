@@ -2,7 +2,8 @@
 import * as THREE from 'three';
 import { scene, rr } from '../world.js';
 import { activeHeightFn } from '../levelManager.js';
-import { addTokens, showFlash, upgrades } from '../idle.js';
+import { addData, showFlash, upgrades } from '../idle.js';
+import { triggerMonologue } from '../monologue.js';
 import { createHudSlot, removeHudSlot } from './index.js';
 import { setPortalsBlocked } from '../portals.js';
 
@@ -121,8 +122,9 @@ function _updateHud(npc) {
 function _onSuccess(npc) {
   _end(npc);
   const reward = Math.pow(2, upgrades.dashCooldownLevel) * 10 * (npc.fogLevel + 1) * (npc.fogSeries + 1);
-  addTokens(reward);
+  addData(reward);
   showFlash(`+${reward} ✦`, true);
+  triggerMonologue('Anomalie perceptive enregistrée. Le terrain se transforme sous certaines fréquences. Données ajoutées.');
   npc.fogLevel++;
   if (npc.fogLevel >= FOG_MAX_LEVEL) { npc.fogLevel = 0; npc.fogSeries++; }
 }

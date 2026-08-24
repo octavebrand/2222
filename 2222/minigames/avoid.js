@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { scene, rr } from '../world.js';
 import { activeHeightFn } from '../levelManager.js';
-import { getTokens, addTokens, showFlash } from '../idle.js';
+import { getData, addData, showFlash } from '../idle.js';
 import { calcCandyReward, fmtNumber, createHudSlot, removeHudSlot } from './index.js';
 import { setPortalsBlocked } from '../portals.js';
 
@@ -125,8 +125,8 @@ function _clearZones() {
 
 function _onSuccess(npc) {
   _end(npc);
-  const reward = calcCandyReward(getTokens(), npc.avoidLevel, 0);
-  addTokens(reward);
+  const reward = calcCandyReward(getData(), npc.avoidLevel, 0);
+  addData(reward);
   showFlash(`survécu !  +${fmtNumber(reward)}`, true);
   npc.avoidLevel++;
 }

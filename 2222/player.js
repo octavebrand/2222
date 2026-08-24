@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { scene, camera, renderer, BOUND, lerp } from './world.js';
 import { activeHeightFn } from './levelManager.js';
 import { beatImpulse } from './beat.js';
-import { addTokens, upgrades, isShopOpen, getSpeedBuff, getJumpBuff } from './idle.js';
+import { addData, upgrades, isShopOpen, getSpeedBuff, getJumpBuff } from './idle.js';
+import { getSonarSpeedMult, getSonarJumpMult } from './minigames/sonar.js';
 import { resolvePosition } from './collision.js';
 
 export let gameStarted = false;
@@ -257,7 +258,7 @@ function triggerDash() {
     dashCooldown = 0.45 * Math.pow(0.8, upgrades.dashCooldownLevel);
     dashDirX     = lastMoveX;
     dashDirZ     = lastMoveZ;
-    addTokens(1);
+    addData(1);
   }
 }
 
@@ -315,10 +316,10 @@ export function movePlayer(dt) {
   if ((spaceDown && !spaceWasDown) || touchJump) {
     if (touchJump) { touchJump = false; touchJumpActive = true; }
     if (jumpsLeft > 0) {
-      velocityY  = 8;
+      velocityY  = 8 * getSonarJumpMult();
       isOnGround = false;
       jumpsLeft--;
-      addTokens(1);
+      addData(1);
     }
   }
   spaceWasDown = spaceDown;
@@ -346,8 +347,8 @@ export function movePlayer(dt) {
       player.position.z = Math.max(-BOUND, Math.min(BOUND, player.position.z + dashDirZ * SPEED * 8 * easing * dt));
     }
   } else if (rawLen > 0.02) {
-    player.position.x = Math.max(-BOUND, Math.min(BOUND, player.position.x + tX * SPEED * getSpeedBuff() * dt));
-    player.position.z = Math.max(-BOUND, Math.min(BOUND, player.position.z + tZ * SPEED * getSpeedBuff() * dt));
+    player.position.x = Math.max(-BOUND, Math.min(BOUND, player.position.x + tX * SPEED * getSpeedBuff() * getSonarSpeedMult() * dt));
+    player.position.z = Math.max(-BOUND, Math.min(BOUND, player.position.z + tZ * SPEED * getSpeedBuff() * getSonarSpeedMult() * dt));
   }
 
   // ── COLLISION BÂTIMENTS ─────────────────────────────────────────────────────

@@ -2,8 +2,8 @@
 import * as THREE from 'three';
 import { scene, rr } from '../world.js';
 import { npcs }       from '../npc.js';
-import { getTokens, addTokens, showFlash, setShopOpen,
-         activateTokensMult, activateSpeedBuff, activateJumpBuff } from '../idle.js';
+import { getData, addData, showFlash, setShopOpen,
+         activateDataMult, activateSpeedBuff, activateJumpBuff } from '../idle.js';
 import { fmtNumber } from './index.js';
 
 // ── 12 TYPES DE SPORES ────────────────────────────────────────────────────────
@@ -565,8 +565,8 @@ function _fmtDur(s) {
 export function rewardDesc(reward) {
   if (!reward) return '';
   switch (reward.type) {
-    case 'tokensMult': return `×${reward.multi} tokens · ${_fmtDur(reward.duration)}`;
-    case 'tokensGain': return `+${Math.round(reward.pct * 100)}% tokens actuels`;
+    case 'tokensMult': return `×${reward.multi} DATA · ${_fmtDur(reward.duration)}`;
+    case 'tokensGain': return `+${Math.round(reward.pct * 100)}% DATA actuels`;
     case 'speedBuff':  return `vitesse ×${reward.multi} · ${_fmtDur(reward.duration)}`;
     case 'jumpBuff':   return `double saut · ${_fmtDur(reward.duration)}`;
     case 'worldFx':    return `effet monde · ${_fmtDur(reward.duration)}`;
@@ -585,12 +585,12 @@ function _fallbackDef(combo) {
 function _applyReward(reward) {
   switch (reward.type) {
     case 'tokensMult':
-      activateTokensMult(reward.multi, reward.duration);
-      showFlash(`×${reward.multi} tokens · ${_fmtDur(reward.duration)}`, true);
+      activateDataMult(reward.multi, reward.duration);
+      showFlash(`×${reward.multi} DATA · ${_fmtDur(reward.duration)}`, true);
       break;
     case 'tokensGain': {
-      const gain = Math.floor(getTokens() * reward.pct);
-      addTokens(gain); showFlash(`+${fmtNumber(gain)} tokens`, true); break;
+      const gain = Math.floor(getData() * reward.pct);
+      addData(gain); showFlash(`+${fmtNumber(gain)} DATA`, true); break;
     }
     case 'speedBuff':
       activateSpeedBuff(reward.multi, reward.duration);
@@ -605,7 +605,7 @@ function _applyReward(reward) {
     case 'unlockSlot': {
       const tgt = _creatures.find(c => c.slots.length < 3);
       if (tgt) { tgt.slots.push({ combo: null, growStart: null, growDuration: null, reward: null, excMesh: null, mature: false, excX: 0, excY: 0, excZ: 0, accelCount: 0 }); showFlash(`${tgt.npc.name} + slot`, true); }
-      else { addTokens(Math.floor(getTokens() * 0.5)); showFlash('+50% tokens', true); }
+      else { addData(Math.floor(getData() * 0.5)); showFlash('+50% DATA', true); }
       break;
     }
     case 'sporeRare':

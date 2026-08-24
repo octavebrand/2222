@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { scene, rr, renderer } from '../world.js';
 import { skyMesh, sun, ambLight, hemiLight, sunDisc, sunHalo } from '../sky.js';
-import { getTokens, addTokens } from '../idle.js';
+import { getData, addData } from '../idle.js';
+import { triggerMonologue } from '../monologue.js';
 
 export function swapTrees() {}
 
@@ -88,14 +89,15 @@ function _endMinigame() {
   _mgExiting = true;
   _clearGems();
 
-  const multiplier = getTokens() * 0.015;
+  const multiplier = getData() * 0.015;
   const earned     = Math.floor(_mgScore * multiplier);
-  addTokens(earned);
+  addData(earned);
+  triggerMonologue(`${_mgScore} échantillons minéraux collectés. Composition géologique ajoutée au rapport.`, 'cave_win_1');
 
   const fmt = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
   document.getElementById('cave-hud').style.display       = 'none';
   document.getElementById('cave-result-score').textContent   = `${_mgScore} gemmes collectées`;
-  document.getElementById('cave-result-candies').textContent = `+ ${fmt(earned)} tokens`;
+  document.getElementById('cave-result-candies').textContent = `+ ${fmt(earned)} DATA`;
   document.getElementById('cave-result').style.display    = 'block';
 
   setTimeout(() => {

@@ -1,4 +1,4 @@
-import { getTokens, getUpgradePrice, upgrades,
+import { getData, getUpgradePrice, upgrades,
          buyUpgrade, setShopOpen } from './idle.js';
 import { getSporeInventory, SPORE_TYPES, getCatalogue, rewardDesc } from './minigames/spores.js';
 import { spawnFactory, getCubeCountsByLevel, getSynergyMultiplier, getSynergyLevelCount } from './factories.js';
@@ -8,14 +8,21 @@ import { currentAtmosphere } from './world.js';
 
 const shopEl          = document.getElementById('shop');
 const shopGridEl      = document.getElementById('shop-grid');
+const shopDescEl      = document.getElementById('shop-desc');
 const sporeShopViewEl = document.getElementById('spore-shop-view');
+
+shopGridEl.addEventListener('mouseover', e => {
+  const item = e.target.closest('.shop-item[data-desc]');
+  shopDescEl.textContent = item?.dataset.desc ?? '';
+});
+shopGridEl.addEventListener('mouseleave', () => { shopDescEl.textContent = ''; });
 
 const ROMAN = ['I','II','III','IV','V','VI','VII','VIII','IX','X'];
 
 function formatPrice(n) { return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ' '); }
 
 function refreshShop() {
-  const c  = getTokens();
+  const c  = getData();
   const lc = (getCubeCountsByLevel()[currentLevel] ?? { jump: 0, dash: 0 });
 
   // Synergie

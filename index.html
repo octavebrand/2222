@@ -79,9 +79,9 @@
     transform: translateX(-50%) translateY(0);
   }
   #dialogue-name {
-    font: 600 7.5px 'Courier New', monospace;
-    letter-spacing: .6em;
-    color: rgba(255, 210, 130, .45);
+    font: 600 26px 'Courier New', monospace;
+    letter-spacing: .45em;
+    color: rgba(255, 210, 130, .75);
     text-transform: uppercase;
     margin-bottom: 11px;
   }
@@ -169,6 +169,27 @@
     color: rgba(80, 200, 180, .7);
     margin-top: 3px;
   }
+  #gauge-bar-wrap {
+    width: 140px; height: 5px;
+    background: rgba(170, 238, 255, .12);
+    border-radius: 3px;
+    margin-top: 7px;
+    overflow: hidden;
+  }
+  #gauge-fill-bar {
+    height: 100%;
+    background: rgba(170, 238, 255, .65);
+    border-radius: 3px;
+    width: 0%;
+    transition: width .4s ease;
+  }
+  #gauge-label {
+    font: 9px 'Courier New', monospace;
+    letter-spacing: .15em;
+    color: rgba(170, 238, 255, .35);
+    margin-top: 3px;
+  }
+  body.font-press #gauge-label { font-size: 6px !important; }
   #shop {
     position: fixed; inset: 0; display: none; z-index: 50;
     background: rgba(0,0,0,0.72); backdrop-filter: blur(8px);
@@ -216,6 +237,16 @@
   }
   .shop-item--bought { opacity: 0.25; cursor: default; }
   .shop-item svg { display: block; }
+  #shop-desc {
+    min-height: 22px;
+    margin-top: 34px;
+    text-align: center;
+    font-family: 'Courier New', monospace;
+    font-size: 11.5px;
+    letter-spacing: 0.04em;
+    color: rgba(255, 240, 200, 0.55);
+    transition: opacity 0.15s;
+  }
   .shop-badge {
     position: absolute; top: 6px; right: 8px;
     font: 10px 'Courier New', monospace;
@@ -310,7 +341,7 @@
   .fts-distil-row { display: flex; align-items: center; justify-content: space-between; padding: 5px 0; }
   .fts-distil-label { font-size: 11px; color: rgba(200,240,230,0.65); }
   #combo-flash {
-    position: fixed; top: 28px; left: 50%; transform: translateX(-50%); z-index: 1;
+    position: fixed; top: 72px; left: 50%; transform: translateX(-50%); z-index: 1;
     font: 200 15px/1 'Courier New', monospace;
     letter-spacing: .35em; text-transform: lowercase;
     opacity: 0; pointer-events: none;
@@ -344,7 +375,7 @@
   body.font-vt323 #runner-bonus,
   body.font-vt323 #spore-buff-display                        { font-size: 17px !important; }
   body.font-vt323 #dialogue-text                             { font-size: 28px !important; }
-  body.font-vt323 #dialogue-name,
+  body.font-vt323 #dialogue-name                             { font-size: 26px !important; }
   body.font-vt323 #dialogue-close,
   body.font-vt323 #proximity-hint                            { font-size: 14px !important; }
 
@@ -354,10 +385,10 @@
   body.font-press #multi-display,
   body.font-press #runner-bonus,
   body.font-press #spore-buff-display                        { font-size: 8px !important; }
-  body.font-press #dialogue-text                             { font-size: 16px !important; }
-  body.font-press #dialogue-name,
+  body.font-press #dialogue-text                             { font-size: 15px !important; }
+  body.font-press #dialogue-name                             { font-size: 10px !important; }
   body.font-press #dialogue-close,
-  body.font-press #proximity-hint                            { font-size: 6px !important; }
+  body.font-press #proximity-hint                            { font-size: 5px !important; }
 
   body.crt-mode canvas {
     width: 100vw !important;
@@ -375,6 +406,8 @@
 <body>
 <div id="hud">
   <div id="tokens-count">0</div>
+  <div id="gauge-bar-wrap"><div id="gauge-fill-bar"></div></div>
+  <div id="gauge-label">0 / 800</div>
   <div id="multi-display" style="display:none">x1</div>
   <div id="spore-buff-display" style="display:none"></div>
   <div id="runner-bonus" style="display:none"></div>
@@ -391,7 +424,8 @@
 
     <!-- Saut supplémentaire -->
     <div class="shop-item" data-buy="extraJumps"
-         data-hint="↑ sauts">
+         data-hint="↑ sauts"
+         data-desc="Ajoute un saut supplémentaire.">
       <svg width="52" height="52" viewBox="0 0 52 52" fill="none">
         <path d="M26 38 L26 16" stroke="rgba(255,240,200,0.85)" stroke-width="1.5" stroke-linecap="round"/>
         <path d="M18 24 L26 16 L34 24" stroke="rgba(255,240,200,0.85)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
@@ -403,7 +437,8 @@
 
     <!-- Dash cooldown -->
     <div class="shop-item" data-buy="dashCooldown"
-         data-hint="dash rapide">
+         data-hint="dash rapide"
+         data-desc="Réduit le temps de recharge du dash.">
       <svg width="52" height="52" viewBox="0 0 52 52" fill="none">
         <path d="M10 26 L24 18 L20 26 L34 18" stroke="rgba(255,240,200,0.85)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
         <path d="M30 26 L44 26" stroke="rgba(255,240,200,0.85)" stroke-width="1.5" stroke-linecap="round"/>
@@ -415,7 +450,8 @@
 
     <!-- Planer -->
     <div class="shop-item" data-buy="glide"
-         data-hint="planer">
+         data-hint="planer"
+         data-desc="Maintenir saut en l'air pour planer.">
       <svg width="52" height="52" viewBox="0 0 52 52" fill="none">
         <circle cx="26" cy="26" r="4" stroke="rgba(255,240,200,0.85)" stroke-width="1.5"/>
         <path d="M22 28 Q14 32 10 42" stroke="rgba(255,240,200,0.85)" stroke-width="1.5" fill="none" stroke-linecap="round"/>
@@ -426,7 +462,8 @@
 
     <!-- Jump Cube -->
     <div class="shop-item" data-buy="jumpCube"
-         data-hint="jump cube">
+         data-hint="collecteur de données"
+         data-desc="Pose un collecteur qui génère des DATA automatiquement.">
       <span class="shop-badge" id="badge-jumpCube"></span>
       <svg width="52" height="52" viewBox="0 0 52 52" fill="none">
         <rect x="18" y="28" width="16" height="16" stroke="rgba(255,240,200,0.85)" stroke-width="1.5" rx="1"/>
@@ -439,7 +476,8 @@
 
     <!-- Dash Cube -->
     <div class="shop-item" data-buy="dashCube"
-         data-hint="dash cube">
+         data-hint="collecteur de données"
+         data-desc="Variante plus rapide du collecteur.">
       <span class="shop-badge" id="badge-dashCube"></span>
       <svg width="52" height="52" viewBox="0 0 52 52" fill="none">
         <rect x="18" y="20" width="16" height="16" stroke="rgba(255,240,200,0.85)" stroke-width="1.5" rx="1"/>
@@ -452,7 +490,8 @@
 
     <!-- Améliorer Jump Cube -->
     <div class="shop-item" data-buy="upgradeJumpCube"
-         data-hint="améliorer jump cube">
+         data-hint="améliorer collecteurs"
+         data-desc="Double la production de tous tes collecteurs saut.">
       <span class="shop-badge" id="badge-upgradeJumpCube"></span>
       <svg width="52" height="52" viewBox="0 0 52 52" fill="none">
         <rect x="14" y="28" width="16" height="16" stroke="rgba(255,240,200,0.7)" stroke-width="1.5" rx="1"/>
@@ -467,7 +506,8 @@
 
     <!-- Améliorer Dash Cube -->
     <div class="shop-item" data-buy="upgradeDashCube"
-         data-hint="améliorer dash cube">
+         data-hint="améliorer collecteurs"
+         data-desc="Double la production de tous tes collecteurs impulsion.">
       <span class="shop-badge" id="badge-upgradeDashCube"></span>
       <svg width="52" height="52" viewBox="0 0 52 52" fill="none">
         <rect x="14" y="20" width="16" height="16" stroke="rgba(255,240,200,0.7)" stroke-width="1.5" rx="1"/>
@@ -534,7 +574,8 @@
     </div>
 
     <!-- Spores -->
-    <div class="shop-item" data-action="openSporeShop" data-hint="inventaire spores">
+    <div class="shop-item" data-action="openSporeShop" data-hint="inventaire spores"
+         data-desc="Ouvre l'inventaire des spores et recettes.">
       <svg width="52" height="52" viewBox="0 0 52 52" fill="none">
         <circle cx="16" cy="30" r="4.5" fill="none" stroke="rgba(136,204,255,0.7)" stroke-width="1.2"/>
         <circle cx="16" cy="30" r="1.8" fill="rgba(136,204,255,0.5)"/>
@@ -549,6 +590,7 @@
 
 
   </div>
+  <div id="shop-desc"></div>
 
   <!-- Spore inventory sub-view -->
   <div id="spore-shop-view">
@@ -584,7 +626,6 @@
   <!-- Vue 3 : paramètres -->
   <div id="settings-view" style="display:none;flex-direction:column;align-items:center;gap:20px;">
     <button id="btn-crt" style="font-family:monospace;font-size:0.9rem;color:rgba(255,255,255,0.7);background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.18);padding:12px 36px;border-radius:4px;cursor:pointer;letter-spacing:0.12em;">240p · désactivé</button>
-    <button id="btn-font" style="font-family:monospace;font-size:0.9rem;color:rgba(255,255,255,0.7);background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.18);padding:12px 36px;border-radius:4px;cursor:pointer;letter-spacing:0.12em;">police · courier new</button>
     <button id="btn-settings-back" style="font-family:monospace;font-size:0.8rem;color:rgba(255,255,255,0.3);background:none;border:none;padding:4px 0;cursor:pointer;letter-spacing:0.1em;margin-top:8px;">← retour</button>
   </div>
 

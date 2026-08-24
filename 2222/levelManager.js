@@ -14,14 +14,16 @@ import * as level4  from './levels/level4.js';
 import * as level5  from './levels/level5.js';
 import * as level6  from './levels/level6.js';
 import * as level7  from './levels/level7.js';
-import * as level8  from './levels/level8.js';
-import * as runner  from './minigames/runner/index.js';
+import * as level8        from './levels/level8.js';
+import * as levelAntenna  from './levels/levelAntenna.js';
+import * as runner        from './minigames/runner/index.js';
 
 export let activeHeightFn = H;
 function setHeightFn(fn) { activeHeightFn = fn ?? H; }
 
 // level2↔level4 inversés (index 1=méduses, 3=espace) ; level5↔level6 inversés (index 4=piscine, 5=ville)
-const LEVELS = [level1, level4, level3, level2, level6, level5, level7, runner, level8];
+// index 9 = antenne (hub narratif)
+const LEVELS = [level1, level4, level3, level2, level6, level5, level7, runner, level8, levelAntenna];
 
 setLevelCallbacks(
   () => loadLevel((currentLevel + 1) % LEVELS.length),
@@ -56,7 +58,7 @@ export async function loadLevel(index) {
     await wait(650);
 
     if (currentModule) {
-      if (currentLevel <= 5) _lastMainLevel = currentLevel;
+      if (currentLevel <= 6) _lastMainLevel = currentLevel;
       currentModule.unload(scene);
       npcs.length = 0;
     }
@@ -68,7 +70,7 @@ export async function loadLevel(index) {
     currentModule.load(scene);
     applyAtmosphere(currentModule.atmosphere);
     if (upgrades.wireframe === 2) setWireframe(true);
-    setPortalsVisible(index !== 7 && index !== 8);
+    setPortalsVisible(index !== 7 && index !== 8 && index !== 9);
     setActiveLevel(currentLevel, _lastMainLevel);
     setFactoriesLevel(index);
 
@@ -87,6 +89,7 @@ export async function loadLevel(index) {
       'level7',        // 6 — level7  lobby circuit
       window._runnerCircuit === 0 ? 'neon-circuit' : 'forest-circuit',  // 7 — runner
       null,            // 8 — level8  caverne d'Ali Baba
+      null,            // 9 — antenne (pas de musique)
     ];
     audioManager.stop();
     const slug = AUDIO_SLUG[index];

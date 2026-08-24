@@ -3,6 +3,7 @@ import { scene, terrainMesh_, rr, occupiedPositions } from '../world.js';
 import { npcs, openDialogueRaw, closeDialogue } from '../npc.js';
 import { lockDayTime, unlockDayTime, CYCLE } from '../sky.js';
 import { upgrades } from '../idle.js';
+import { triggerMonologue, setAmbientPool, clearAmbientPool } from '../monologue.js';
 import { openRunnerShop } from '../minigames/runner/shop.js';
 
 const LOCK_T = 0.92 * CYCLE;  // nuit profonde
@@ -487,6 +488,9 @@ function _openRecords() {
 
 // ── LOAD / UNLOAD ─────────────────────────────────────────────────────────────
 export function load() {
+  triggerMonologue('Installation de performance détectée. Entité organisatrice présente. Collecte de données cinétiques en cours.', 'l7_arrival');
+  setAmbientPool([
+  ]);
   lockDayTime(LOCK_T);
   _origTerrainMat       = terrainMesh_.material;
   terrainMesh_.material = new THREE.MeshBasicMaterial({ visible: false });
@@ -506,6 +510,7 @@ export function load() {
 }
 
 export function unload() {
+  clearAmbientPool();
   unlockDayTime();
   if (_origTerrainMat) { terrainMesh_.material = _origTerrainMat; _origTerrainMat = null; }
 

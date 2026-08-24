@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { scene, isFreeSpot, occupiedPositions, rr } from './world.js';
 import { activeHeightFn } from './levelManager.js';
-import { addTokensPassive, upgrades, showFlash } from './idle.js';
+import { addDataPassive, upgrades, showFlash } from './idle.js';
 
 const jumpCubes     = [];
 const dashCubes     = [];
@@ -233,7 +233,7 @@ export function updateFactories(dt, now) {
     if (f.merging) continue;
     if (f.levelIndex !== _activeLevelIndex) {
       f.timer += dt;
-      if (f.timer >= 1) { f.timer = 0; addTokensPassive(0.5 * Math.pow(2, upgrades.jumpCubeLevel) * getSynergyMultiplier()); }
+      if (f.timer >= 1) { f.timer = 0; addDataPassive(0.5 * Math.pow(2, upgrades.jumpCubeLevel) * getSynergyMultiplier()); }
       continue;
     }
     const pulse = 1 + Math.sin(now * 2.5 + f.group.position.x) * 0.12;
@@ -241,7 +241,7 @@ export function updateFactories(dt, now) {
     f.timer += dt;
     if (f.timer >= 1 && f.onGround) {
       f.timer = 0; f.velY = 5; f.onGround = false;
-      addTokensPassive(Math.pow(2, upgrades.jumpCubeLevel) * getSynergyMultiplier());
+      addDataPassive(Math.pow(2, upgrades.jumpCubeLevel) * getSynergyMultiplier());
     }
     if (!f.onGround) {
       f.velY -= 18 * dt;
@@ -256,7 +256,7 @@ export function updateFactories(dt, now) {
     if (f.merging) continue;
     if (f.levelIndex !== _activeLevelIndex) {
       f.timer += dt;
-      if (f.timer >= 1) { f.timer = 0; addTokensPassive(0.5 * Math.pow(2, upgrades.dashCubeLevel) * getSynergyMultiplier()); }
+      if (f.timer >= 1) { f.timer = 0; addDataPassive(0.5 * Math.pow(2, upgrades.dashCubeLevel) * getSynergyMultiplier()); }
       continue;
     }
     const pulse = 1 + Math.sin(now * 3.0 + f.group.position.z) * 0.12;
@@ -265,7 +265,7 @@ export function updateFactories(dt, now) {
     if (f.timer >= 1 && !f.dashing) {
       f.timer = 0; f.dashing = true; f.dashTimer = 0;
       f.dashDir = Math.random() * Math.PI * 2;
-      addTokensPassive(Math.pow(2, upgrades.dashCubeLevel) * getSynergyMultiplier());
+      addDataPassive(Math.pow(2, upgrades.dashCubeLevel) * getSynergyMultiplier());
     }
     if (f.dashing) {
       f.dashTimer += dt;
@@ -330,7 +330,7 @@ export function updateFactories(dt, now) {
   for (const f of jumpMegaCubes) {
     if (f.levelIndex !== _activeLevelIndex) {
       f.timer += dt;
-      if (f.timer >= 1 && f.onGround) { f.timer = 0; addTokensPassive(0.5 * jumpMegaReward); }
+      if (f.timer >= 1 && f.onGround) { f.timer = 0; addDataPassive(0.5 * jumpMegaReward); }
       continue;
     }
     const pulse = 1 + Math.sin(now * 2.0 + f.group.position.x) * 0.18;
@@ -338,7 +338,7 @@ export function updateFactories(dt, now) {
     f.timer += dt;
     if (f.timer >= 1 && f.onGround) {
       f.timer = 0; f.velY = 7; f.onGround = false;
-      addTokensPassive(jumpMegaReward);
+      addDataPassive(jumpMegaReward);
     }
     if (!f.onGround) {
       f.velY -= 18 * dt;
@@ -353,7 +353,7 @@ export function updateFactories(dt, now) {
   for (const f of dashMegaCubes) {
     if (f.levelIndex !== _activeLevelIndex) {
       f.timer += dt;
-      if (f.timer >= 1 && !f.dashing) { f.timer = 0; addTokensPassive(0.5 * dashMegaReward); }
+      if (f.timer >= 1 && !f.dashing) { f.timer = 0; addDataPassive(0.5 * dashMegaReward); }
       continue;
     }
     const pulse = 1 + Math.sin(now * 2.5 + f.group.position.z) * 0.18;
@@ -362,7 +362,7 @@ export function updateFactories(dt, now) {
     if (f.timer >= 1 && !f.dashing) {
       f.timer = 0; f.dashing = true; f.dashTimer = 0;
       f.dashDir = Math.random() * Math.PI * 2;
-      addTokensPassive(dashMegaReward);
+      addDataPassive(dashMegaReward);
     }
     if (f.dashing) {
       f.dashTimer += dt;
@@ -382,7 +382,7 @@ export function updateFactories(dt, now) {
   for (const f of superCubes) {
     if (f.levelIndex !== _activeLevelIndex) {
       f.behaviorTimer += dt;
-      if (f.behaviorTimer >= f.nextBehaviorIn) { f.behaviorTimer = 0; f.nextBehaviorIn = rr(1.5, 3); addTokensPassive(0.5 * candyReward); }
+      if (f.behaviorTimer >= f.nextBehaviorIn) { f.behaviorTimer = 0; f.nextBehaviorIn = rr(1.5, 3); addDataPassive(0.5 * candyReward); }
       continue;
     }
     const pulse = 1 + Math.sin(now * 2.0 + f.group.position.x) * 0.18;
@@ -392,7 +392,7 @@ export function updateFactories(dt, now) {
       if (f.onGround && f.behaviorTimer >= f.nextBehaviorIn) {
         f.velY = 5; f.onGround = false; f.behaviorTimer = 0;
         f.nextBehaviorIn = rr(1.5, 3); f.currentBehavior = 'dash';
-        addTokensPassive(candyReward);
+        addDataPassive(candyReward);
       }
       if (!f.onGround) {
         f.velY -= 18 * dt;
@@ -405,7 +405,7 @@ export function updateFactories(dt, now) {
         f.dashing = true; f.dashTimer = 0; f.dashDir = Math.random() * Math.PI * 2;
         f.dashDuration = rr(0.3, 1.2); f.behaviorTimer = 0;
         f.nextBehaviorIn = rr(1.5, 3); f.currentBehavior = 'jump';
-        addTokensPassive(candyReward);
+        addDataPassive(candyReward);
       }
       if (f.dashing) {
         f.dashTimer += dt;
@@ -426,7 +426,7 @@ export function updateFactories(dt, now) {
   for (const f of megaCubes) {
     if (f.levelIndex !== _activeLevelIndex) {
       f.behaviorTimer += dt;
-      if (f.behaviorTimer >= f.nextBehaviorIn) { f.behaviorTimer = 0; f.nextBehaviorIn = rr(1.5, 3); addTokensPassive(0.5 * megaReward); }
+      if (f.behaviorTimer >= f.nextBehaviorIn) { f.behaviorTimer = 0; f.nextBehaviorIn = rr(1.5, 3); addDataPassive(0.5 * megaReward); }
       continue;
     }
     const pulse = 1 + Math.sin(now * 1.6 + f.group.position.x) * 0.22;
@@ -436,7 +436,7 @@ export function updateFactories(dt, now) {
       if (f.onGround && f.behaviorTimer >= f.nextBehaviorIn) {
         f.velY = 5; f.onGround = false; f.behaviorTimer = 0;
         f.nextBehaviorIn = rr(1.5, 3); f.currentBehavior = 'dash';
-        addTokensPassive(megaReward);
+        addDataPassive(megaReward);
       }
       if (!f.onGround) {
         f.velY -= 18 * dt;
@@ -449,7 +449,7 @@ export function updateFactories(dt, now) {
         f.dashing = true; f.dashTimer = 0; f.dashDir = Math.random() * Math.PI * 2;
         f.dashDuration = rr(0.3, 1.2); f.behaviorTimer = 0;
         f.nextBehaviorIn = rr(1.5, 3); f.currentBehavior = 'jump';
-        addTokensPassive(megaReward);
+        addDataPassive(megaReward);
       }
       if (f.dashing) {
         f.dashTimer += dt;

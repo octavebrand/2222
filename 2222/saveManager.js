@@ -1,4 +1,5 @@
-import { getTokens, getPeakTokens, upgrades, _restoreFromSave, getUnlockedLevels } from './idle.js';
+import { getData, getPeakData, upgrades, _restoreFromSave, getUnlockedLevels, getVisitedLevels,
+         getGauge, getGaugeMax, getTransmissionCount, getSonarCollected } from './idle.js';
 import { getCubeCountsByLevel } from './factories.js';
 
 const KEY     = 'softbody_save';
@@ -9,11 +10,16 @@ export function setExplorationMode(v) { _explorationMode = v; }
 export function isExplorationMode()   { return _explorationMode; }
 
 export function save(currentLevel) {
-  const data = {
+  const payload = {
     version: VERSION,
-    tokens: getTokens(),
-    peakTokens: getPeakTokens(),
+    data: getData(),
+    peakData: getPeakData(),
+    gauge: getGauge(),
+    gaugeMax: getGaugeMax(),
+    transmissionCount: getTransmissionCount(),
+    sonarCollected: getSonarCollected(),
     unlockedLevels: getUnlockedLevels(),
+    visitedLevels:  getVisitedLevels(),
     upgrades: { ...upgrades },
     runner: {
       record0: parseFloat(localStorage.getItem('runner_record_0') || '0'),
@@ -23,7 +29,7 @@ export function save(currentLevel) {
     levels: getCubeCountsByLevel(),
     npc:    {},
   };
-  localStorage.setItem(KEY, JSON.stringify(data));
+  localStorage.setItem(KEY, JSON.stringify(payload));
 }
 
 export function hasSave() {

@@ -3,7 +3,10 @@ import { rr, rp, occupiedPositions, scene, terrainMesh_, _dummy } from '../world
 import { npcs, openDialogueRaw, closeDialogue } from '../npc.js';
 import { getPlayer } from '../player.js';
 import * as pacte from '../minigames/pacte.js';
-import { addTokens, getTokens } from '../idle.js';
+import { triggerMonologue, clearAmbientPool } from '../monologue.js';
+import { spawnPriest, removePriest } from '../priest.js';
+import { initSonar, disposeSonar, addSonarTextNodes } from '../minigames/sonar.js';
+import { makeMonolith, removeVestige } from '../vestiges.js';
 import { addBoxCollider, clearColliders } from '../collision.js';
 import { lockDayTime, unlockDayTime, CYCLE } from '../sky.js';
 
@@ -34,7 +37,9 @@ let _petalMesh  = null;
 const _petalData = [];
 let _droidNPC        = null;
 let _droidBrotherNPC = null;
-let _brotherFound    = false;
+let _priestNPC       = null;
+let _monolithNPC2    = null;
+let _priestTimer     = null;
 
 const KANJIS    = ['東', '京', '夢', '光', '愛', '星', '空', '風', '電', '音', '命', '夜', '霧', '塔', '都', '蛍', '影', '波', '炎', '龍'];
 const _NEON_COLS = [0xFF00AA, 0x00FFDD, 0xAA00FF, 0xFF5500, 0x0099FF, 0xFFCC00, 0xFF2266, 0x00FFAA];
@@ -399,18 +404,6 @@ function _buildDroidMesh(chestCol, visorCol, haloCol, glowCol) {
   return { g, visorMesh };
 }
 
-function _openYesNo(question, onYes, onNo) {
-  openDialogueRaw("Frère droide 1", `<span>${question}</span><br><br>
-    <button id="d-yes" style="margin-right:12px;padding:4px 14px;cursor:pointer">Oui</button>
-    <button id="d-no"  style="padding:4px 14px;cursor:pointer">Non</button>`,
-    null
-  );
-  setTimeout(() => {
-    document.getElementById('d-yes')?.addEventListener('click', () => { closeDialogue(); onYes(); });
-    document.getElementById('d-no')?.addEventListener('click',  () => { closeDialogue(); onNo();  });
-  }, 50);
-}
-
 function makeDroid(x, z) {
   const { g, visorMesh } = _buildDroidMesh(0xAA00FF, 0x00FFDD, 0xAA00FF, 0x6600CC);
   g.position.set(x, H5(x, z), z);
@@ -419,7 +412,7 @@ function makeDroid(x, z) {
   const npc = {
     mesh: g, visorMesh,
     name: "Frère droide 1",
-    lines: ["Si tu le vois tu pourras aller dire à mon frère que je ne joue plus."],
+    lines: ["Si tu le vois tu pourras aller dire à mon frère que la navette va bientôt partir ?"],
     lineIndex: 0, type: 'immobile', visible: true, gameModule: null,
   };
 
@@ -437,24 +430,10 @@ function makeDroidBrother(x, y, z) {
   const npc = {
     mesh: g, visorMesh,
     name: "Frère droide 2",
-    lines: ["Comment ça on ne joue plus ??? Pfff nul."],
+    lines: ["Mon frère croit encore qu'on va décoller pour le nouveau monde, il est resté bloqué sur cette idée depuis des centaines de millers d'année. C'est fou. On nous a oublié, c'est tout."],
     lineIndex: 0, type: 'immobile', visible: true, gameModule: null,
   };
 
-  npc.onDialogueEnd = () => {
-    _brotherFound = true;
-    // Droid 1 saute directement au choix oui/non, sans répéter sa première réplique
-    if (_droidNPC) _droidNPC.customOpen = () => _openYesNo(
-      "De toute manière je déteste cache-cache. Maintenant on va jouer à autre chose, tu veux jouer ?",
-      () => { /* mini-jeu à venir */ },
-      () => {
-        const half = Math.floor(getTokens() / 2);
-        addTokens(-half);
-        openDialogueRaw("Frère droide 1", "Tant pis, je te prends de l'argent parce que tu m'as énervé.", null);
-        setTimeout(() => closeDialogue(), 2800);
-      }
-    );
-  };
   npcs.push(npc); return npc;
 }
 
@@ -478,6 +457,25 @@ function buildPerimeterRing(innerR, outerR, count) {
 
 // ── LOAD ──────────────────────────────────────────────────────────────────────
 export function load(_scene) {
+  triggerMonologue('Zone urbaine. Deux entités en désaccord depuis une durée indéterminée. Pertinence pour la mission : nulle.', 'l5_arrival');
+  initSonar({
+    heightFn: H5,
+    color: 0xFF44DD,
+    nodes: [
+      { x:  32, z: -18, text: 'Enseigne lumineuse active. Caractères : système d\'écriture non-répertorié. Contenu indéchiffrable. Transmission continue.', reward: 1200 },
+      { x: -28, z:  30, text: 'Bâtiment vide. Polymères et alliages de composition inconnue. Aucune signature thermique intérieure détectée.', reward: 1200 },
+      { x:  15, z: -45, text: 'Systèmes d\'échange toujours actifs. Aucun participant détecté. Les protocoles économiques tournent seuls.', reward: 1200 },
+      { x: -40, z:  12, text: 'Pétale végétal. Espèce : Prunus serrulata probable. Aucun arbre dans le périmètre. Origine de la chute : indéterminée.', reward: 1200 },
+    ],
+  });
+  addSonarTextNodes([
+    'Les structures sont vides. Quelqu\'un les a construites. Personne ne s\'en souvient.',
+    'Les pétales continuent de tomber. Il n\'y a plus d\'arbres.',
+    'Les entités sont bloquées dans leur désaccord. Elles continuent quand même.',
+    'Aucune activité économique. Aucun flux de données entrant. Je transmets dans le vide.',
+    'La ville existait avant moi. Elle existera peut-être après.',
+  ]);
+  _monolithNPC2 = makeMonolith(-18, 22, H5, 'PROCHAINE NAVETTE — À QUAI');
   lockDayTime(DUSK_TIME);
 
   _origTerrainMat       = terrainMesh_.material;
@@ -527,8 +525,10 @@ export function load(_scene) {
 
   _droidNPC = makeDroid(-18, -20);
 
+  const _priestDelay = 30000 + Math.random() * 60000;
+  _priestTimer = setTimeout(() => { _priestNPC = spawnPriest(4, H5); }, _priestDelay);
+
   // Frère sur le toit plat le plus haut (sans extension pour qu'il soit visible)
-  _brotherFound = false;
   if (_buildingRoofs.length > 0) {
     const clean = _buildingRoofs.filter(b => !b.hasExtension);
     const pool  = clean.length > 0 ? clean : _buildingRoofs;
@@ -541,6 +541,11 @@ export function load(_scene) {
 
 // ── UNLOAD ────────────────────────────────────────────────────────────────────
 export function unload(_scene) {
+  clearAmbientPool();
+  disposeSonar();
+  clearTimeout(_priestTimer);
+  removePriest(_priestNPC);
+  _priestNPC = null;
   unlockDayTime();
   clearColliders();
   if (_origTerrainMat) { terrainMesh_.material = _origTerrainMat; _origTerrainMat = null; }
@@ -554,7 +559,7 @@ export function unload(_scene) {
   _ambientLights.forEach(pl => scene.remove(pl)); _ambientLights.length = 0;
   if (_droidNPC)        { disposeGroup(_droidNPC.mesh);        const i = npcs.indexOf(_droidNPC);        if (i >= 0) npcs.splice(i, 1); _droidNPC = null; }
   if (_droidBrotherNPC) { disposeGroup(_droidBrotherNPC.mesh); const i = npcs.indexOf(_droidBrotherNPC); if (i >= 0) npcs.splice(i, 1); _droidBrotherNPC = null; }
-  _brotherFound = false;
+  removeVestige(_monolithNPC2); _monolithNPC2 = null;
   occupiedPositions.length = 0;
   _takenSpots.length = 0;
   _buildingRoofs.length = 0;

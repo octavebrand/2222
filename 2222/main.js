@@ -4,6 +4,7 @@ import { movePlayer, applyCamera,
          animatePlayerBob, getPlayer,
          setGameStarted, setVelocityY,
          updateGamepadMenuNav }                  from './player.js';
+import { triggerMonologue, updateMonologue } from './monologue.js';
 import { updateNPCProximity, updateNPCs,
          danceMode,
          openDialogueRaw, closeDialogue }        from './npc.js';
@@ -20,15 +21,18 @@ import { animateCity, animatePetals }                   from './levels/level5.js
 import { animateDesert, updateDesertQuest }              from './levels/level6.js';
 import { animateRunner, isRaceOver }                     from './minigames/runner/index.js';
 import { animateCave8 }                                  from './levels/level8.js';
-import { updatePriest }                                  from './priest.js';
+import { animate as animateAntenna }                    from './levels/levelAntenna.js';
+import { triggerPulse, updateSonar }                     from './minigames/sonar.js';
 import { updateBeat, beatSin }                   from './beat.js';
 import { cueManager }                            from './audio/CueManager.js';
 import { animateVegetation }                     from './vegetation.js';
-import { getTokens, getMultiplicateur, getMultiplierTimer, getRunnerBonus, updateIdle,
+import { getData, getMultiplicateur, getMultiplierTimer, getRunnerBonus, updateIdle,
          upgrades, resetGame, unlockLevel, initUnlockedLevels,
          getSporeMultiplier, getSporeMultTimer,
          getSpeedBuff, getSpeedBuffTimer,
-         getJumpBuff, getJumpBuffTimer }               from './idle.js';
+         getJumpBuff, getJumpBuffTimer,
+         markLevelVisited, getVisitedLevels,
+         getGauge, getGaugeMax, getTransmissionCount }  from './idle.js';
 import { updateFactories, restoreFactories, resetFactories } from './factories.js';
 import { initShop, openShop, closeShop }             from './shop.js';
 import { initRunnerShop, closeRunnerShop, isRunnerShopOpen } from './minigames/runner/shop.js';
@@ -45,7 +49,7 @@ function _onTryUnlock(targetLevel, price) {
   const name   = _LEVEL_NAMES[targetLevel] ?? `niveau ${targetLevel + 1}`;
   const fmtPx  = price.toLocaleString('fr-FR');
   openDialogueRaw('portail',
-    `<em>${name}</em> — ${fmtPx} tokens<br><br>` +
+    `<em>${name}</em> — ${fmtPx} DATA<br><br>` +
     `<button onclick="window._portalYes(${targetLevel})">oui</button>` +
     `&nbsp;&nbsp;<button onclick="window._portalNo()">non</button>`
   );
@@ -57,7 +61,7 @@ window._portalYes = (targetLevel) => {
     save(currentLevel);
     closeDialogue();
   } else {
-    openDialogueRaw('portail', 'tokens insuffisants');
+    openDialogueRaw('portail', 'données insuffisantes');
     setTimeout(closeDialogue, 2200);
   }
 };
@@ -75,7 +79,6 @@ const btnBack        = document.getElementById('btn-back');
 const btnSettings    = document.getElementById('btn-settings');
 const btnSettingsBack = document.getElementById('btn-settings-back');
 const btnCRT         = document.getElementById('btn-crt');
-const btnFont        = document.getElementById('btn-font');
 
 const _saved = hasSave() ? loadSave() : null;
 let _pendingMode = 'new'; // 'new' | 'continue' | 'exploration'
@@ -95,8 +98,8 @@ function _updateLevelDots() {
     } else if (_pendingMode === 'new') {
       clickable = level === 0;
     } else if (_pendingMode === 'continue' && _saved) {
-      const unlocked = _saved.unlockedLevels ?? [0];
-      clickable = unlocked.includes(level) || level === 0;
+      const visited  = _saved.visitedLevels  ?? _saved.unlockedLevels ?? [0];
+      clickable = visited.includes(level) || level === 0;
     }
     dot.style.opacity      = clickable ? '1' : '0.22';
     dot.style.cursor       = clickable ? 'pointer' : 'default';
@@ -114,23 +117,7 @@ function _showSettingsView() {
 }
 
 // ── POLICE ────────────────────────────────────────────────────────────────────
-const _FONTS = ['default', 'vt323', 'press'];
-const _FONT_LABELS = { default: 'police · courier new', vt323: 'police · vt323', press: 'police · press start 2p' };
-let _fontMode = localStorage.getItem('font') ?? 'default';
-
-function _applyFont(f) {
-  _fontMode = f;
-  localStorage.setItem('font', f);
-  document.body.classList.remove('font-vt323', 'font-press');
-  if (f === 'vt323') document.body.classList.add('font-vt323');
-  if (f === 'press') document.body.classList.add('font-press');
-  if (btnFont) btnFont.textContent = _FONT_LABELS[f];
-}
-
-_applyFont(_fontMode);
-btnFont?.addEventListener('click', () => {
-  _applyFont(_FONTS[(_FONTS.indexOf(_fontMode) + 1) % _FONTS.length]);
-});
+document.body.classList.add('font-press');
 
 // ── MODE CRT 240p ─────────────────────────────────────────────────────────────
 let _crtMode = localStorage.getItem('crt') === '1';
@@ -170,6 +157,7 @@ _updateCRTBtn();
 function _startGame(levelIndex, savedLevelCounts = null) {
   introEl.style.display = 'none';
   setGameStarted();
+  markLevelVisited(levelIndex);
   loadLevel(levelIndex).then(() => {
     // Pré-enregistre TOUS les NPC connus (tous levels) pour que les portails les évitent,
     // quelle que soit le level de départ. isFreeSpot(x,z,10) garantit 10u d'exclusion.
@@ -269,15 +257,22 @@ window.addEventListener('keydown', e => {
 
   if (e.code === 'Tab') {
     e.preventDefault();
-    if (isExplorationMode()) return;
-    if (isRunnerShopOpen()) { closeRunnerShop(); return; }
-    const open = document.getElementById('shop').style.display === 'block';
-    if (open) closeShop(); else openShop();
+    if (isRunnerShopOpen()) closeRunnerShop();
   }
 
   if (e.code === 'BracketLeft')  prevLevel();
   if (e.code === 'BracketRight') nextLevel();
+
+  if (e.code === 'KeyE') {
+    const nearNPC = document.getElementById('proximity-hint')?.classList.contains('visible');
+    if (!nearNPC) {
+      const p = getPlayer().position;
+      triggerPulse(p.x, p.z);
+    }
+  }
 });
+
+const _fmtI = n => String(Math.floor(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
 
 let prevT         = 0;
 let prevDanceMode = false;
@@ -295,6 +290,7 @@ function loop(t) {
   if (currentLevel !== _prevLevel) { _prevLevel = currentLevel; _updateFilter(); }
 
   updateIdle(dt);
+  updateMonologue(dt);
   updateFactories(dt, now);
   updateBeat(dt);
   cueManager.update(dt);
@@ -325,22 +321,23 @@ function loop(t) {
   prevDanceMode = danceMode;
 
   const playerPos = getPlayer().position;
-  updatePortals(playerPos, currentLevel, (levelIndex) => loadLevel(levelIndex), _onTryUnlock, dt);
+  updatePortals(playerPos, currentLevel, (levelIndex) => { markLevelVisited(levelIndex); loadLevel(levelIndex); }, _onTryUnlock, dt);
   // Indices 1 et 3 inversés après swap level2/level4 :
-  if (currentLevel === 1) { animateMedusas(now); animateFilaments(); animateOceanFloor(now); updateSpores(dt, playerPos); }  // level4.js à l'index 1
-  if (currentLevel === 3) updateLevel2(dt, playerPos);  // level2.js à l'index 3
-  updatePriest(dt, playerPos);
-  if (currentLevel === 2) { animateBirds(dt); animateMoutons(dt, now); }
+  if (currentLevel === 1) { animateMedusas(now); animateFilaments(); animateOceanFloor(now); updateSpores(dt, playerPos); updateSonar(dt, playerPos.x, playerPos.z, playerPos.y); }  // level4.js à l'index 1
+  if (currentLevel === 3) { updateLevel2(dt, playerPos); updateSonar(dt, playerPos.x, playerPos.z, playerPos.y); }  // level2.js à l'index 3
+  if (currentLevel === 2) { animateBirds(dt); animateMoutons(dt, now); updateSonar(dt, playerPos.x, playerPos.z, playerPos.y); }
   // Indices 4 et 5 inversés après swap level5/level6 :
-  if (currentLevel === 4) { animateDesert(dt); updateDesertQuest(playerPos); }  // level6.js (piscine) à l'index 4
-  if (currentLevel === 5) { animateCity(now); animatePetals(dt, now); }          // level5.js (ville) à l'index 5
+  if (currentLevel === 4) { animateDesert(dt); updateDesertQuest(playerPos); updateSonar(dt, playerPos.x, playerPos.z, playerPos.y); }  // level6.js (piscine) à l'index 4
+  if (currentLevel === 5) { animateCity(now); animatePetals(dt, now); updateSonar(dt, playerPos.x, playerPos.z, playerPos.y); }          // level5.js (ville) à l'index 5
   updateNPCs(dt, now, playerPos);
   updateNPCProximity();
 
+  if (currentLevel === 0) updateSonar(dt, playerPos.x, playerPos.z, playerPos.y);
   if (currentLevel === 7) { animateRunner(dt, now); if (isRaceOver) loadLevel(6); }
   if (currentLevel === 8) animateCave8(getPlayer(), setVelocityY, dt);
+  if (currentLevel === 9) animateAntenna(dt);
 
-  if (currentLevel !== 8) {
+  if (currentLevel !== 8 && currentLevel !== 9) {
     updateDayNight(dt);
     ambLight.intensity *= 0.65;
   }
@@ -350,8 +347,12 @@ function loop(t) {
     if (c.position.x > 150) c.position.x = -150;
   });
 
-  document.getElementById('tokens-count').textContent =
-    String(Math.floor(getTokens())).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+  document.getElementById('tokens-count').textContent = _fmtI(getData());
+  const _g  = getGauge();
+  const _gm = getGaugeMax();
+  const _tc = getTransmissionCount();
+  document.getElementById('gauge-fill-bar').style.width = `${Math.min(100, (_g / _gm) * 100).toFixed(1)}%`;
+  document.getElementById('gauge-label').textContent    = _tc >= 10 ? '✓' : '';
   const multi   = getMultiplicateur();
   const mtime   = getMultiplierTimer();
   const multiEl = document.getElementById('multi-display');

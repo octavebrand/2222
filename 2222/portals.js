@@ -14,9 +14,10 @@ const _lockedMat = new THREE.MeshPhongMaterial({
   side: THREE.DoubleSide,
 });
 
-// 3 portails : [0]=retour, [1]=avance, [2]=runner lobby
+// 4 portails : [0]=retour, [1]=avance, [2]=runner lobby, [3]=antenne
 // target=-1 = inactif (pas de portail dans cette direction)
-const _portals = [null, null, null];
+const _portals = [null, null, null, null];
+const ANTENNA_COLOR = 0xAAEEFF;
 let _transitionCooldown = 0;
 let _blocked            = false;
 let _currentLevel       = 0;
@@ -27,7 +28,7 @@ export function setPortalsVisible(v) {
 }
 
 export function spawnAllPortals(_scene, _H, rr, isFreeSpot, occupiedPositions) {
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 4; i++) {
     let x, z;
     do { x = rr(-60, 60); z = rr(-60, 60); } while (!isFreeSpot(x, z, 10));
     occupiedPositions.push({ x, z });
@@ -42,7 +43,7 @@ export function setActiveLevel(levelIndex, lastMainLevel = 0) {
   _currentLevel = levelIndex;
   const cfgs = _buildConfigs(levelIndex, lastMainLevel);
 
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < _portals.length; i++) {
     const p   = _portals[i];
     const cfg = cfgs[i];
     if (!p) continue;
@@ -82,30 +83,40 @@ export function refreshPortalLocks(lastMainLevel = 0) {
 }
 
 function _buildConfigs(level, lastMainLevel) {
-  // Mini-jeux (runner index 7, cave index 8) : aucun portail
-  if (level >= 7) return [{ visible: false }, { visible: false }, { visible: false }];
+  const hidden = { visible: false };
 
-  // Runner lobby (index 6) : un seul portail de retour vers le dernier niveau principal
+  // Runner race (7), cave (8) : aucun portail
+  if (level === 7 || level === 8) return [hidden, hidden, hidden, hidden];
+
+  // Antenne (9) : un seul portail de retour vers le dernier niveau principal
+  if (level === 9) return [
+    { visible: true, target: lastMainLevel, locked: false, color: LEVEL_COLORS[lastMainLevel] ?? 0xFF8833 },
+    hidden, hidden, hidden,
+  ];
+
+  // Runner lobby (6) : portail retour + portail antenne
   if (level === 6) {
     return [
-      { visible: true,  target: lastMainLevel, locked: false, color: LEVEL_COLORS[lastMainLevel] ?? 0xFF8833 },
-      { visible: false },
-      { visible: false },
+      { visible: true, target: lastMainLevel, locked: false, color: LEVEL_COLORS[lastMainLevel] ?? 0xFF8833 },
+      hidden,
+      hidden,
+      { visible: true, target: 9, locked: false, color: ANTENNA_COLOR },
     ];
   }
 
   // Niveaux principaux 0-5
   const back    = level > 0
     ? { visible: true, target: level - 1, locked: false, color: LEVEL_COLORS[level - 1] }
-    : { visible: false };
+    : hidden;
 
   const forward = level < 5
     ? { visible: true, target: level + 1, locked: !isLevelUnlocked(level + 1), color: LEVEL_COLORS[level + 1] }
-    : { visible: false };
+    : hidden;
 
-  const runner = { visible: true, target: 6, locked: !isLevelUnlocked(6), color: LEVEL_COLORS[6] };
+  const runner  = { visible: true, target: 6, locked: !isLevelUnlocked(6), color: LEVEL_COLORS[6] };
+  const antenna = { visible: true, target: 9, locked: false, color: ANTENNA_COLOR };
 
-  return [back, forward, runner];
+  return [back, forward, runner, antenna];
 }
 
 // Retourne {target, price} si le joueur est à < 5u d'un portail verrouillé, sinon null

@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { scene, camera, terrainMesh_ } from '../../world.js';
 import { getPlayer } from '../../player.js';
-import { upgrades, addTokens, getTokens, getMultiplicateur, setRunnerBonus } from '../../idle.js';
+import { upgrades, addData, getData, getMultiplicateur, setRunnerBonus } from '../../idle.js';
+import { triggerMonologue } from '../../monologue.js';
 import { setPortalsBlocked, setPortalsVisible } from '../../portals.js';
 import { setDayTime, lockDayTime, unlockDayTime, CYCLE } from '../../sky.js';
 import { initTrack,  disposeTrack,  circuitPath,  ROAD_HALF, updateTrackEdges  } from './track.js';
@@ -14,7 +15,7 @@ export const atmosphere = { fogColor: 0x050508, fogNear: 14, fogFar: 48 };
 export function heightFn() { return 0; }
 export function swapTrees() {}
 
-const BASE_CANDY_RATE = 5000;  // candies par lap fractionnaire (base, avant combo et multiplicateur)
+const BASE_DATA_RATE = 5000;
 const SPEED_START     = 8;    // plancher absolu — l'upgrade startSpeedLevel s'ajoute par-dessus
 const SPEED_MAX       = 42;   // vitesse de base (sans upgrades)
 const SPEED_K         = 0.055; // constante d'approche asymptotique
@@ -102,12 +103,13 @@ function _endRace() {
   const mult    = _getComboMultiplier(_comboCount);
   const dynMax      = SPEED_MAX + upgrades.runnerSpeed * 4;
   const sFactor     = 0.5 + 0.5 * (_speed / dynMax);
-  const upgradeRate = BASE_CANDY_RATE * Math.pow(1.5, upgrades.candyRateLevel);
-  const wealthRate  = getTokens() * 0.008;
-  const candyRate   = Math.max(upgradeRate, wealthRate);
-  const base        = Math.round(score * mult * sFactor * candyRate);
-  addTokens(base);
+  const upgradeRate = BASE_DATA_RATE * Math.pow(1.5, upgrades.dataRateLevel);
+  const wealthRate  = getData() * 0.008;
+  const dataRate    = Math.max(upgradeRate, wealthRate);
+  const base        = Math.round(score * mult * sFactor * dataRate);
+  addData(base);
   const displayed = Math.round(base * getMultiplicateur());
+  triggerMonologue('Performance locomotrice optimale enregistrée. Données de vitesse archivées.');
   showRaceResult(score, isNew, displayed, mult, () => { isRaceOver = true; });
 }
 

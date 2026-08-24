@@ -2,7 +2,8 @@
 import * as THREE from 'three';
 import { scene, rr } from '../world.js';
 import { activeHeightFn } from '../levelManager.js';
-import { getTokens, addTokens, showFlash } from '../idle.js';
+import { getData, addData, showFlash } from '../idle.js';
+import { triggerMonologue } from '../monologue.js';
 import { fmtNumber, calcCandyReward, createHudSlot, removeHudSlot } from './index.js';
 import { setPortalsBlocked } from '../portals.js';
 
@@ -90,9 +91,10 @@ function _end(npc, won) {
   npc.nextDirChange = rr(2, 5);
 
   if (won) {
-    const reward = calcCandyReward(getTokens(), npc.raceLevel, npc.raceSeries);
-    addTokens(reward);
+    const reward = calcCandyReward(getData(), npc.raceLevel, npc.raceSeries);
+    addData(reward);
     showFlash(`Bien joué !  +${fmtNumber(reward)}`, true);
+    triggerMonologue('Analyse topographique complète. Rapport transmis.');
     npc.raceLevel++;
     if (npc.raceLevel >= 6) { npc.raceLevel = 0; npc.raceSeries++; }
     const c = RACE_COLORS[npc.raceLevel];

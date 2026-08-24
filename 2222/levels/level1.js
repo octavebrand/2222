@@ -6,6 +6,10 @@ import { scatterGrass, scatterFerns, scatterFlowers, scatterRocks } from '../veg
 import { makeGoddess, makeRedBall } from '../npc.js';
 import * as race from '../minigames/race.js';
 import * as fog  from '../minigames/fog.js';
+import { triggerMonologue, clearAmbientPool } from '../monologue.js';
+import { spawnPriest, removePriest } from '../priest.js';
+import { initSonar, disposeSonar, addSonarTextNodes } from '../minigames/sonar.js';
+import { makeMonolith, makeBuriedSphere, removeVestige } from '../vestiges.js';
 
 export const atmosphere = {
   fogColor:     0xFF9977,
@@ -20,11 +24,15 @@ let _treeObjects    = [];
 let _ballObjects    = [];
 const _decorObjects = [];
 let _rocksMesh      = null;
+let _priestNPC      = null;
+let _priestTimer    = null;
 let _fernsMeshes    = [];
 let _grassMesh      = null;
 let _flowerMeshes   = [];
 let _redBallNPC     = null;
 let _goddessNPC     = null;
+let _monolithNPC    = null;
+let _sphereNPC      = null;
 
 
 function spawnTree(x, z) {
@@ -76,6 +84,8 @@ export function swapTrees(toMode) {
 
 
 export function load(_scene) {
+  triggerMonologue('Initialisation complète. Atmosphère respirable. Début du protocole de collecte.', 'l1_arrival');
+
   for (let i = 0; i < 4; i++) {
     let tx, tz;
     do { tx = rr(-60, 60); tz = rr(-60, 60); } while (!isFreeSpot(tx, tz, 8));
@@ -122,12 +132,56 @@ export function load(_scene) {
     }
     occupiedPositions.push({ x: gx, z: gz });
     _goddessNPC = makeGoddess(gx, gz, null);
+    const _origGodEnd = _goddessNPC.onDialogueEnd;
+    _goddessNPC.onDialogueEnd = () => {
+      _origGodEnd();
+      triggerMonologue('Entité locale observée. Comportement non-hostile. Donnée enregistrée.', 'l1_goddess');
+    };
   }
 
   _rocksMesh    = scatterRocks(50, H);
   _grassMesh    = scatterGrass(750, H);
   _fernsMeshes  = scatterFerns(400, H);
   _flowerMeshes = scatterFlowers(400, H);
+
+  const delay = 30000 + Math.random() * 60000;
+  _priestTimer = setTimeout(() => { _priestNPC = spawnPriest(0, H); }, delay);
+
+  initSonar({
+    heightFn: H,
+    color: 0x44FFAA,
+    nodes: [
+      {
+        x: 28, z: -26,
+        text: 'Structure mégalithique. Matériaux non-répertoriés. Aucune signature énergétique récente. Fonction : indéterminée. Données archivées.',
+        reward: 600,
+      },
+      {
+        x: -34, z: 18,
+        text: 'Réseau mycélien détecté à 0.8m de profondeur. Échanges chimiques actifs entre individus. Les arbres communiquent. Donnée ajoutée.',
+        reward: 600,
+      },
+      {
+        x: 12, z: 42,
+        text: 'Surface réfléchissante anormale. Composition moléculaire inconnue. Décalage temporel de 0.3 secondes dans le reflet. Anomalie enregistrée.',
+        reward: 600,
+      },
+      {
+        x: -20, z: -44,
+        text: 'Signal résiduel localisé. Origine estimée : pré-arrivée. Quelqu\'un transmettait depuis ici. Données corrompues. Fragment récupéré.',
+        reward: 600,
+      },
+    ],
+  });
+  addSonarTextNodes([
+    'Structure végétale dense. Formes récurrentes. Répertoriées.',
+    'Présence de constructions abandonnées. Origine : indéterminée. Ajout au rapport.',
+    'Les surfaces réfléchissantes perturbent la calibration. Note enregistrée.',
+    'Végétation en bonne santé. Le monde a continué sans eux.',
+    'Aucun signal entrant. Transmission sortante : active.',
+  ]);
+  _monolithNPC = makeMonolith(22, 15, H, 'AN 2301 — BON POUR HABITATION — ZONE OXYGENE 13%');
+  _sphereNPC   = makeBuriedSphere(-18, 28, H, 'Le chien s\'appelait Pluie.');
 }
 
 function disposeObject(obj) {
@@ -144,6 +198,11 @@ function disposeGroup(obj) {
 }
 
 export function unload(_scene) {
+  clearAmbientPool();
+  disposeSonar();
+  clearTimeout(_priestTimer);
+  removePriest(_priestNPC);
+  _priestNPC = null;
   _treeObjects.forEach(o => disposeGroup(o));
   _ballObjects.forEach(o => disposeGroup(o));
   _decorObjects.forEach(({ obj }) => disposeGroup(obj));
@@ -162,6 +221,8 @@ export function unload(_scene) {
     disposeGroup(_goddessNPC.mesh);
     _goddessNPC = null;
   }
+  removeVestige(_monolithNPC); _monolithNPC = null;
+  removeVestige(_sphereNPC);   _sphereNPC   = null;
 
   _treeObjects.length  = 0;
   _ballObjects.length  = 0;
