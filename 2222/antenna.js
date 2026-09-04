@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { scene } from './world.js';
 import { npcs } from './npc.js';
-import { getGauge, getGaugeMax, getTransmissionCount, canTransmit, transmit, getData } from './idle.js';
+import { getGauge, getGaugeMax, getTransmissionCount, canTransmit, transmit, getSonarCollected } from './idle.js';
 import { triggerMonologue } from './monologue.js';
 import { openShop } from './shop.js';
+import { enterObservatory } from './levels/levelAntenna.js';
 
 // ── MONOLOGUES SONDE — T1 à T10 ──────────────────────────────────────────────
 const TRANSMISSIONS = [
@@ -30,98 +31,190 @@ const TRANSMISSIONS = [
 ];
 
 // ── 3D ───────────────────────────────────────────────────────────────────────
-let _group = null;
-let _npc   = null;
-let _pulse = 0; // animation lente de la parabole
+// Grand radiotélescope classique : socle en gradins, parabole inclinée, foyer
+// suspendu au-dessus par des câbles convergents (cf. photo de référence) plutôt
+// que le mât-treillis + petites paraboles relais de la version précédente.
+let _group          = null;
+let _npc            = null;
+let _pulse          = 0; // balancement lent de la parabole
+let _time           = 0; // horloge locale — balises
+
+let _dishGroup      = null;
+let _beacons        = []; // [{ mat, phase, speed }]
+let _emissionPulses = []; // [{ mesh, from, to, t, speed }] — le signal qui monte vers le foyer
+
+const PEDESTAL_TOP_Y = 2.1;
+const DISH_MOUNT_Y   = 7.8;
 
 const _mat = {
-  metal:  new THREE.MeshPhongMaterial({ color: 0x8899AA, flatShading: true, shininess: 60 }),
-  dark:   new THREE.MeshPhongMaterial({ color: 0x1A2030, flatShading: true }),
-  dish:   new THREE.MeshPhongMaterial({ color: 0xCCDDEE, flatShading: true, shininess: 90, side: THREE.DoubleSide }),
-  rim:    new THREE.MeshPhongMaterial({ color: 0x99AACC, flatShading: true, shininess: 40 }),
-  glow:   new THREE.MeshBasicMaterial({ color: 0xAAEEFF }),
+  metal: new THREE.MeshPhongMaterial({ color: 0x9AACC0, flatShading: true, shininess: 60 }),
+  dark:  new THREE.MeshPhongMaterial({ color: 0x28324A, flatShading: true, shininess: 20 }),
+  dish:  new THREE.MeshPhongMaterial({ color: 0xCCDDEE, flatShading: true, shininess: 90, side: THREE.DoubleSide }),
+  rim:   new THREE.MeshPhongMaterial({ color: 0x99AACC, flatShading: true, shininess: 40 }),
+  glow:  new THREE.MeshBasicMaterial({ color: 0xAAEEFF }),
+  panel: new THREE.MeshBasicMaterial({ color: 0x66E0FF }),
+  beam:  new THREE.MeshBasicMaterial({ color: 0xAEF3FF, transparent: true, opacity: 0.8 }),
 };
 
-function _makeTower(g) {
-  // Base
-  const base = new THREE.Mesh(new THREE.CylinderGeometry(1.8, 2.2, 0.6, 10), _mat.dark);
-  base.position.y = 0.3;
-  g.add(base);
-
-  // Fût principal
-  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.13, 15, 7), _mat.metal);
-  pole.position.y = 8.1;
-  g.add(pole);
-
-  // Jambes de support (3 jambes inclinées)
-  for (let i = 0; i < 3; i++) {
-    const a = (i / 3) * Math.PI * 2;
-    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.07, 5, 5), _mat.dark);
-    leg.position.set(Math.cos(a) * 1.1, 3.2, Math.sin(a) * 1.1);
-    leg.rotation.z = Math.cos(a) * 0.32;
-    leg.rotation.x = Math.sin(a) * 0.32;
-    g.add(leg);
-  }
-
-  // Entretoises horizontales (3 niveaux)
-  for (const y of [4.5, 7.5, 10.5]) {
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.7, 0.035, 5, 12), _mat.metal);
-    ring.position.y = y;
-    ring.rotation.x = Math.PI / 2;
-    g.add(ring);
-    // 3 rayons
-    for (let i = 0; i < 3; i++) {
-      const a = (i / 3) * Math.PI * 2;
-      const sp = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.7, 4), _mat.dark);
-      sp.position.set(Math.cos(a) * 0.35, y, Math.sin(a) * 0.35);
-      sp.rotation.z = Math.PI / 2;
-      sp.rotation.y = a;
-      g.add(sp);
-    }
-  }
+// Segment orienté entre deux points (trépied, treillis du dos de la parabole…)
+function _strut(parent, p0, p1, r0, r1, material) {
+  const dir = new THREE.Vector3().subVectors(p1, p0);
+  const len = dir.length();
+  const m   = new THREE.Mesh(new THREE.CylinderGeometry(r0, r1, len, 5), material);
+  m.position.copy(p0).addScaledVector(dir, 0.5);
+  m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
+  parent.add(m);
+  return m;
 }
 
+function _addBeacon(parent, x, y, z, color, speed) {
+  const m    = new THREE.MeshPhongMaterial({ color: 0x1A0A0A, emissive: color, emissiveIntensity: 0.6, flatShading: true });
+  const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 6), m);
+  mesh.position.set(x, y, z);
+  parent.add(mesh);
+  _beacons.push({ mat: m, phase: _beacons.length * 1.7, speed });
+}
+
+// ── SOCLE EN GRADINS ───────────────────────────────────────────────────────────
+function _makeBase(g) {
+  const TIERS = [
+    { r: 3.7,  h: 0.55 },
+    { r: 3.05, h: 0.5  },
+    { r: 2.45, h: 0.5  },
+    { r: 1.9,  h: 0.55 },
+  ];
+  let y = 0;
+  TIERS.forEach((t, i) => {
+    const tier = new THREE.Mesh(new THREE.CylinderGeometry(t.r, t.r, t.h, 16), i % 2 === 0 ? _mat.dark : _mat.metal);
+    tier.position.y = y + t.h / 2;
+    g.add(tier);
+    y += t.h;
+  });
+
+  const ringGlow = new THREE.Mesh(new THREE.TorusGeometry(TIERS[0].r + 0.05, 0.055, 6, 40), _mat.panel);
+  ringGlow.rotation.x = Math.PI / 2;
+  ringGlow.position.y = 0.03;
+  g.add(ringGlow);
+
+  // Pods techniques autour du pied, hublot tourné vers l'extérieur
+  for (let i = 0; i < 4; i++) {
+    const a   = (i / 4) * Math.PI * 2 + Math.PI / 4;
+    const pod = new THREE.Group();
+    pod.position.set(Math.cos(a) * 2.4, 1.05, Math.sin(a) * 2.4);
+    pod.rotation.y = Math.PI / 2 - a;
+
+    pod.add(new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.7, 0.4), _mat.dark));
+    const win = new THREE.Mesh(new THREE.PlaneGeometry(0.32, 0.15), _mat.panel);
+    win.position.set(0, 0.06, 0.21);
+    pod.add(win);
+
+    g.add(pod);
+  }
+
+  const baseLight = new THREE.PointLight(0x66D4FF, 2.2, 20);
+  baseLight.position.y = 0.6;
+  g.add(baseLight);
+
+  _addBeacon(g, TIERS[0].r - 0.1, 0.5, 0, 0xFF2222, 2.2);
+}
+
+// ── TRÉPIED DE SOUTIEN ─────────────────────────────────────────────────────────
+function _makeSupport(g) {
+  for (let i = 0; i < 3; i++) {
+    const a  = (i / 3) * Math.PI * 2;
+    const p0 = new THREE.Vector3(Math.cos(a) * 1.7, PEDESTAL_TOP_Y, Math.sin(a) * 1.7);
+    const p1 = new THREE.Vector3(0, DISH_MOUNT_Y, 0);
+    _strut(g, p0, p1, 0.17, 0.10, _mat.metal);
+  }
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(1.7, 0.06, 6, 20), _mat.metal);
+  ring.position.y = PEDESTAL_TOP_Y;
+  ring.rotation.x = Math.PI / 2;
+  g.add(ring);
+
+  _addBeacon(g, -1.3, PEDESTAL_TOP_Y + 2.6, 0.9, 0x33CCFF, 1.6);
+}
+
+// ── PARABOLE + FOYER SUSPENDU ─────────────────────────────────────────────────
 function _makeDish(g) {
   const dishGroup = new THREE.Group();
+  const R      = 6.5;
+  const APEX_H = 7.2; // hauteur du foyer au-dessus du centre de la parabole (repère local)
 
-  // Coupelle — calotte sphérique
+  // Coupelle — calotte sphérique, large et peu profonde
   const cup = new THREE.Mesh(
-    new THREE.SphereGeometry(3.8, 22, 12, 0, Math.PI * 2, 0, Math.PI * 0.52),
+    new THREE.SphereGeometry(R, 22, 12, 0, Math.PI * 2, 0, Math.PI * 0.42),
     _mat.dish,
   );
-  cup.rotation.x = Math.PI; // face vers le bas/extérieur (concave vers le ciel)
+  cup.rotation.x = Math.PI; // concave vers le ciel
   dishGroup.add(cup);
 
-  // Rebord
-  const rim = new THREE.Mesh(new THREE.TorusGeometry(3.8, 0.09, 8, 36), _mat.rim);
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(R, 0.11, 6, 32), _mat.rim);
   dishGroup.add(rim);
 
-  // Bras central — pointe vers le foyer
-  const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 2.8, 5), _mat.metal);
-  arm.position.y = 1.3;
-  dishGroup.add(arm);
+  // Treillis au dos de la parabole
+  for (let i = 0; i < 6; i++) {
+    const a     = (i / 6) * Math.PI * 2;
+    const rimPt = new THREE.Vector3(Math.cos(a) * R * 0.75, -0.65, Math.sin(a) * R * 0.75);
+    _strut(dishGroup, new THREE.Vector3(0, -1.05, 0), rimPt, 0.03, 0.05, _mat.metal);
+  }
 
-  // Foyer (petite sphère lumineuse au centre)
-  const focal = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 6), _mat.glow);
-  focal.position.y = 2.8;
+  _addBeacon(dishGroup, R * 0.92, 0.15, 0, 0xBB55FF, 2.8);
+
+  // Faisceaux convergents vers le foyer — de vrais volumes (pas des Line, jamais
+  // assez épaisses/visibles en WebGL), effilés du bord vers le point de foyer.
+  const N = 10;
+  const rimPoints = [];
+  const apexPoint = new THREE.Vector3(0, APEX_H, 0);
+  for (let i = 0; i < N; i++) {
+    const a  = (i / N) * Math.PI * 2;
+    const rp = new THREE.Vector3(Math.cos(a) * R * 0.9, 0.1, Math.sin(a) * R * 0.9);
+    rimPoints.push(rp);
+    _strut(dishGroup, rp, apexPoint, 0.09, 0.045, _mat.beam);
+  }
+
+  // Trace faible du signal qui continue au-delà du foyer, vers le ciel
+  const trailPos = [];
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + 0.4;
+    trailPos.push(0, APEX_H, 0, Math.cos(a) * 2.4, APEX_H + 9, Math.sin(a) * 2.4);
+  }
+  const trailGeo = new THREE.BufferGeometry();
+  trailGeo.setAttribute('position', new THREE.Float32BufferAttribute(trailPos, 3));
+  const trailMat = new THREE.LineBasicMaterial({ color: 0x88CCFF, transparent: true, opacity: 0.12 });
+  dishGroup.add(new THREE.LineSegments(trailGeo, trailMat));
+
+  // Foyer — petite sphère lumineuse suspendue au bout des câbles
+  const focal = new THREE.Mesh(new THREE.SphereGeometry(0.17, 8, 6), _mat.glow);
+  focal.position.set(0, APEX_H, 0);
   dishGroup.add(focal);
 
-  // Point lumineux au foyer
-  const pl = new THREE.PointLight(0xAAEEFF, 1.2, 14);
-  pl.position.y = 2.8;
+  const pl = new THREE.PointLight(0xAAEEFF, 2.2, 26);
+  pl.position.set(0, APEX_H, 0);
   dishGroup.add(pl);
 
-  // Inclinaison typique d'une antenne parabolique
-  dishGroup.rotation.x = -Math.PI * 0.32;
-  dishGroup.position.y = 15.5;
+  // Signal qui voyage de la parabole vers le foyer — l'animation qu'on garde
+  const PULSES = 4;
+  for (let i = 0; i < PULSES; i++) {
+    const from = rimPoints[Math.floor((i * N) / PULSES)];
+    const dot  = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 6), new THREE.MeshBasicMaterial({ color: 0xCFF6FF }));
+    dishGroup.add(dot);
+    _emissionPulses.push({ mesh: dot, from, to: new THREE.Vector3(0, APEX_H, 0), t: i / PULSES, speed: 0.3 + i * 0.04 });
+  }
+
+  dishGroup.rotation.x = Math.PI * 0.30; // inclinaison — face concave tournée vers le spawn (+Z)
+  dishGroup.position.y = DISH_MOUNT_Y;
 
   g.add(dishGroup);
-  return dishGroup;
+  _dishGroup = dishGroup;
 }
 
 export function makeAntenna(x, z) {
-  _group = new THREE.Group();
-  _makeTower(_group);
+  _group          = new THREE.Group();
+  _beacons        = [];
+  _emissionPulses = [];
+
+  _makeBase(_group);
+  _makeSupport(_group);
   _makeDish(_group);
 
   _group.position.set(x, 0, z);
@@ -145,34 +238,48 @@ export function makeAntenna(x, z) {
 export function removeAntenna() {
   if (!_group) return;
   scene.remove(_group);
+  const shared = Object.values(_mat);
   _group.traverse(c => {
     if (c.geometry) c.geometry.dispose();
-    if (c.material && c.material !== _mat.metal && c.material !== _mat.dark &&
-        c.material !== _mat.dish && c.material !== _mat.rim && c.material !== _mat.glow)
-      c.material.dispose();
+    if (c.material && !shared.includes(c.material)) c.material.dispose();
   });
-  _group = null;
+  _group          = null;
+  _dishGroup      = null;
+  _beacons        = [];
+  _emissionPulses = [];
   const i = npcs.indexOf(_npc);
   if (i >= 0) npcs.splice(i, 1);
   _npc = null;
   _closeOverlay();
 }
 
-// Petite rotation lente de la parabole — appelée depuis levelAntenna.js
+// Masque temporairement la structure — utilisé par l'observatoire (levelAntenna.js)
+// pour ne laisser que le ciel/les planètes pendant le mode planétarium.
+export function setAntennaVisible(v) { if (_group) _group.visible = v; }
+
+// Rotation lente de la parabole, balises et signal montant vers le foyer — appelée depuis levelAntenna.js
 export function animateAntenna(dt) {
   if (!_group) return;
   _pulse += dt * 0.18;
-  // La parabole est le dernier enfant du groupe (dishGroup)
-  const dish = _group.children[_group.children.length - 1];
-  if (dish) dish.rotation.y = Math.sin(_pulse) * 0.35;
+  _time  += dt;
+
+  // Balayage continu plutôt qu'un simple va-et-vient — sinon on la voit toujours
+  // sous le même angle, quelle que soit la position du joueur autour d'elle.
+  if (_dishGroup) _dishGroup.rotation.y += dt * 0.045;
+
+  _beacons.forEach(b => {
+    b.mat.emissiveIntensity = Math.max(0, Math.sin(_time * b.speed + b.phase)) * 1.4;
+  });
+
+  _emissionPulses.forEach(p => {
+    p.t += dt * p.speed;
+    if (p.t > 1) p.t -= 1;
+    p.mesh.position.lerpVectors(p.from, p.to, p.t);
+  });
 }
 
 // ── OVERLAY ──────────────────────────────────────────────────────────────────
 let _overlayEl = null;
-
-function _fmtN(n) {
-  return String(Math.floor(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
-}
 
 function _buildOverlay() {
   if (_overlayEl) return;
@@ -183,118 +290,161 @@ function _buildOverlay() {
       position: fixed; inset: 0; z-index: 80;
       display: none;
       align-items: center; justify-content: center;
-      background: rgba(0,5,15,0.82);
-      backdrop-filter: blur(10px);
-      -webkit-backdrop-filter: blur(10px);
+      background: rgba(0,0,0,0.72);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
       font-family: 'Courier New', Courier, monospace;
       color: rgba(170,238,255,0.88);
     }
     #antenna-panel {
-      width: 340px; max-width: 92vw;
-      border: 1px solid rgba(170,238,255,0.22);
-      border-radius: 3px;
-      padding: 32px 28px 28px;
+      width: 460px; max-width: 92vw;
       text-align: center;
     }
+    #antenna-head { display: flex; justify-content: center; margin-bottom: 10px; }
     #antenna-title {
-      font-size: 12px; letter-spacing: .55em;
+      font-size: 15px; letter-spacing: .55em;
       text-transform: uppercase;
       color: rgba(170,238,255,0.95);
-      margin-bottom: 4px;
+      margin-bottom: 6px;
     }
     #antenna-sub {
-      font-size: 8px; letter-spacing: .3em;
+      font-size: 10px; letter-spacing: .3em;
       color: rgba(170,238,255,0.35);
-      margin-bottom: 28px;
-    }
-    #antenna-tx-row {
-      font-size: 9px; letter-spacing: .2em;
-      color: rgba(170,238,255,0.5);
-      margin-bottom: 10px;
-    }
-    #antenna-tx-dots {
-      font-size: 11px; letter-spacing: .12em;
-      margin-bottom: 22px;
-      color: rgba(170,238,255,0.7);
+      margin-bottom: 32px;
     }
     #antenna-gauge-label {
-      font-size: 8px; letter-spacing: .2em;
-      color: rgba(170,238,255,0.45);
-      margin-bottom: 7px;
+      font-size: 10px; letter-spacing: .3em;
+      color: rgba(170,238,255,0.4);
+      margin-bottom: 10px;
       text-transform: uppercase;
     }
+    #antenna-gauge-pct {
+      font-size: 30px; letter-spacing: .08em;
+      color: rgba(170,238,255,0.92);
+      text-shadow: 0 0 22px rgba(102,224,255,0.35);
+      margin-bottom: 14px;
+    }
     #antenna-gauge-wrap {
-      height: 5px;
-      background: rgba(170,238,255,0.1);
-      border-radius: 3px;
-      margin-bottom: 7px;
+      height: 20px;
+      max-width: 380px;
+      background: rgba(170,238,255,0.08);
+      border: 1px solid rgba(170,238,255,0.18);
+      border-radius: 10px;
+      margin: 0 auto 40px;
       overflow: hidden;
     }
     #antenna-gauge-fill {
       height: 100%;
-      background: rgba(170,238,255,0.65);
-      border-radius: 3px;
+      background: linear-gradient(90deg, rgba(90,170,220,0.55), rgba(170,238,255,0.9));
+      box-shadow: 0 0 16px rgba(120,220,255,0.55);
+      border-radius: 10px;
       transition: width .3s ease;
     }
-    #antenna-gauge-nums {
-      font-size: 8px; letter-spacing: .15em;
-      color: rgba(170,238,255,0.35);
-      margin-bottom: 28px;
-    }
-    #antenna-data-row {
-      font-size: 9px; letter-spacing: .25em;
-      color: rgba(255,240,200,0.55);
-      margin-bottom: 24px;
-    }
-    .antenna-btn {
-      display: block; width: 100%;
-      padding: 10px 0;
-      font: 9px 'Courier New', monospace;
-      letter-spacing: .35em;
-      text-transform: uppercase;
-      background: rgba(170,238,255,0.07);
-      border: 1px solid rgba(170,238,255,0.28);
-      color: rgba(170,238,255,0.85);
-      border-radius: 2px;
-      cursor: pointer;
+    #antenna-grid {
+      display: grid; grid-template-columns: repeat(2, 136px);
+      gap: 14px; justify-content: center;
       margin-bottom: 10px;
-      transition: background .15s, border-color .15s;
     }
-    .antenna-btn:hover:not(:disabled) {
-      background: rgba(170,238,255,0.16);
-      border-color: rgba(170,238,255,0.6);
+    .a-card {
+      width: 136px; height: 150px;
+      background: rgba(170,238,255,0.06);
+      border: 1px solid rgba(170,238,255,0.15);
+      border-radius: 4px;
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center; gap: 12px;
+      cursor: pointer;
+      transition: border-color .2s, transform .15s;
+      user-select: none;
     }
-    .antenna-btn:disabled {
-      opacity: 0.28; cursor: default;
+    .a-card:not(.a-card--disabled):hover { transform: scale(1.04); }
+    .a-card--disabled { opacity: 0.32; cursor: default; }
+    .a-card-label {
+      font-size: 10px; letter-spacing: .14em;
+      text-transform: uppercase;
+      color: rgba(170,238,255,0.8);
+      padding: 0 8px;
+      text-align: center;
     }
-    .antenna-btn-shop {
-      border-color: rgba(255,240,200,0.22);
-      color: rgba(255,240,200,0.65);
-      background: rgba(255,240,200,0.05);
+    .a-card-shop .a-card-label { color: rgba(255,220,150,0.75); }
+    #antenna-journal { display: none; }
+    #antenna-journal-list {
+      max-width: 380px; max-height: 260px; overflow-y: auto;
+      margin: 0 auto 18px; text-align: left;
     }
-    .antenna-btn-shop:hover:not(:disabled) {
-      background: rgba(255,240,200,0.11);
-      border-color: rgba(255,240,200,0.5);
+    .aj-row {
+      display: flex; align-items: baseline; gap: 10px;
+      padding: 10px 12px; margin-bottom: 6px;
+      background: rgba(170,238,255,0.05);
+      border: 1px solid rgba(170,238,255,0.14);
+      border-radius: 4px;
+      cursor: pointer;
+      font-size: 10px; letter-spacing: .05em; line-height: 1.5;
+      color: rgba(170,238,255,0.75);
+      transition: border-color .2s, background .2s;
     }
-    #antenna-close {
-      font-size: 7px; letter-spacing: .5em;
+    .aj-row:hover { border-color: rgba(170,238,255,0.5); background: rgba(170,238,255,0.1); }
+    .aj-num { color: rgba(170,238,255,0.4); font-size: 9px; flex-shrink: 0; }
+    .aj-num-sonar { color: rgba(200,150,255,0.55); }
+    .aj-empty {
+      font-size: 10px; letter-spacing: .1em; color: rgba(170,238,255,0.3);
+      text-align: center; padding: 20px 0;
+    }
+    #antenna-journal-back {
+      font-size: 9px; letter-spacing: .5em;
       color: rgba(170,238,255,0.2);
       cursor: pointer;
       text-transform: uppercase;
-      margin-top: 16px;
+      display: block;
+    }
+    #antenna-journal-back:hover { color: rgba(170,238,255,0.5); }
+    #antenna-journal-reader {
+      display: none;
+      max-width: 380px;
+      margin: 0 auto 18px;
+      text-align: left;
+      background: rgba(170,238,255,0.05);
+      border: 1px solid rgba(170,238,255,0.16);
+      border-radius: 4px;
+      padding: 20px 22px;
+    }
+    #antenna-journal-reader-tag {
+      font-size: 9px; letter-spacing: .3em;
+      text-transform: uppercase;
+      color: rgba(170,238,255,0.4);
+      margin-bottom: 12px;
+    }
+    #antenna-journal-reader-tag.aj-num-sonar { color: rgba(200,150,255,0.65); }
+    #antenna-journal-reader-text {
+      font-size: 12px; line-height: 1.8; letter-spacing: .02em;
+      color: rgba(220,240,255,0.9);
+    }
+    #antenna-journal-reader-back {
+      font-size: 9px; letter-spacing: .5em;
+      color: rgba(170,238,255,0.2);
+      cursor: pointer;
+      text-transform: uppercase;
+      display: block;
+      margin-top: 18px;
+    }
+    #antenna-journal-reader-back:hover { color: rgba(170,238,255,0.5); }
+    #antenna-close {
+      font-size: 9px; letter-spacing: .5em;
+      color: rgba(170,238,255,0.2);
+      cursor: pointer;
+      text-transform: uppercase;
+      margin-top: 28px;
       display: block;
     }
     #antenna-close:hover { color: rgba(170,238,255,0.5); }
 
-    body.font-press #antenna-title    { font-size: 7px !important; letter-spacing: .4em !important; }
-    body.font-press #antenna-sub      { font-size: 5px !important; }
-    body.font-press #antenna-tx-row   { font-size: 5px !important; }
-    body.font-press #antenna-tx-dots  { font-size: 8px !important; }
-    body.font-press #antenna-gauge-label { font-size: 5px !important; }
-    body.font-press #antenna-gauge-nums  { font-size: 5px !important; }
-    body.font-press #antenna-data-row    { font-size: 5px !important; }
-    body.font-press .antenna-btn      { font-size: 5px !important; }
-    body.font-press #antenna-close    { font-size: 5px !important; }
+    body.font-press #antenna-title    { font-size: 9px !important; letter-spacing: .4em !important; }
+    body.font-press #antenna-sub      { font-size: 6px !important; }
+    body.font-press #antenna-gauge-label { font-size: 6px !important; }
+    body.font-press #antenna-gauge-pct   { font-size: 18px !important; }
+    body.font-press .a-card-label     { font-size: 6px !important; }
+    body.font-press .aj-row           { font-size: 6px !important; }
+    body.font-press #antenna-journal-back { font-size: 6px !important; }
+    body.font-press #antenna-close    { font-size: 6px !important; }
   `;
   document.head.appendChild(style);
 
@@ -302,27 +452,140 @@ function _buildOverlay() {
   _overlayEl.id = 'antenna-overlay';
   _overlayEl.innerHTML = `
     <div id="antenna-panel">
+      <div id="antenna-head">
+        <svg width="38" height="38" viewBox="0 0 32 32" fill="none">
+          <path d="M16 28 L16 10" stroke="rgba(170,238,255,0.6)" stroke-width="1.3" stroke-linecap="round"/>
+          <path d="M9 14 Q16 4 23 14" stroke="rgba(170,238,255,0.85)" stroke-width="1.3" fill="none" stroke-linecap="round"/>
+          <circle cx="16" cy="8" r="1.6" fill="rgba(170,238,255,0.9)"/>
+        </svg>
+      </div>
       <div id="antenna-title">Antenne</div>
       <div id="antenna-sub">Sonde 7 · liaison active</div>
-      <div id="antenna-tx-row">Transmissions</div>
-      <div id="antenna-tx-dots"></div>
+
       <div id="antenna-gauge-label">Jauge de signal</div>
+      <div id="antenna-gauge-pct">0%</div>
       <div id="antenna-gauge-wrap"><div id="antenna-gauge-fill"></div></div>
-      <div id="antenna-gauge-nums"></div>
-      <div id="antenna-data-row"></div>
-      <button class="antenna-btn" id="antenna-btn-tx">Transmettre</button>
-      <button class="antenna-btn antenna-btn-shop" id="antenna-btn-shop">Shop</button>
+
+      <div id="antenna-grid">
+        <div class="a-card" id="antenna-card-tx">
+          <svg width="56" height="56" viewBox="0 0 44 44" fill="none">
+            <path d="M22 34 L22 16" stroke="rgba(170,238,255,0.85)" stroke-width="1.5" stroke-linecap="round"/>
+            <path d="M14 20 Q22 8 30 20" stroke="rgba(170,238,255,0.7)" stroke-width="1.3" fill="none" stroke-linecap="round"/>
+            <path d="M10 24 Q22 4 34 24" stroke="rgba(170,238,255,0.4)" stroke-width="1.1" fill="none" stroke-linecap="round"/>
+          </svg>
+          <div class="a-card-label" id="antenna-btn-tx">Transmettre</div>
+        </div>
+        <div class="a-card a-card-shop" id="antenna-card-shop">
+          <svg width="56" height="56" viewBox="0 0 44 44" fill="none">
+            <polygon points="22,7 34,13 34,29 22,35 10,29 10,13" stroke="rgba(255,220,150,0.6)" stroke-width="1.2" fill="none"/>
+            <circle cx="22" cy="21" r="2.4" fill="rgba(255,220,150,0.6)"/>
+          </svg>
+          <div class="a-card-label">Shop</div>
+        </div>
+        <div class="a-card" id="antenna-card-journal">
+          <svg width="50" height="50" viewBox="0 0 44 44" fill="none">
+            <rect x="10" y="7" width="24" height="30" rx="1.5" stroke="rgba(170,238,255,0.7)" stroke-width="1.3"/>
+            <path d="M15 15 L29 15 M15 21 L29 21 M15 27 L24 27" stroke="rgba(170,238,255,0.55)" stroke-width="1.2" stroke-linecap="round"/>
+          </svg>
+          <div class="a-card-label">Journal</div>
+        </div>
+        <div class="a-card" id="antenna-card-observatory">
+          <svg width="52" height="52" viewBox="0 0 44 44" fill="none">
+            <circle cx="20" cy="20" r="9" stroke="rgba(170,238,255,0.75)" stroke-width="1.3"/>
+            <ellipse cx="20" cy="20" rx="15" ry="4.2" stroke="rgba(170,238,255,0.4)" stroke-width="1.1" transform="rotate(-18 20 20)"/>
+            <circle cx="33" cy="10" r="1.4" fill="rgba(170,238,255,0.6)"/>
+            <circle cx="9" cy="31" r="1" fill="rgba(170,238,255,0.4)"/>
+          </svg>
+          <div class="a-card-label">Observatoire</div>
+        </div>
+      </div>
+
+      <div id="antenna-journal">
+        <div id="antenna-journal-list"></div>
+        <div id="antenna-journal-reader">
+          <div id="antenna-journal-reader-tag"></div>
+          <div id="antenna-journal-reader-text"></div>
+          <span id="antenna-journal-reader-back">← retour</span>
+        </div>
+        <span id="antenna-journal-back">← retour</span>
+      </div>
+
       <span id="antenna-close">· fermer ·</span>
     </div>
   `;
   document.body.appendChild(_overlayEl);
 
-  document.getElementById('antenna-btn-tx').addEventListener('click', _doTransmit);
-  document.getElementById('antenna-btn-shop').addEventListener('click', () => {
+  document.getElementById('antenna-card-tx').addEventListener('click', () => {
+    if (document.getElementById('antenna-card-tx').classList.contains('a-card--disabled')) return;
+    _doTransmit();
+  });
+  document.getElementById('antenna-card-shop').addEventListener('click', () => {
     _closeOverlay();
-    openShop();
+    openShop(_openOverlay); // "retour" dans le shop rouvre le menu de l'antenne
+  });
+  document.getElementById('antenna-card-journal').addEventListener('click', () => {
+    if (document.getElementById('antenna-card-journal').classList.contains('a-card--disabled')) return;
+    _openJournal();
+  });
+  document.getElementById('antenna-journal-back').addEventListener('click', _closeJournal);
+  document.getElementById('antenna-journal-reader-back').addEventListener('click', _closeJournalReader);
+  document.getElementById('antenna-card-observatory').addEventListener('click', () => {
+    _closeOverlay();
+    enterObservatory();
   });
   document.getElementById('antenna-close').addEventListener('click', _closeOverlay);
+}
+
+function _addJournalRow(list, tag, tagClass, text) {
+  const preview = text.length > 46 ? text.slice(0, 46) + '…' : text;
+  const row = document.createElement('div');
+  row.className = 'aj-row';
+  row.innerHTML = `<span class="aj-num ${tagClass}">${tag}</span><span>${preview}</span>`;
+  row.addEventListener('click', () => _openJournalReader(tag, tagClass, text));
+  list.appendChild(row);
+}
+
+// Lecture sur place, dans le menu — pas de fermeture ni de popup en haut d'écran
+// (contrairement à la première découverte, qui passe par triggerMonologue).
+function _openJournalReader(tag, tagClass, text) {
+  const tagEl = document.getElementById('antenna-journal-reader-tag');
+  tagEl.textContent = tag;
+  tagEl.className   = tagClass;
+  document.getElementById('antenna-journal-reader-text').textContent = text;
+  document.getElementById('antenna-journal-list').style.display   = 'none';
+  document.getElementById('antenna-journal-reader').style.display = 'block';
+}
+
+function _closeJournalReader() {
+  document.getElementById('antenna-journal-reader').style.display = 'none';
+  document.getElementById('antenna-journal-list').style.display   = 'block';
+}
+
+function _openJournal() {
+  const tc          = getTransmissionCount();
+  const sonarTexts  = getSonarCollected();
+  const list        = document.getElementById('antenna-journal-list');
+  list.innerHTML = '';
+
+  for (let i = 1; i <= tc; i++) {
+    _addJournalRow(list, `T${i}`, '', TRANSMISSIONS[i - 1]);
+  }
+  sonarTexts.forEach((text, i) => {
+    _addJournalRow(list, `S${i + 1}`, 'aj-num-sonar', text);
+  });
+
+  if (tc === 0 && sonarTexts.length === 0) {
+    list.innerHTML = '<div class="aj-empty">Rien à afficher pour l\'instant.</div>';
+  }
+
+  document.getElementById('antenna-grid').style.display    = 'none';
+  document.getElementById('antenna-journal').style.display = 'block';
+}
+
+function _closeJournal() {
+  _closeJournalReader(); // repart toujours de la liste au prochain ouverture
+  document.getElementById('antenna-journal').style.display = 'none';
+  document.getElementById('antenna-grid').style.display    = 'grid';
 }
 
 function _refreshOverlay() {
@@ -331,35 +594,36 @@ function _refreshOverlay() {
   const gm  = getGaugeMax();
   const pct = Math.min(100, (g / gm) * 100);
 
-  // Indicateurs de transmissions
-  let dots = '';
-  for (let i = 0; i < 10; i++) dots += i < tc ? '■' : '□';
-  document.getElementById('antenna-tx-dots').textContent = dots + `  ${tc}/10`;
-
-  // Jauge
+  // Jauge — portée par la Veillée dans le monde (une stèle par transmission envoyée),
+  // le menu n'a donc plus besoin de dupliquer le compte "x/10".
+  document.getElementById('antenna-gauge-pct').textContent  = `${pct.toFixed(0)}%`;
   document.getElementById('antenna-gauge-fill').style.width = `${pct.toFixed(1)}%`;
-  document.getElementById('antenna-gauge-nums').textContent = '';
 
-  // Data disponible
-  document.getElementById('antenna-data-row').textContent = `Data disponible : ${_fmtN(getData())}`;
-
-  // Bouton transmettre
-  const btn = document.getElementById('antenna-btn-tx');
+  // Carte transmettre
+  const card  = document.getElementById('antenna-card-tx');
+  const label = document.getElementById('antenna-btn-tx');
+  let disabled;
   if (tc >= 10) {
-    btn.textContent = 'Mission accomplie';
-    btn.disabled    = true;
+    label.textContent = 'Mission accomplie';
+    disabled = true;
   } else if (g >= gm) {
-    btn.textContent = 'Transmettre';
-    btn.disabled    = false;
+    label.textContent = 'Transmettre';
+    disabled = false;
   } else {
-    btn.textContent = `Transmettre (${pct.toFixed(0)}%)`;
-    btn.disabled    = true;
+    label.textContent = 'Transmettre';
+    disabled = true;
   }
+  card.classList.toggle('a-card--disabled', disabled);
+
+  // Carte journal — rien à relire tant qu'aucune transmission ni balise sonar n'a été captée
+  const journalEmpty = tc === 0 && getSonarCollected().length === 0;
+  document.getElementById('antenna-card-journal').classList.toggle('a-card--disabled', journalEmpty);
 }
 
 function _openOverlay() {
   if (_overlayEl?.style.display === 'flex') { _closeOverlay(); return; }
   _buildOverlay();
+  _closeJournal(); // toujours rouvrir sur la grille principale, pas sur le journal
   _refreshOverlay();
   _overlayEl.style.display = 'flex';
 }

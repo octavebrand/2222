@@ -2,10 +2,10 @@ import * as THREE from 'three';
 import { scene, rr, occupiedPositions, enableShadows } from '../world.js';
 import { terrainMesh_ } from '../world.js';
 import { setDayTime, CYCLE, dayTime } from '../sky.js';
-import { npcs, openDialogueRaw, closeDialogue } from '../npc.js';
-import { addData, spendData, getData } from '../idle.js';
+import { closeDialogue } from '../npc.js';
+import { addData } from '../idle.js';
 import { triggerMonologue, clearAmbientPool } from '../monologue.js';
-import { initSonar, disposeSonar, addSonarTextNodes } from '../minigames/sonar.js';
+import { initSonar, disposeSonar, addSonarTextNodes, getSonarRings } from '../minigames/sonar.js';
 import { makeBuriedSphere, removeVestige } from '../vestiges.js';
 
 // ── TERRAIN ───────────────────────────────────────────────────────────────────
@@ -27,7 +27,6 @@ export const atmosphere = {
   fogFar:   90,
 };
 
-// Positions des oasis — fixes pour pouvoir y référencer palmiers + eau
 const OASES = [
   { x:  7, z: -9 },
   { x: -13, z: 13 },
@@ -36,7 +35,7 @@ const OASES = [
 
 const OASIS_R       = 12.0;
 const OASIS_INNER   =  6.5;
-const RIAD          = { x: -28, z: -22 };
+const RIAD          = { x: -28, z: -22 }; // garde la zone plate dans heightFn
 const RIAD_R        = 20.0;
 const RIAD_INNER    =  8.5;
 const MINARET       = { x: 42, z: -45 };
@@ -71,89 +70,38 @@ export function heightFn(x, z) {
   return y;
 }
 
+// ── PYLONES DE RÉSONANCE ──────────────────────────────────────────────────────
+const _PYLONS = [
+  { x: -30, z: -20 },  // accessible depuis le spawn (~36u)
+  { x:  20, z: -45 },  // ~56u du précédent
+  { x:  55, z: -10 },  // ~50u du précédent
+  { x:  25, z:  35 },  // ~54u du précédent
+  { x: -30, z:  50 },  // ~57u du précédent
+];
+
 const _objects = [];
 const _dummy   = new THREE.Object3D();
 let   _origTerrainMat = null;
 let   _moonMesh  = null;
 let   _moonLight = null;
-let   _riadNPC   = null;
 let   _sphere1NPC = null;
 let   _sphere3NPC = null;
 
-// ── QUÊTE CAVERNE ─────────────────────────────────────────────────────────────
-const _PASSWORDS = ['BARAKAH', 'MAKTOUB', 'TARIQAH', 'KHALIFA'];
+let _pylonActivated = 0;
+let _pylonMeshes    = []; // [{ group, mat, glow }]
+let _pylonState     = []; // [{ revealed, activated, flashTimer }]
+let _playerPos      = null;
 
-// 4 pools de 7 phrases — chaque phrase commence et se termine par la lettre du voyageur
-const _PHRASE_POOLS = [
-  // BARAKAH (B-A-R-A-K-A-H)
-  [
-    'Brûlantes sont les heures du jour, mais la nuit apaise — jusqu\'au bout.',
-    'Au fond de chaque dune dort un secret que seul l\'errant saisit à l\'aube.',
-    'Rien n\'est fixé dans ce désert, pas même l\'horizon — tout regarde.',
-    'Ainsi les étoiles comptent les pas de ceux qui se perdent dans l\'abîme.',
-    'Ksar de lumière, ksar d\'ombre, ksar de vent — je suis le ksar.',
-    'Au creux du silence le plus profond quelque chose attend... l\'argile.',
-    'Hors du temps, hors du monde, je veille sur ce que le sable a avalé... l\'horizon.',
-  ],
-  // MAKTOUB (M-A-K-T-O-U-B)
-  [
-    'Ma trace disparaît avant que tu la lises, mais quelque chose demeure... muet.',
-    'Ainsi va l\'errant : il croit fuir, mais chaque pas le ramène à l\'aube.',
-    'Karavan après karavan, le désert avale les histoires sans jamais rien rendre... le khôl.',
-    'Tout ce qui est écrit dans les nuages se retrouve gravé dans le tracé.',
-    'On dit que l\'horizon recule toujours — j\'ai cessé de le poursuivre... l\'ombre.',
-    'Une graine attend sous chaque dune le signal que nul ne pourra prévoir... l\'ultime.',
-    'Bien que tu cherches partout, c\'est toi qui es trouvé — par quelque chose de brillant.',
-  ],
-  // TARIQAH (T-A-R-I-Q-A-H)
-  [
-    'Tout chemin qui s\'efface n\'a pas disparu — il a simplement changé de tracé.',
-    'À celui qui marche sans savoir où, le désert donne la seule réponse : attendre.',
-    'Revenir là où tu n\'as jamais été, c\'est ce que ce sable appelle... revenir.',
-    'Ici et là-bas sont le même endroit pour celui dont le cœur est sans île.',
-    'Quelque part entre deux dunes, le temps fait une pause... et questionne.',
-    'Avant l\'aube, le désert retient son souffle comme s\'il savait tout de l\'abîme.',
-    'Hors de toute carte tracée, la vérité attend ce que le vent lui apportera à l\'horizon.',
-  ],
-  // KHALIFA (K-H-A-L-I-F-A)
-  [
-    'Ksar après ksar, les murs tombent — seule la lumière entre sans khôl.',
-    'Hier est une dune que le vent a effacée avant même que tu puisses y faire halte.',
-    'Au bout de chaque errance se tient quelqu\'un qui accueille sans avoir attendu l\'aube.',
-    'L\'ombre que tu fuis à midi te retrouvera au crépuscule, fidèle et lente.',
-    'Il faut parfois se perdre avec intention pour que l\'essentiel daigne se révéler... l\'instant.',
-    'Face au soleil couchant, les questions fondent plus vite que les réponses... le flou.',
-    'Ainsi se referme le désert sur ceux qui ont tout cherché sans jamais rien demander à l\'abîme.',
-  ],
-];
-
-const _VOYAGEUR_SPOTS = [
-  { x: -50, z:   8, flee: 'run'  },
-  { x:  38, z: -34, flee: 'fly'  },
-  { x:   2, z:  52, flee: 'sink' },
-  { x: -24, z:  46, flee: 'run'  },
-  { x:  48, z:  18, flee: 'fly'  },
-  { x: -58, z: -20, flee: 'sink' },
-  { x:  16, z: -54, flee: 'run'  },
-];
-
-let _touaregNPC    = null;
-let _questPhase    = 'none';   // 'none' | 'searching' | 'found_all' | 'cave_open'
-let _foundCount    = 0;
-let _nextToFind    = 0;
-let _playerPos     = null;
-let _voyageurNPCs  = [];
 let _caveDoors     = null;
 let _caveLight     = null;
-let _caveNPC       = null;
-let _activePool    = null;
-let _activePassword = null;
 let _caveTorches   = [];
 let _portalHole    = null;
 let _portalGlow    = null;
 let _portalLight   = null;
 let _portalPos     = null;
 let _portalUsed    = false;
+let _questPhase    = 'none'; // 'none' | 'cave_open'
+let _treasureCollected = false;
 
 function _dispose(o) {
   o.traverse(c => {
@@ -341,150 +289,9 @@ function buildOases() {
   }
 }
 
-// ── LUNE ──────────────────────────────────────────────────────────────────────
-function buildMoon() {
-  const mat  = new THREE.MeshBasicMaterial({ color: 0xCCDDFF, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false });
-  mat.fog    = false;
-  _moonMesh  = new THREE.Mesh(new THREE.CircleGeometry(28, 8), mat);
-  _moonMesh.visible = false;
-  scene.add(_moonMesh);
-
-  _moonLight = new THREE.DirectionalLight(0x3355CC, 0);
-  scene.add(_moonLight);
-}
-
-function _moonT(phase) {
-  if (phase >= 0.79) return (phase - 0.79) / 0.29;
-  if (phase <  0.08) return (phase + 0.21) / 0.29;
-  return -1;
-}
-
-export function animateDesert(dt) {
-  if (!_moonMesh) return;
-  const phase     = dayTime / CYCLE;
-  const nightness = phase > 0.75
-    ? Math.min(1, (phase - 0.75) / 0.08)
-    : phase < 0.08
-      ? Math.min(1, (0.08 - phase) / 0.08)
-      : 0;
-
-  _moonLight.intensity  = nightness * 2.2;
-  _moonMesh.visible     = nightness > 0.01;
-  _moonMesh.material.opacity = nightness;
-
-  const t = _moonT(phase);
-  if (t >= 0) {
-    const mx = 140 * Math.cos(t * Math.PI);
-    const my = 18  + 85 * Math.sin(t * Math.PI);
-    const mz = -150;
-    _moonMesh.position.set(mx, my, mz);
-    _moonMesh.lookAt(0, 10, 0);
-    _moonLight.position.set(mx, my, mz);
-  }
-
-  // Voyageurs — fuite + flottement + fondu
-  const now = performance.now() / 1000;
-  for (let i = _voyageurNPCs.length - 1; i >= 0; i--) {
-    const v = _voyageurNPCs[i];
-    if (!v.mesh) continue;
-
-    if (!v._found && _playerPos) {
-      const dx   = v.mesh.position.x - _playerPos.x;
-      const dz   = v.mesh.position.z - _playerPos.z;
-      const dist = Math.sqrt(dx * dx + dz * dz);
-      const isTarget = v._index === _nextToFind;
-      const detectR  = isTarget ?  9.5 : 18.0;
-      const fleeSpd  = isTarget ?  5.5 : 15.0;
-
-      if (dist < detectR) {
-        const nx = dist > 0.05 ? dx / dist : 1;
-        const nz = dist > 0.05 ? dz / dist : 0;
-
-        if (v._fleeType === 'run') {
-          v.mesh.position.x = Math.max(-68, Math.min(68, v.mesh.position.x + nx * fleeSpd * dt));
-          v.mesh.position.z = Math.max(-68, Math.min(68, v.mesh.position.z + nz * fleeSpd * dt));
-          v._baseY = heightFn(v.mesh.position.x, v.mesh.position.z) + 0.3;
-
-        } else if (v._fleeType === 'fly') {
-          v.mesh.position.x = Math.max(-68, Math.min(68, v.mesh.position.x + nx * fleeSpd * 0.6 * dt));
-          v.mesh.position.z = Math.max(-68, Math.min(68, v.mesh.position.z + nz * fleeSpd * 0.6 * dt));
-          v._baseY += fleeSpd * 0.5 * dt;
-          if (v._baseY > heightFn(v.mesh.position.x, v.mesh.position.z) + 22) {
-            v.mesh.position.x = Math.max(-68, Math.min(68, v.mesh.position.x + nx * 22));
-            v.mesh.position.z = Math.max(-68, Math.min(68, v.mesh.position.z + nz * 22));
-            v._baseY = heightFn(v.mesh.position.x, v.mesh.position.z) + 0.3;
-          }
-
-        } else {  // sink
-          v._sinkT = (v._sinkT || 0) + dt;
-          v._baseY -= 2.2 * dt;
-          if (v._sinkT > 1.4) {
-            const a = Math.random() * Math.PI * 2, r = 18 + Math.random() * 14;
-            v.mesh.position.x = Math.max(-68, Math.min(68, v.mesh.position.x + Math.cos(a) * r));
-            v.mesh.position.z = Math.max(-68, Math.min(68, v.mesh.position.z + Math.sin(a) * r));
-            v._baseY = heightFn(v.mesh.position.x, v.mesh.position.z) + 0.3;
-            v._sinkT = 0;
-          }
-        }
-      } else {
-        const targetY = heightFn(v.mesh.position.x, v.mesh.position.z) + 0.3;
-        v._baseY += (targetY - v._baseY) * Math.min(dt * 0.8, 1);
-        if (v._fleeType === 'sink') v._sinkT = 0;
-      }
-    }
-
-    v.mesh.position.y = v._baseY + Math.sin(now * 1.1 + v._phase) * 0.28;
-
-    if (v._found) {
-      v._fadeOpacity -= dt * 1.2;
-      v.mesh.traverse(c => { if (c.material) c.material.opacity = Math.max(0, v._fadeOpacity); });
-      if (v._fadeOpacity <= 0) {
-        scene.remove(v.mesh);
-        v.mesh.traverse(c => { _dispose(c); });
-        const ni = npcs.indexOf(v);
-        if (ni >= 0) npcs.splice(ni, 1);
-        _voyageurNPCs.splice(i, 1);
-      }
-    }
-  }
-
-  // Portes de la caverne — s'écartent quand cave_open
-  if (_caveDoors && _questPhase === 'cave_open') {
-    const [dL, dR] = _caveDoors;
-    const spd = Math.min(dt * 0.7, 1);
-    dL.position.x += (dL.userData.openX - dL.position.x) * spd;
-    dR.position.x += (dR.userData.openX - dR.position.x) * spd;
-    if (_caveLight) _caveLight.intensity = Math.min(_caveLight.intensity + dt * 1.5, 2.8);
-    // Torches intérieures
-    for (const t of _caveTorches) t.intensity = Math.min(t.intensity + dt * 1.2, 1.8);
-
-    // Portail — apparaît et pulse après ouverture
-    if (_portalHole && !_portalHole.visible) _portalHole.visible = true;
-    if (_portalGlow) {
-      const target = 0.88 + Math.sin(now * 2.2) * 0.10;
-      _portalGlow.material.opacity += (target - _portalGlow.material.opacity) * Math.min(dt * 2.5, 1);
-      const s = 1 + Math.sin(now * 1.6) * 0.07;
-      _portalGlow.scale.setScalar(s);
-    }
-    if (_portalLight) _portalLight.intensity = (_portalGlow?.material.opacity ?? 0) * 5.5;
-
-    // Récompense candies au premier passage dans la caverne
-    if (!_treasureCollected && _playerPos && _portalPos) {
-      const dx = _playerPos.x - _portalPos.x, dz = _playerPos.z - _portalPos.z;
-      if (dx * dx + dz * dz < 5 * 5) { _treasureCollected = true; addData(500000); }
-    }
-
-    // Portail → level 8
-    if (!_portalUsed && _playerPos && _portalPos) {
-      const dx = _playerPos.x - _portalPos.x, dz = _playerPos.z - _portalPos.z;
-      if (dx * dx + dz * dz < 2.5 * 2.5) { _portalUsed = true; window._loadLevel?.(8); }
-    }
-  }
-}
-
 // ── PALMIERS ÉPARPILLÉS ───────────────────────────────────────────────────────
 function buildScatteredPalms() {
-  const AROUND_RIAD = 6, RANDOM = 7, TOTAL = AROUND_RIAD + RANDOM;
+  const TOTAL = 7;
   const trunkMat = new THREE.MeshPhongMaterial({ color: 0x7A4E1A, shininess: 3 });
   const leafMat  = new THREE.MeshPhongMaterial({ color: 0x286820, flatShading: true });
   const trunkIM  = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.10, 0.20, 1, 6), trunkMat, TOTAL);
@@ -505,12 +312,6 @@ function buildScatteredPalms() {
     idx++;
   }
 
-  for (let p = 0; p < AROUND_RIAD; p++) {
-    const angle = (p / AROUND_RIAD) * Math.PI * 2 + rr(-0.25, 0.25);
-    const dist  = rr(9, 14);
-    placePalm(RIAD.x + Math.cos(angle) * dist, RIAD.z + Math.sin(angle) * dist);
-  }
-
   let attempts = 0;
   while (idx < TOTAL && attempts < 2000) {
     attempts++;
@@ -528,282 +329,22 @@ function buildScatteredPalms() {
   _objects.push(trunkIM, leafIM);
 }
 
-// ── RIAD ──────────────────────────────────────────────────────────────────────
-function makeMosaicTex() {
-  const cv = document.createElement('canvas');
-  cv.width = cv.height = 256;
-  const ctx = cv.getContext('2d');
-  const T = 32, N = 8;
+// ── LUNE ──────────────────────────────────────────────────────────────────────
+function buildMoon() {
+  const mat  = new THREE.MeshBasicMaterial({ color: 0xCCDDFF, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false });
+  mat.fog    = false;
+  _moonMesh  = new THREE.Mesh(new THREE.CircleGeometry(28, 8), mat);
+  _moonMesh.visible = false;
+  scene.add(_moonMesh);
 
-  ctx.fillStyle = '#C0A870';
-  ctx.fillRect(0, 0, 256, 256);
-
-  const PAL = ['#1A4A88', '#1A8870', '#B84818', '#E8D098', '#2A6030', '#9A7010'];
-
-  for (let r = 0; r < N; r++) {
-    for (let c = 0; c < N; c++) {
-      const cx = c * T + T / 2, cy = r * T + T / 2;
-      if ((r + c) % 2 === 0) {
-        ctx.fillStyle = '#D8C080';
-        ctx.fillRect(c * T + 2, r * T + 2, T - 4, T - 4);
-      }
-      const h = T * 0.40;
-      ctx.fillStyle = PAL[(r * 3 + c * 2) % PAL.length];
-      ctx.beginPath();
-      ctx.moveTo(cx, cy - h); ctx.lineTo(cx + h, cy);
-      ctx.lineTo(cx, cy + h); ctx.lineTo(cx - h, cy);
-      ctx.closePath(); ctx.fill();
-    }
-  }
-  const tex = new THREE.CanvasTexture(cv);
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(1, 1);
-  return tex;
+  _moonLight = new THREE.DirectionalLight(0x3355CC, 0);
+  scene.add(_moonLight);
 }
 
-function buildRiad() {
-  const g  = heightFn(RIAD.x, RIAD.z);
-  const rx = RIAD.x, rz = RIAD.z;
-  const H = 6.8, T = 0.7;
-
-  function box(w, h, d, x, y, z, color = 0xF2ECD8) {
-    const m = new THREE.Mesh(
-      new THREE.BoxGeometry(w, h, d),
-      new THREE.MeshPhongMaterial({ color, flatShading: true })
-    );
-    m.position.set(x, y, z);
-    m.castShadow = true; m.receiveShadow = true;
-    scene.add(m); _objects.push(m);
-  }
-
-  function addArch(x, y, z, ry) {
-    const W = 2.6, R = 1.3;
-    const AY = 4.5 - R;
-    const s = new THREE.Shape();
-    s.moveTo(-W/2, 0); s.lineTo(-W/2, AY);
-    s.absarc(0, AY, R, Math.PI, 0, false);
-    s.lineTo(W/2, 0);
-    const m = new THREE.Mesh(
-      new THREE.ShapeGeometry(s, 10),
-      new THREE.MeshPhongMaterial({ color: 0xE0D0A8, flatShading: true, side: THREE.DoubleSide })
-    );
-    m.rotation.y = ry;
-    m.position.set(x, y, z);
-    scene.add(m); _objects.push(m);
-  }
-
-  box(12,   H,   T,    rx,         g + H/2, rz - 6);
-  box(4.65, H,   T,    rx - 3.675, g + H/2, rz + 6);
-  box(4.65, H,   T,    rx + 3.675, g + H/2, rz + 6);
-  box(T,    H,   11.3, rx - 5.65,  g + H/2, rz);
-  box(T,    H,   11.3, rx + 5.65,  g + H/2, rz);
-
-  const merlonMat = new THREE.MeshPhongMaterial({ color: 0xF2ECD8, flatShading: true });
-  const merlonGeo = new THREE.BoxGeometry(0.7, 0.9, T);
-  for (let i = -4; i <= 4; i++) {
-    if (i === 0) continue;
-    const ml = new THREE.InstancedMesh(merlonGeo, merlonMat, 1);
-    _dummy.position.set(rx + i * 1.3, g + H + 0.45, rz - 6); _dummy.rotation.set(0,0,0); _dummy.scale.setScalar(1); _dummy.updateMatrix();
-    ml.setMatrixAt(0, _dummy.matrix); ml.instanceMatrix.needsUpdate = true;
-    scene.add(ml); _objects.push(ml);
-  }
-  for (let i = -3; i <= 3; i++) {
-    for (const sx of [-5.65, 5.65]) {
-      const ml2 = new THREE.InstancedMesh(new THREE.BoxGeometry(T, 0.9, 0.7), merlonMat, 1);
-      _dummy.position.set(rx + sx, g + H + 0.45, rz + i * 1.6); _dummy.rotation.set(0,0,0); _dummy.scale.setScalar(1); _dummy.updateMatrix();
-      ml2.setMatrixAt(0, _dummy.matrix); ml2.instanceMatrix.needsUpdate = true;
-      scene.add(ml2); _objects.push(ml2);
-    }
-  }
-
-  const eps = 0.03;
-  addArch(rx - 2.8, g + 0.28, rz - 6 + T/2 + eps, 0);
-  addArch(rx + 2.8, g + 0.28, rz - 6 + T/2 + eps, 0);
-  addArch(rx - 5.65 + T/2 + eps, g + 0.28, rz - 2.2, Math.PI / 2);
-  addArch(rx - 5.65 + T/2 + eps, g + 0.28, rz + 2.2, Math.PI / 2);
-  addArch(rx + 5.65 - T/2 - eps, g + 0.28, rz - 2.2, -Math.PI / 2);
-  addArch(rx + 5.65 - T/2 - eps, g + 0.28, rz + 2.2, -Math.PI / 2);
-
-  for (const sx of [-1, 1]) {
-    const pil = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.22, 0.28, H, 6),
-      new THREE.MeshPhongMaterial({ color: 0xD4C8A8, flatShading: true })
-    );
-    pil.position.set(rx + sx * 1.35, g + H / 2, rz + 6);
-    scene.add(pil); _objects.push(pil);
-  }
-  box(3.4, 0.5, T, rx, g + H + 0.05, rz + 6, 0xD4C8A8);
-
-  const floor = new THREE.Mesh(
-    new THREE.PlaneGeometry(10.6, 10.6),
-    new THREE.MeshPhongMaterial({ map: makeMosaicTex(), shininess: 25 })
-  );
-  floor.rotation.x = -Math.PI / 2;
-  floor.position.set(rx, g + 0.03, rz);
-  scene.add(floor); _objects.push(floor);
-
-  const basin = new THREE.Mesh(
-    new THREE.CircleGeometry(2.0, 8),
-    new THREE.MeshPhongMaterial({ color: 0xD4C8A8, flatShading: true })
-  );
-  basin.rotation.x = -Math.PI / 2;
-  basin.position.set(rx, g + 0.12, rz);
-  scene.add(basin); _objects.push(basin);
-
-  const pool = new THREE.Mesh(
-    new THREE.CircleGeometry(1.5, 8),
-    new THREE.MeshPhongMaterial({ map: makeWaterTex(), shininess: 240, transparent: true, opacity: 0.93 })
-  );
-  pool.rotation.x = -Math.PI / 2;
-  pool.position.set(rx, g + 0.16, rz);
-  scene.add(pool); _objects.push(pool);
-
-  const bushMat = new THREE.MeshPhongMaterial({ color: 0x2A6820, flatShading: true });
-  const bushIM  = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.55, 1), bushMat, 8);
-  for (let b = 0; b < 8; b++) {
-    const ba = (b / 8) * Math.PI * 2 + rr(-0.18, 0.18);
-    const bd = rr(2.6, 3.8);
-    _dummy.position.set(rx + Math.cos(ba) * bd, g + rr(0.2, 0.55), rz + Math.sin(ba) * bd);
-    _dummy.rotation.set(rr(0, 0.4), rr(0, Math.PI * 2), 0);
-    _dummy.scale.setScalar(rr(0.5, 1.0));
-    _dummy.updateMatrix();
-    bushIM.setMatrixAt(b, _dummy.matrix);
-  }
-  bushIM.instanceMatrix.needsUpdate = true;
-  scene.add(bushIM); _objects.push(bushIM);
-}
-
-// ── TOUAREG ───────────────────────────────────────────────────────────────────
-function buildTouaregNPC() {
-  const g = new THREE.Group();
-
-  const matRobe   = new THREE.MeshPhongMaterial({ color: 0x3A2810, flatShading: true });
-  const matSkin   = new THREE.MeshPhongMaterial({ color: 0x9A6835, flatShading: true });
-  const matTagel  = new THREE.MeshPhongMaterial({ color: 0x12102A, flatShading: true }); // indigo sombre
-  const matSandal = new THREE.MeshPhongMaterial({ color: 0x2E1E08, flatShading: true });
-
-  const sandal = new THREE.Mesh(new THREE.BoxGeometry(0.50, 0.06, 0.32), matSandal);
-  sandal.position.y = 0.03; g.add(sandal);
-
-  const robePoints = [
-    new THREE.Vector2(0.30, 0.05), new THREE.Vector2(0.34, 0.45),
-    new THREE.Vector2(0.31, 1.05), new THREE.Vector2(0.24, 1.65),
-    new THREE.Vector2(0.18, 2.10), new THREE.Vector2(0.12, 2.42),
-    new THREE.Vector2(0.09, 2.55),
-  ];
-  g.add(new THREE.Mesh(new THREE.LatheGeometry(robePoints, 10), matRobe));
-
-  const armL = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.065, 0.68, 6), matRobe);
-  armL.rotation.z = -0.55; armL.position.set(-0.30, 1.88, 0); g.add(armL);
-  const armR = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.065, 0.62, 6), matRobe);
-  armR.rotation.z = 0.42; armR.rotation.x = 0.15; armR.position.set(0.28, 1.82, 0.08); g.add(armR);
-
-  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 0.16, 7), matSkin);
-  neck.position.y = 2.60; g.add(neck);
-
-  const headPts = [];
-  for (let i = 0; i <= 10; i++) {
-    const a = (i / 10) * Math.PI;
-    headPts.push(new THREE.Vector2(Math.sin(a) * 0.185, 2.70 + (i / 10) * 0.38));
-  }
-  g.add(new THREE.Mesh(new THREE.LatheGeometry(headPts, 10), matSkin));
-
-  // Tagelmust : calotte + voile couvrant le bas du visage
-  const turbBase = new THREE.Mesh(new THREE.CylinderGeometry(0.225, 0.215, 0.26, 8), matTagel);
-  turbBase.position.y = 3.03; g.add(turbBase);
-
-  const dome = new THREE.Mesh(new THREE.SphereGeometry(0.185, 7, 5), matTagel);
-  dome.scale.set(1, 0.68, 1); dome.position.y = 3.22; g.add(dome);
-
-  const veil = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.44, 0.30),
-    new THREE.MeshPhongMaterial({ color: 0x12102A, flatShading: true, side: THREE.DoubleSide })
-  );
-  veil.position.set(0, 2.78, 0.20); g.add(veil);
-
-  g.scale.setScalar(0.78);
-  const nx = 42, nz = 48;
-  g.position.set(nx, heightFn(nx, nz), nz);
-  scene.add(g);
-
-  _touaregNPC = {
-    mesh: g,
-    name: 'Touareg',
-    lines: ['La grotte renferme un trésor inestimable, mais attention, elle peut se montrer cruelle si tu veux forcer le passage.'],
-    lineIndex: 0, type: 'immobile', visible: true,
-    gameModule: null, raceState: null, fogState: null, pacteState: null,
-  };
-  npcs.push(_touaregNPC);
-}
-
-// ── GARDIEN DU RIAD ───────────────────────────────────────────────────────────
-function buildRiadNPC() {
-  const g = new THREE.Group();
-
-  const matRobe   = new THREE.MeshPhongMaterial({ color: 0x1A2E5A, flatShading: true });
-  const matSkin   = new THREE.MeshPhongMaterial({ color: 0xC89060, flatShading: true });
-  const matTurban = new THREE.MeshPhongMaterial({ color: 0xF0EAD8, flatShading: true });
-  const matSandal = new THREE.MeshPhongMaterial({ color: 0x5A3A18, flatShading: true });
-
-  const sandal = new THREE.Mesh(new THREE.BoxGeometry(0.50, 0.06, 0.32), matSandal);
-  sandal.position.y = 0.03; g.add(sandal);
-
-  const robePoints = [
-    new THREE.Vector2(0.30, 0.05), new THREE.Vector2(0.34, 0.45),
-    new THREE.Vector2(0.31, 1.05), new THREE.Vector2(0.24, 1.65),
-    new THREE.Vector2(0.18, 2.10), new THREE.Vector2(0.12, 2.42),
-    new THREE.Vector2(0.09, 2.55),
-  ];
-  g.add(new THREE.Mesh(new THREE.LatheGeometry(robePoints, 10), matRobe));
-
-  const armL = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.065, 0.68, 6), matRobe);
-  armL.rotation.z = -0.55; armL.position.set(-0.30, 1.88, 0); g.add(armL);
-  const armR = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.065, 0.62, 6), matRobe);
-  armR.rotation.z = 0.42; armR.rotation.x = 0.15; armR.position.set(0.28, 1.82, 0.08); g.add(armR);
-
-  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 0.16, 7), matSkin);
-  neck.position.y = 2.60;
-  g.add(neck);
-
-  const headPts = [];
-  for (let i = 0; i <= 10; i++) {
-    const a = (i / 10) * Math.PI;
-    headPts.push(new THREE.Vector2(Math.sin(a) * 0.185, 2.70 + (i / 10) * 0.38));
-  }
-  g.add(new THREE.Mesh(new THREE.LatheGeometry(headPts, 10), matSkin));
-
-  const turbBase = new THREE.Mesh(new THREE.CylinderGeometry(0.225, 0.215, 0.26, 8), matTurban);
-  turbBase.position.y = 3.03; g.add(turbBase);
-
-  const turbWrap = new THREE.Mesh(new THREE.TorusGeometry(0.195, 0.060, 5, 12), matTurban);
-  turbWrap.rotation.x = Math.PI / 2; turbWrap.rotation.z = 0.18;
-  turbWrap.position.y = 3.07; g.add(turbWrap);
-
-  const dome = new THREE.Mesh(new THREE.SphereGeometry(0.185, 7, 5), matTurban);
-  dome.scale.set(1, 0.68, 1); dome.position.y = 3.22; g.add(dome);
-
-  g.scale.setScalar(0.78);
-  const nx = RIAD.x + 0.5, nz = RIAD.z - 2.2;
-  g.position.set(nx, heightFn(nx, nz), nz);
-  scene.add(g);
-
-  _riadNPC = {
-    mesh: g,
-    name: 'Le Gardien',
-    lines: [
-      'Bienvenue dans ma demeure, étranger',
-      'Que cherches tu dans ces contrées arides ?',
-      'On m\'a parlé d\'une caverne...',
-      'Elle renfermerait de grandes richesses, dit-on.',
-    ],
-    lineIndex: 0, type: 'immobile', visible: true,
-    gameModule: null, raceState: null, fogState: null, pacteState: null,
-  };
-  _riadNPC.onDialogueEnd = () => {
-    if (_caveNPC && !npcs.includes(_caveNPC)) npcs.push(_caveNPC);
-    if (_voyageurNPCs.length === 0) _spawnVoyageurs();
-  };
-  npcs.push(_riadNPC);
+function _moonT(phase) {
+  if (phase >= 0.79) return (phase - 0.79) / 0.29;
+  if (phase <  0.08) return (phase + 0.21) / 0.29;
+  return -1;
 }
 
 // ── MINARET ───────────────────────────────────────────────────────────────────
@@ -834,102 +375,92 @@ function buildMinaret() {
   put(new THREE.ConeGeometry(0.22, 2.0, 6), AC, mx, g + 31.3, mz);
 }
 
-// ── VOYAGEURS FANTOMATIQUES ───────────────────────────────────────────────────
-function _buildGhostMesh() {
-  const mat = () => new THREE.MeshBasicMaterial({
-    color: 0xAABBFF, transparent: true, opacity: 0.40,
-    blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
-  });
+// ── PYLONE DE RÉSONANCE ───────────────────────────────────────────────────────
+function _buildPylon(x, z) {
+  const y = heightFn(x, z);
   const g = new THREE.Group();
-  const robePts = [
-    new THREE.Vector2(0.00, 0.00), new THREE.Vector2(0.26, 0.12),
-    new THREE.Vector2(0.28, 0.75), new THREE.Vector2(0.20, 1.55),
-    new THREE.Vector2(0.11, 2.05), new THREE.Vector2(0.04, 2.35),
-  ];
-  g.add(new THREE.Mesh(new THREE.LatheGeometry(robePts, 8), mat()));
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.15, 6, 4), mat());
-  head.position.y = 2.50; g.add(head);
-  const glow = new THREE.Mesh(
-    new THREE.SphereGeometry(0.34, 6, 4),
-    new THREE.MeshBasicMaterial({ color: 0x5566FF, transparent: true, opacity: 0.14,
-      blending: THREE.AdditiveBlending, depthWrite: false })
-  );
-  glow.position.y = 2.50; g.add(glow);
-  return g;
-}
 
-// ── CHOIX DU MOT DE PASSE ────────────────────────────────────────────────────
-function _showPasswordChoices() {
-  const shuffled = [..._PASSWORDS].sort(() => Math.random() - 0.5);
-  const ROW = 'margin:.28rem 0; cursor:pointer; color:#DDB060; letter-spacing:.1em;';
+  const mat = new THREE.MeshPhongMaterial({
+    color: 0x1E2530,
+    emissive: 0x3355AA,
+    emissiveIntensity: 0,
+    transparent: true,
+    opacity: 0,
+    flatShading: true,
+    shininess: 30,
+  });
 
-  const showChoices = () => openDialogueRaw('La Caverne',
-    shuffled.map(pw =>
-      `<div style="${ROW}" onclick="window.__caveChoose('${pw}')">›&nbsp;&nbsp;${pw}</div>`
-    ).join('')
-  );
-
-  window.__caveChoose = (pw) => openDialogueRaw('La Caverne',
-    `<div style="margin:.4rem 0 .9rem">« ${pw} » — es-tu sûr ?</div>` +
-    `<span onclick="window.__caveConfirm('${pw}')" style="cursor:pointer;color:#DDB060;margin-right:1.4rem">[Oui]</span>` +
-    `<span onclick="window.__caveBack()" style="cursor:pointer;color:#888">[Non]</span>`
-  );
-
-  window.__caveConfirm = (pw) => {
-    closeDialogue();
-    if (pw === _activePassword) {
-      _questPhase = 'cave_open';
-      if (_caveNPC) { const ni = npcs.indexOf(_caveNPC); if (ni >= 0) npcs.splice(ni, 1); }
-    } else {
-      spendData(getData());
-    }
+  const M = (geo, px = 0, py = 0, pz = 0, rx = 0, ry = 0, rz = 0) => {
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(px, py, pz);
+    m.rotation.set(rx, ry, rz);
+    g.add(m);
   };
 
-  window.__caveBack = showChoices;
-  showChoices();
+  // ── 4 jambes évasées (base large, convergent vers le fût) ─────────────────
+  for (let i = 0; i < 4; i++) {
+    const a  = (i / 4) * Math.PI * 2 + Math.PI / 4;
+    const bx = Math.cos(a), bz = Math.sin(a);
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.09, 3.4, 4), mat);
+    leg.position.set(bx * 0.88, 1.7, bz * 0.88);
+    leg.rotation.x =  bz * 0.30;
+    leg.rotation.z = -bx * 0.30;
+    g.add(leg);
+  }
+
+  // ── Fût : 4 montants fins légèrement convergents ───────────────────────────
+  for (let i = 0; i < 4; i++) {
+    const a  = (i / 4) * Math.PI * 2 + Math.PI / 4;
+    const bx = Math.cos(a), bz = Math.sin(a);
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.030, 0.030, 5.0, 4), mat);
+    post.position.set(bx * 0.20, 5.2, bz * 0.20);
+    post.rotation.x = -bz * 0.035;
+    post.rotation.z =  bx * 0.035;
+    g.add(post);
+  }
+
+  // ── Traverses horizontales (bras porte-câbles) ────────────────────────────
+  M(new THREE.BoxGeometry(5.0, 0.07, 0.07), 0, 7.8, 0);   // haut (le plus large)
+  M(new THREE.BoxGeometry(3.4, 0.07, 0.07), 0, 6.6, 0);   // milieu
+  M(new THREE.BoxGeometry(2.0, 0.07, 0.07), 0, 5.4, 0);   // bas
+
+  // Diagonales de renfort du bras haut (forme Y)
+  for (const sx of [-1, 1]) {
+    const br = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 2.0, 4), mat);
+    br.position.set(sx * 1.1, 7.35, 0);
+    br.rotation.z = sx * 0.44;
+    g.add(br);
+  }
+
+  // ── Pointe ────────────────────────────────────────────────────────────────
+  M(new THREE.CylinderGeometry(0.022, 0.038, 1.8, 4), 0, 8.85, 0);
+
+  const glow = new THREE.PointLight(0x4488CC, 0, 14);
+  glow.position.y = 5;
+  g.add(glow);
+
+  g.position.set(x, y, z);
+  g.visible = false;
+  scene.add(g);
+  _objects.push(g);
+
+  return { group: g, mat, glow };
 }
 
-function _spawnVoyageurs() {
-  _questPhase = 'searching';
-  const phrases = _PHRASE_POOLS[_activePool];
-  for (let i = 0; i < _VOYAGEUR_SPOTS.length; i++) {
-    const { x, z, flee } = _VOYAGEUR_SPOTS[i];
-    const gy   = heightFn(x, z) + 0.3;
-    const mesh = _buildGhostMesh();
-    mesh.position.set(x, gy, z);
-    scene.add(mesh);
-
-    const npc = {
-      mesh, name: 'Voyageur Égaré',
-      lines: [ phrases[i] ],
-      lineIndex: 0, type: 'immobile', visible: true,
-      gameModule: null, raceState: null, fogState: null, pacteState: null,
-      _index: i, _found: false, _fadeOpacity: 0.40,
-      _baseY: gy, _phase: i * 0.91, _fleeType: flee, _sinkT: 0,
-    };
-
-    npc.onDialogueEnd = () => {
-      if (npc._found) return;
-      if (npc._index !== _nextToFind) return;
-      npc._found = true;
-      _foundCount++;
-      _nextToFind++;
-      if (_foundCount >= _VOYAGEUR_SPOTS.length) _questPhase = 'found_all';
-    };
-
-    _voyageurNPCs.push(npc);
-    npcs.push(npc);
+function buildPylons() {
+  _pylonMeshes    = [];
+  _pylonState     = _PYLONS.map(() => ({ revealed: false, activated: false, flashTimer: 0 }));
+  _pylonActivated = 0;
+  for (const { x, z } of _PYLONS) {
+    _pylonMeshes.push(_buildPylon(x, z));
   }
 }
 
 // ── INTÉRIEUR DE LA CAVERNE ───────────────────────────────────────────────────
-let _treasureCollected = false;
-
 function _buildCaveInterior(grp, cx, cz, sinA, cosA) {
   const DEPTH = 11, W = 3.8, H = 4.0;
   const rockMat = new THREE.MeshPhongMaterial({ color: 0x1E160E, flatShading: true, shininess: 2 });
 
-  // Murs latéraux — local space, cave extends in local -Z
   const wallGeo = new THREE.BoxGeometry(0.9, H, DEPTH);
   for (const sx of [-1, 1]) {
     const w = new THREE.Mesh(wallGeo, rockMat);
@@ -950,7 +481,6 @@ function _buildCaveInterior(grp, cx, cz, sinA, cosA) {
   floor.position.set(0, 0.01, -DEPTH / 2);
   grp.add(floor);
 
-  // Trésor — tas de sphères dorées
   const goldMat = new THREE.MeshPhongMaterial({
     color: 0xFFAA00, emissive: 0x552200, emissiveIntensity: 0.65, flatShading: true, shininess: 60,
   });
@@ -967,7 +497,6 @@ function _buildCaveInterior(grp, cx, cz, sinA, cosA) {
   treasureIM.instanceMatrix.needsUpdate = true;
   grp.add(treasureIM);
 
-  // Torches latérales
   _caveTorches = [];
   for (const [sx, lz] of [[-1, -3.5], [1, -3.5], [-1, -8], [1, -8]]) {
     const t = new THREE.PointLight(0xFF6622, 0, 7);
@@ -976,7 +505,6 @@ function _buildCaveInterior(grp, cx, cz, sinA, cosA) {
     _caveTorches.push(t);
   }
 
-  // Portail — trou au sol, local -Z profond. World pos calculée via sinA/cosA.
   const pDepth = DEPTH - 1.2;
   _portalPos = { x: cx + pDepth * sinA, z: cz + pDepth * cosA };
 
@@ -1006,7 +534,6 @@ function buildCaveEntrance() {
   const cx = CAVE.x, cz = CAVE.z;
   const g  = heightFn(cx, cz);
 
-  // Groupe orienté : local -Z pointe vers le centre de la map (0,0)
   const len  = Math.sqrt(cx * cx + cz * cz);
   const sinA = cx / len, cosA = cz / len;
   const grp  = new THREE.Group();
@@ -1016,7 +543,6 @@ function buildCaveEntrance() {
 
   const rockMat = new THREE.MeshPhongMaterial({ color: 0x32281C, flatShading: true, shininess: 4 });
 
-  // Rochers en espace local (X=droite, -Z=intérieur de la caverne)
   const ROCKS = [
     [2.8, 3.5, 2.2, -3.6, 1.75,  0.0,   0.20],
     [3.2, 2.6, 2.5,  3.2, 1.30,  0.0,  -0.30],
@@ -1046,19 +572,6 @@ function buildCaveEntrance() {
   _caveLight.position.set(0, 1.5, -3);
   grp.add(_caveLight);
 
-  const anchor = new THREE.Group();
-  anchor.position.set(cx, g + 1, cz);
-  scene.add(anchor); _objects.push(anchor);
-
-  _caveNPC = {
-    mesh: anchor, name: 'La Caverne',
-    lines: ['...'],
-    lineIndex: 0, type: 'immobile', visible: true,
-    gameModule: null, raceState: null, fogState: null, pacteState: null,
-    customOpen: _showPasswordChoices,
-  };
-  // Activé par le Gardien lors de la première conversation (onDialogueEnd)
-
   _buildCaveInterior(grp, cx, cz, sinA, cosA);
   enableShadows(grp);
 }
@@ -1068,31 +581,161 @@ export function updateDesertQuest(playerPos) {
   _playerPos = playerPos;
 }
 
+export function animateDesert(dt) {
+  if (!_moonMesh) return;
+
+  // Moon
+  const phase     = dayTime / CYCLE;
+  const nightness = phase > 0.75
+    ? Math.min(1, (phase - 0.75) / 0.08)
+    : phase < 0.08
+      ? Math.min(1, (0.08 - phase) / 0.08)
+      : 0;
+
+  _moonLight.intensity  = nightness * 2.2;
+  _moonMesh.visible     = nightness > 0.01;
+  _moonMesh.material.opacity = nightness;
+
+  const t = _moonT(phase);
+  if (t >= 0) {
+    const mx = 140 * Math.cos(t * Math.PI);
+    const my = 18  + 85 * Math.sin(t * Math.PI);
+    const mz = -150;
+    _moonMesh.position.set(mx, my, mz);
+    _moonMesh.lookAt(0, 10, 0);
+    _moonLight.position.set(mx, my, mz);
+  }
+
+  // ── Pylônes — révélation par ring sonar ────────────────────────────────────
+  const rings        = getSonarRings();
+  const nextRevealIdx = _pylonActivated;
+
+  if (nextRevealIdx < _PYLONS.length && !_pylonState[nextRevealIdx].revealed) {
+    const target = _PYLONS[nextRevealIdx];
+    for (const ring of rings) {
+      // Pylône 0 : révélable depuis n'importe où.
+      // Pylône N>0 : le joueur doit être sur le pylône N-1 (≤5u) pour que le ring révèle le suivant.
+      if (nextRevealIdx > 0) {
+        const prev = _PYLONS[nextRevealIdx - 1];
+        if (Math.hypot(ring.px - prev.x, ring.pz - prev.z) > 5) continue;
+      }
+      const dist = Math.hypot(target.x - ring.px, target.z - ring.pz);
+      if (Math.abs(ring.radius - dist) < 3) {
+        _pylonState[nextRevealIdx].revealed   = true;
+        _pylonState[nextRevealIdx].flashTimer = 2.5;
+        _pylonMeshes[nextRevealIdx].group.visible = true;
+      }
+    }
+  }
+
+  // ── Pylônes — animation + activation ──────────────────────────────────────
+  const now = performance.now() / 1000;
+  for (let i = 0; i < _pylonMeshes.length; i++) {
+    const ps = _pylonState[i];
+    const pm = _pylonMeshes[i];
+    if (!pm.group.visible) continue;
+
+    if (ps.activated) {
+      pm.mat.emissiveIntensity = 0.28 + Math.sin(now * 1.4 + i) * 0.08;
+      pm.glow.intensity        = 0.5  + Math.sin(now * 1.4 + i) * 0.15;
+      continue;
+    }
+
+    if (!ps.revealed) continue;
+
+    if (ps.flashTimer > 0) {
+      ps.flashTimer -= dt;
+      pm.mat.opacity           = Math.min(1, pm.mat.opacity + 8 * dt);
+      pm.mat.emissiveIntensity = 1.0 + Math.sin(now * 9) * 0.6;
+      pm.glow.intensity        = 4.0;
+    } else {
+      // Flash expiré sans activation — fondu et reset invisible
+      pm.mat.opacity           = Math.max(0, pm.mat.opacity - 2.5 * dt);
+      pm.mat.emissiveIntensity = Math.max(0, pm.mat.emissiveIntensity - 3 * dt);
+      pm.glow.intensity        = Math.max(0, pm.glow.intensity - 3 * dt);
+      if (pm.mat.opacity <= 0) {
+        pm.group.visible = false;
+        ps.revealed      = false;
+      }
+    }
+
+    // Activation par proximité — uniquement le prochain pylône de la chaîne
+    if (_playerPos && i === _pylonActivated) {
+      const dx = _playerPos.x - _PYLONS[i].x;
+      const dz = _playerPos.z - _PYLONS[i].z;
+      if (dx * dx + dz * dz < 3.5 * 3.5) {
+        ps.activated             = true;
+        pm.mat.transparent       = false;
+        pm.mat.opacity           = 1;
+        pm.mat.emissiveIntensity = 0.28;
+        pm.glow.intensity        = 0.5;
+        _pylonActivated++;
+
+        if (_pylonActivated >= _PYLONS.length) {
+          _questPhase = 'cave_open';
+          triggerMonologue('Résonance synchronisée. Structure souterraine déverrouillée.', 'l6_cave_open');
+        } else {
+          triggerMonologue(
+            `Émetteur ${_pylonActivated}/${_PYLONS.length} synchronisé. Signal relayé.`,
+            `l6_pylon_${_pylonActivated}`
+          );
+        }
+      }
+    }
+  }
+
+  // ── Caverne — animation d'ouverture ───────────────────────────────────────
+  if (_caveDoors && _questPhase === 'cave_open') {
+    const [dL, dR] = _caveDoors;
+    const spd = Math.min(dt * 0.7, 1);
+    dL.position.x += (dL.userData.openX - dL.position.x) * spd;
+    dR.position.x += (dR.userData.openX - dR.position.x) * spd;
+    if (_caveLight) _caveLight.intensity = Math.min(_caveLight.intensity + dt * 1.5, 2.8);
+    for (const torch of _caveTorches) torch.intensity = Math.min(torch.intensity + dt * 1.2, 1.8);
+
+    if (_portalHole && !_portalHole.visible) _portalHole.visible = true;
+    if (_portalGlow) {
+      const tgt = 0.88 + Math.sin(now * 2.2) * 0.10;
+      _portalGlow.material.opacity += (tgt - _portalGlow.material.opacity) * Math.min(dt * 2.5, 1);
+      const s = 1 + Math.sin(now * 1.6) * 0.07;
+      _portalGlow.scale.setScalar(s);
+    }
+    if (_portalLight) _portalLight.intensity = (_portalGlow?.material.opacity ?? 0) * 5.5;
+
+    if (!_treasureCollected && _playerPos && _portalPos) {
+      const dx = _playerPos.x - _portalPos.x, dz = _playerPos.z - _portalPos.z;
+      if (dx * dx + dz * dz < 5 * 5) { _treasureCollected = true; addData(500000); }
+    }
+
+    if (!_portalUsed && _playerPos && _portalPos) {
+      const dx = _playerPos.x - _portalPos.x, dz = _playerPos.z - _portalPos.z;
+      if (dx * dx + dz * dz < 2.5 * 2.5) { _portalUsed = true; window._loadLevel?.(9); }
+    }
+  }
+}
+
 export function load() {
   triggerMonologue('Région aride. Population nomade. Les transmissions locales contiennent des structures inhabituelles.', 'l6_arrival');
   initSonar({
     heightFn,
     color: 0xFFAA44,
     nodes: [
-      { x:  35, z: -22, text: 'Couche sédimentaire ancienne. Traces d\'occupation. Civilisation non-identifiée. Présence confirmée il y a au moins 4000 ans.', reward: 1600 },
-      { x: -30, z:  40, text: 'Amplitude thermique : 48°C en 12 heures. Les capteurs enregistrent aux limites opérationnelles. Fonctionnement nominal.', reward: 1600 },
-      { x:  48, z:  15, text: 'Formation dunaire en spirale. Géométrie non-aléatoire. Indice probable de structure sous-jacente. À investiguer.', reward: 1600 },
-      { x: -18, z: -50, text: 'L\'oasis contient de l\'eau potable. Microorganismes présents. Le désert conserve ce dont il a besoin.', reward: 1600 },
+      { text: 'Couche sédimentaire ancienne. Traces d\'occupation. Civilisation non-identifiée. Présence confirmée il y a au moins 4000 ans.', reward: 1600 },
+      { text: 'Amplitude thermique : 48°C en 12 heures. Les capteurs enregistrent aux limites opérationnelles. Fonctionnement nominal.', reward: 1600 },
+      { text: 'Formation dunaire en spirale. Géométrie non-aléatoire. Indice probable de structure sous-jacente. À investiguer.', reward: 1600 },
+      { text: 'L\'oasis contient de l\'eau potable. Microorganismes présents. Le désert conserve ce dont il a besoin.', reward: 1600 },
     ],
   });
   addSonarTextNodes([
+    'Anomalie magnétique. Cinq sources distinctes relevées dans le périmètre.',
     'Le sable efface les traces. Ce que j\'enregistre ici n\'existera plus demain.',
-    'Les nomades parlent en acrostiches. Quelqu\'un leur a appris à cacher des messages.',
-    'L\'oasis existe. Je l\'ai vérifiée. Trois fois.',
-    'La grotte attend. Je n\'ai pas encore les codes.',
+    'Les émetteurs ne répondent qu\'au contact du signal. Approche directe requise.',
+    'Structure souterraine confirmée. Accès conditionnel. Résonance requise.',
     'Chaleur : extrême. Capteurs : nominaux. Rapport : en cours.',
   ]);
   setDayTime(0.42 * CYCLE);
   _origTerrainMat       = terrainMesh_.material;
   terrainMesh_.material = new THREE.MeshBasicMaterial({ visible: false });
-
-  _activePool     = Math.floor(Math.random() * _PASSWORDS.length);
-  _activePassword = _PASSWORDS[_activePool];
 
   buildTerrain();
   buildRocks();
@@ -1100,12 +743,10 @@ export function load() {
   buildPalms();
   buildScatteredPalms();
   buildOases();
-  buildRiad();
-  buildRiadNPC();
-  buildTouaregNPC();
   buildMinaret();
   buildCaveEntrance();
   buildMoon();
+  buildPylons();
   _sphere1NPC = makeBuriedSphere( 22,  18, heightFn, 'Rainmember. An 2382');
   _sphere3NPC = makeBuriedSphere( 40, -35, heightFn, 'Préservons le nouveau monde');
 }
@@ -1114,33 +755,29 @@ export function unload() {
   clearAmbientPool();
   disposeSonar();
   closeDialogue();
-  delete window.__caveChoose; delete window.__caveConfirm; delete window.__caveBack;
 
-  for (const v of _voyageurNPCs) {
-    if (v.mesh) { scene.remove(v.mesh); v.mesh.traverse(c => { _dispose(c); }); }
-    const ni = npcs.indexOf(v);
-    if (ni >= 0) npcs.splice(ni, 1);
-  }
-  _voyageurNPCs = [];
-
-  if (_caveNPC) { const ni = npcs.indexOf(_caveNPC); if (ni >= 0) npcs.splice(ni, 1); _caveNPC = null; }
-  _caveLight = null; // enfant du groupe, disposé avec _objects
-  _caveDoors = null;
-
-  _questPhase = 'none'; _foundCount = 0; _nextToFind = 0; _playerPos = null;
-  _activePool = null; _activePassword = null; _treasureCollected = false;
-  _caveTorches = []; _portalHole = null; _portalGlow = null; _portalLight = null;
-  _portalPos = null; _portalUsed = false;
+  _questPhase        = 'none';
+  _playerPos         = null;
+  _treasureCollected = false;
+  _pylonActivated    = 0;
+  _pylonMeshes       = [];
+  _pylonState        = [];
+  _caveDoors         = null;
+  _caveLight         = null;
+  _caveTorches       = [];
+  _portalHole        = null;
+  _portalGlow        = null;
+  _portalLight       = null;
+  _portalPos         = null;
+  _portalUsed        = false;
 
   if (_origTerrainMat) { terrainMesh_.material = _origTerrainMat; _origTerrainMat = null; }
   _objects.forEach(o => { _dispose(o); scene.remove(o); });
   _objects.length = 0;
   occupiedPositions.length = 0;
 
-  if (_moonMesh)    { _moonMesh.geometry.dispose(); _moonMesh.material.dispose(); scene.remove(_moonMesh); _moonMesh = null; }
-  if (_moonLight)   { scene.remove(_moonLight); _moonLight = null; }
-  if (_riadNPC)     { _riadNPC.mesh.traverse(c => { _dispose(c); }); scene.remove(_riadNPC.mesh); _riadNPC = null; }
-  if (_touaregNPC)  { _touaregNPC.mesh.traverse(c => { _dispose(c); }); scene.remove(_touaregNPC.mesh); _touaregNPC = null; }
+  if (_moonMesh)  { _moonMesh.geometry.dispose(); _moonMesh.material.dispose(); scene.remove(_moonMesh); _moonMesh = null; }
+  if (_moonLight) { scene.remove(_moonLight); _moonLight = null; }
   removeVestige(_sphere1NPC); _sphere1NPC = null;
   removeVestige(_sphere3NPC); _sphere3NPC = null;
 }

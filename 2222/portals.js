@@ -3,10 +3,11 @@ import { makePortal } from './objects.js';
 import { activeHeightFn } from './levelManager.js';
 import { isLevelUnlocked, getPortalUnlockPrice } from './idle.js';
 
-// Couleur de chaque level de destination (indices 0-6 dans LEVELS[])
+// Couleur de chaque level de destination (indices 0-7 dans LEVELS[])
 // Indices 4 et 5 inversés par rapport à l'ancienne config (swap level5/level6)
 // Indices 1 et 3 inversés (level2↔level4) ; indices 4 et 5 inversés (level5↔level6)
-const LEVEL_COLORS = [0xFF8833, 0x4422FF, 0x44FF88, 0x00CCFF, 0xFFDD00, 0xAA00FF, 0xFF0088];
+// Index 6 = level9 (île déserte, turquoise) ; index 7 = lobby circuit
+const LEVEL_COLORS = [0xFF8833, 0x4422FF, 0x44FF88, 0x00CCFF, 0xFFDD00, 0xAA00FF, 0x22DDBB, 0xFF0088];
 
 const _lockedMat = new THREE.MeshPhongMaterial({
   color: 0x0A0A0A, emissive: 0x1A1A1A,
@@ -22,6 +23,14 @@ let _transitionCooldown = 0;
 let _blocked            = false;
 let _currentLevel       = 0;
 
+// levelAntenna.js restreint le déplacement à un petit rayon autour de (0,-20)
+// (voir bound/boundCenter) — le portail [0] (retour) doit donc apparaître là-bas
+// le temps du niveau 10, sinon il est hors de portée et le joueur reste bloqué.
+// Décalé sur le côté, hors du champ de vision par défaut au spawn (caméra
+// tournée vers -Z), entre deux poteaux de la Veillée (rayon 22) et bien dans
+// le rayon jouable réduit (bound=23 dans levelAntenna.js).
+const ANTENNA_PORTAL_POS = { x: 19, z: -14 };
+
 export function setPortalsBlocked(v) { _blocked = v; }
 export function setPortalsVisible(v) {
   for (const p of _portals) { if (p) p.group.visible = v; }
@@ -33,7 +42,7 @@ export function spawnAllPortals(_scene, _H, rr, isFreeSpot, occupiedPositions) {
     do { x = rr(-60, 60); z = rr(-60, 60); } while (!isFreeSpot(x, z, 10));
     occupiedPositions.push({ x, z });
     const { group, plane, pl } = makePortal(x, z, 0x333333, activeHeightFn);
-    _portals[i] = { group, plane, pl, x, z, _activeMat: null, _lastColor: -1, target: -1, locked: false };
+    _portals[i] = { group, plane, pl, x, z, homeX: x, homeZ: z, _activeMat: null, _lastColor: -1, target: -1, locked: false };
   }
 }
 
@@ -48,7 +57,10 @@ export function setActiveLevel(levelIndex, lastMainLevel = 0) {
     const cfg = cfgs[i];
     if (!p) continue;
 
-    p.group.position.y = activeHeightFn(p.x, p.z);
+    const { x, z } = (i === 0 && levelIndex === 10) ? ANTENNA_PORTAL_POS : { x: p.homeX, z: p.homeZ };
+    p.x = x;
+    p.z = z;
+    p.group.position.set(x, activeHeightFn(x, z), z);
 
     if (!cfg.visible) {
       p.group.visible = false;
@@ -85,36 +97,36 @@ export function refreshPortalLocks(lastMainLevel = 0) {
 function _buildConfigs(level, lastMainLevel) {
   const hidden = { visible: false };
 
-  // Runner race (7), cave (8) : aucun portail
-  if (level === 7 || level === 8) return [hidden, hidden, hidden, hidden];
+  // Runner race (8), cave (9) : aucun portail
+  if (level === 8 || level === 9) return [hidden, hidden, hidden, hidden];
 
-  // Antenne (9) : un seul portail de retour vers le dernier niveau principal
-  if (level === 9) return [
+  // Antenne (10) : un seul portail de retour vers le dernier niveau principal
+  if (level === 10) return [
     { visible: true, target: lastMainLevel, locked: false, color: LEVEL_COLORS[lastMainLevel] ?? 0xFF8833 },
     hidden, hidden, hidden,
   ];
 
-  // Runner lobby (6) : portail retour + portail antenne
-  if (level === 6) {
+  // Runner lobby (7) : portail retour + portail antenne
+  if (level === 7) {
     return [
       { visible: true, target: lastMainLevel, locked: false, color: LEVEL_COLORS[lastMainLevel] ?? 0xFF8833 },
       hidden,
       hidden,
-      { visible: true, target: 9, locked: false, color: ANTENNA_COLOR },
+      { visible: true, target: 10, locked: false, color: ANTENNA_COLOR },
     ];
   }
 
-  // Niveaux principaux 0-5
+  // Niveaux principaux 0-6 (6 = level9, île déserte)
   const back    = level > 0
     ? { visible: true, target: level - 1, locked: false, color: LEVEL_COLORS[level - 1] }
     : hidden;
 
-  const forward = level < 5
+  const forward = level < 6
     ? { visible: true, target: level + 1, locked: !isLevelUnlocked(level + 1), color: LEVEL_COLORS[level + 1] }
     : hidden;
 
-  const runner  = { visible: true, target: 6, locked: !isLevelUnlocked(6), color: LEVEL_COLORS[6] };
-  const antenna = { visible: true, target: 9, locked: false, color: ANTENNA_COLOR };
+  const runner  = { visible: true, target: 7, locked: !isLevelUnlocked(7), color: LEVEL_COLORS[7] };
+  const antenna = { visible: true, target: 10, locked: false, color: ANTENNA_COLOR };
 
   return [back, forward, runner, antenna];
 }

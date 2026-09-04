@@ -27,9 +27,13 @@ Le tableau `LEVELS[]` dans `levelManager.js` détermine l'ordre et l'index.
 | 3 | level4.js | Océan / méduses |
 | 4 | level5.js | Ville futuriste |
 | 5 | level6.js | Désert |
-| 6 | level7.js | Lobby circuit (accès runner) |
-| 7 | runner/index.js | Mini-jeu de course |
-| 8 | level8.js | Caverne d'Ali Baba |
+| 6 | level9.js | Île déserte (volcan, jungle, lagon) |
+| 7 | level7.js | Lobby circuit (accès runner) |
+| 8 | runner/index.js | Mini-jeu de course |
+| 9 | level8.js | Caverne d'Ali Baba |
+| 10 | levelAntenna.js | Antenne (hub narratif) |
+
+Les indices dans `LEVELS[]` (`levelManager.js`) ne correspondent pas toujours au numéro dans le nom du fichier — l'ordre a été réarrangé plusieurs fois (swaps level2↔level4, level5↔level6, insertion de level9 à l'index 6) sans renommer les fichiers, pour ne pas casser les slugs audio (`audio/cues/level{N}.js`) qui suivent le nom de fichier, pas l'index.
 
 ### Ce qu'exporte obligatoirement un niveau
 

@@ -5,7 +5,6 @@ import { makeTree, makeColumn, makeTemple,
 import { scatterGrass, scatterFerns, scatterFlowers, scatterRocks } from '../vegetation.js';
 import { makeGoddess, makeRedBall } from '../npc.js';
 import * as race from '../minigames/race.js';
-import * as fog  from '../minigames/fog.js';
 import { triggerMonologue, clearAmbientPool } from '../monologue.js';
 import { spawnPriest, removePriest } from '../priest.js';
 import { initSonar, disposeSonar, addSonarTextNodes } from '../minigames/sonar.js';
@@ -84,7 +83,7 @@ export function swapTrees(toMode) {
 
 
 export function load(_scene) {
-  triggerMonologue('Initialisation complète. Atmosphère respirable. Début du protocole de collecte.', 'l1_arrival');
+  triggerMonologue('Initialisation complète. Atmosphère navigable. Début du protocole de collecte.', 'l1_arrival');
 
   for (let i = 0; i < 4; i++) {
     let tx, tz;
@@ -132,9 +131,7 @@ export function load(_scene) {
     }
     occupiedPositions.push({ x: gx, z: gz });
     _goddessNPC = makeGoddess(gx, gz, null);
-    const _origGodEnd = _goddessNPC.onDialogueEnd;
     _goddessNPC.onDialogueEnd = () => {
-      _origGodEnd();
       triggerMonologue('Entité locale observée. Comportement non-hostile. Donnée enregistrée.', 'l1_goddess');
     };
   }
@@ -217,7 +214,6 @@ export function unload(_scene) {
     _redBallNPC = null;
   }
   if (_goddessNPC) {
-    fog.dispose(_goddessNPC);
     disposeGroup(_goddessNPC.mesh);
     _goddessNPC = null;
   }

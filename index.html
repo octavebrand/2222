@@ -144,7 +144,7 @@
   }
 
   #hud {
-    position: fixed; top: 20px; left: 24px; pointer-events: none; z-index: 1;
+    position: fixed; top: 20px; left: 24px; pointer-events: none; z-index: 90;
   }
   #tokens-count {
     font: 13px 'Courier New', monospace;
@@ -231,7 +231,8 @@
   .level-dot:hover,
   #farm-table-panel .fts-spore:not(.fts-empty):hover,
   #farm-table-panel button.fts-btn:not(:disabled):hover,
-  .shop-item:not(.shop-item--disabled):not(.shop-item--bought):hover {
+  .shop-item:not(.shop-item--disabled):not(.shop-item--bought):hover,
+  .a-card:not(.a-card--disabled):hover {
     outline: 2px solid rgba(255,210,130,.8);
     box-shadow: 0 0 10px rgba(255,210,130,.25);
   }
@@ -265,13 +266,6 @@
     min-height: 16px;
   }
   #shop-close {
-    display: block; text-align: center; margin: 24px auto 0;
-    font-size: 9px; letter-spacing: .5em; color: rgba(255,240,200,0.3);
-    cursor: pointer; text-transform: uppercase;
-  }
-  #spore-shop-view { display: none; }
-  #spore-shop-list { max-width: 300px; margin: 0 auto; }
-  #spore-shop-back {
     display: block; text-align: center; margin: 24px auto 0;
     font-size: 9px; letter-spacing: .5em; color: rgba(255,240,200,0.3);
     cursor: pointer; text-transform: uppercase;
@@ -400,6 +394,7 @@
   body.crt-mode #farm-table { overflow-y: auto; align-items: flex-start; padding: 20px 0; }
   body.crt-mode #farm-table-panel { zoom: 1.6; margin: 0 auto; }
   body.crt-mode #shop { font-size: 1.6em; }
+  body.crt-mode #antenna-overlay { font-size: 1.6em; }
   body.crt-mode #proximity-hint { font-size: 14px; letter-spacing: .3em; }
 </style>
 </head>
@@ -573,30 +568,8 @@
       <div class="shop-item-price" data-price="wireframe"></div>
     </div>
 
-    <!-- Spores -->
-    <div class="shop-item" data-action="openSporeShop" data-hint="inventaire spores"
-         data-desc="Ouvre l'inventaire des spores et recettes.">
-      <svg width="52" height="52" viewBox="0 0 52 52" fill="none">
-        <circle cx="16" cy="30" r="4.5" fill="none" stroke="rgba(136,204,255,0.7)" stroke-width="1.2"/>
-        <circle cx="16" cy="30" r="1.8" fill="rgba(136,204,255,0.5)"/>
-        <circle cx="28" cy="22" r="4.5" fill="none" stroke="rgba(170,68,255,0.7)" stroke-width="1.2"/>
-        <circle cx="28" cy="22" r="1.8" fill="rgba(170,68,255,0.5)"/>
-        <circle cx="38" cy="32" r="4.5" fill="none" stroke="rgba(255,102,34,0.7)" stroke-width="1.2"/>
-        <circle cx="38" cy="32" r="1.8" fill="rgba(255,102,34,0.5)"/>
-        <path d="M16 30 Q22 20 28 22 Q33 24 38 32" stroke="rgba(255,240,200,0.15)" stroke-width="0.8" fill="none"/>
-      </svg>
-      <div class="shop-item-price">spores →</div>
-    </div>
-
-
   </div>
   <div id="shop-desc"></div>
-
-  <!-- Spore inventory sub-view -->
-  <div id="spore-shop-view">
-    <div id="spore-shop-list"></div>
-    <span id="spore-shop-back">← retour</span>
-  </div>
 
   <div id="shop-hint"></div>
   <span id="shop-close">· fermer (Tab) ·</span>
@@ -638,7 +611,9 @@
       <div class="level-dot" data-level="3" style="background:#00CCFF;--c:#00CCFF"></div>
       <div class="level-dot" data-level="4" style="background:#FFDD00;--c:#FFDD00"></div>
       <div class="level-dot" data-level="5" style="background:#AA00FF;--c:#AA00FF"></div>
-      <div class="level-dot" data-level="6" style="background:#FF0088;--c:#FF0088"></div>
+      <div class="level-dot" data-level="6" style="background:#22DDBB;--c:#22DDBB"></div>
+      <div class="level-dot" data-level="7" style="background:#FF0088;--c:#FF0088"></div>
+      <div class="level-dot" data-level="10" style="background:#AAEEFF;--c:#AAEEFF;margin-left:14px"></div>
     </div>
     <button id="btn-back" style="font-family:monospace;font-size:0.8rem;color:rgba(255,255,255,0.3);background:none;border:none;padding:4px 0;cursor:pointer;letter-spacing:0.1em;">← retour</button>
   </div>

@@ -19,9 +19,10 @@ import { animateMedusas, animateFilaments,
 import { updateSpores, FARM_POS }                        from './minigames/spores.js';
 import { animateCity, animatePetals }                   from './levels/level5.js';
 import { animateDesert, updateDesertQuest }              from './levels/level6.js';
+import { animateIsland }                                 from './levels/level9.js';
 import { animateRunner, isRaceOver }                     from './minigames/runner/index.js';
 import { animateCave8 }                                  from './levels/level8.js';
-import { animate as animateAntenna }                    from './levels/levelAntenna.js';
+import { animate as animateAntenna, exitObservatory }   from './levels/levelAntenna.js';
 import { triggerPulse, updateSonar }                     from './minigames/sonar.js';
 import { updateBeat, beatSin }                   from './beat.js';
 import { cueManager }                            from './audio/CueManager.js';
@@ -32,7 +33,7 @@ import { getData, getMultiplicateur, getMultiplierTimer, getRunnerBonus, updateI
          getSpeedBuff, getSpeedBuffTimer,
          getJumpBuff, getJumpBuffTimer,
          markLevelVisited, getVisitedLevels,
-         getGauge, getGaugeMax, getTransmissionCount }  from './idle.js';
+         getGauge, getGaugeMax, getTransmissionCount, isShopOpen, isObservatoryOpen }  from './idle.js';
 import { updateFactories, restoreFactories, resetFactories } from './factories.js';
 import { initShop, openShop, closeShop }             from './shop.js';
 import { initRunnerShop, closeRunnerShop, isRunnerShopOpen } from './minigames/runner/shop.js';
@@ -43,7 +44,7 @@ window._renderer  = renderer;
 window._loadLevel = loadLevel;
 
 // ── DÉBLOCAGE PORTAILS ────────────────────────────────────────────────────────
-const _LEVEL_NAMES = ['forêt', 'espace', 'madère', 'abysses', 'piscine', 'ville', 'circuits'];
+const _LEVEL_NAMES = ['forêt', 'espace', 'madère', 'abysses', 'piscine', 'ville', 'île', 'circuits'];
 
 function _onTryUnlock(targetLevel, price) {
   const name   = _LEVEL_NAMES[targetLevel] ?? `niveau ${targetLevel + 1}`;
@@ -96,7 +97,7 @@ function _updateLevelDots() {
     if (_pendingMode === 'exploration') {
       clickable = true;
     } else if (_pendingMode === 'new') {
-      clickable = level === 0;
+      clickable = level === 0 || level === 10;
     } else if (_pendingMode === 'continue' && _saved) {
       const visited  = _saved.visitedLevels  ?? _saved.unlockedLevels ?? [0];
       clickable = visited.includes(level) || level === 0;
@@ -198,7 +199,7 @@ function _applyExplorationPreset() {
   upgrades.dashCooldownLevel = 12;
   upgrades.glide             = true;
   document.getElementById('hud').style.display = 'none';
-  initUnlockedLevels([0, 1, 2, 3, 4, 5, 6]);  // tous les portails ouverts en exploration
+  initUnlockedLevels([0, 1, 2, 3, 4, 5, 6, 7]);  // tous les portails ouverts en exploration
 }
 
 if (_saved && btnContinue) btnContinue.style.display = 'block';
@@ -240,6 +241,10 @@ document.querySelectorAll('.level-dot').forEach(dot => {
       resetGame();
       resetFactories();
       _startGame(index);
+      // DEV TEMPORAIRE — à retirer avant mise en prod : évite de reprogresser à chaque test
+      upgrades.extraJumps        = 10;
+      upgrades.dashCooldownLevel = 10;
+      upgrades.glide             = true;
     }
   });
 });
@@ -258,6 +263,8 @@ window.addEventListener('keydown', e => {
   if (e.code === 'Tab') {
     e.preventDefault();
     if (isRunnerShopOpen()) closeRunnerShop();
+    if (isShopOpen) closeShop();
+    if (isObservatoryOpen) exitObservatory();
   }
 
   if (e.code === 'BracketLeft')  prevLevel();
@@ -296,7 +303,7 @@ function loop(t) {
   cueManager.update(dt);
 
   updateGamepadMenuNav(dt);
-  if (currentLevel !== 7) movePlayer(dt);
+  if (currentLevel !== 8) movePlayer(dt);
 
   const _gp    = [...(navigator.getGamepads?.() ?? [])].find(g => g?.connected) ?? null;
   const gpSel  = !!(_gp?.buttons[8]?.pressed);
@@ -333,14 +340,15 @@ function loop(t) {
   updateNPCProximity();
 
   if (currentLevel === 0) updateSonar(dt, playerPos.x, playerPos.z, playerPos.y);
-  if (currentLevel === 7) { animateRunner(dt, now); if (isRaceOver) loadLevel(6); }
-  if (currentLevel === 8) animateCave8(getPlayer(), setVelocityY, dt);
-  if (currentLevel === 9) animateAntenna(dt);
+  if (currentLevel === 8) { animateRunner(dt, now); if (isRaceOver) loadLevel(7); }
+  if (currentLevel === 9) animateCave8(getPlayer(), setVelocityY, dt);
+  if (currentLevel === 10) animateAntenna(dt);
 
-  if (currentLevel !== 8 && currentLevel !== 9) {
+  if (currentLevel !== 9 && currentLevel !== 10) {
     updateDayNight(dt);
     ambLight.intensity *= 0.65;
   }
+  if (currentLevel === 6) animateIsland();
 
   clouds.forEach(c => {
     c.position.x += c.userData.speed * dt;
@@ -378,7 +386,7 @@ function loop(t) {
 
   updateStreaks(dt);
   document.getElementById('crosshair').style.display = upgrades.fps === 2 ? 'block' : 'none';
-  if (currentLevel !== 7) applyCamera();
+  if (currentLevel !== 8) applyCamera(dt);
   renderer.render(scene, camera);
 }
 

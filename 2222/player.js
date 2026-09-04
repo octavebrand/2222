@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { scene, camera, renderer, BOUND, lerp } from './world.js';
-import { activeHeightFn } from './levelManager.js';
+import { scene, camera, renderer, lerp } from './world.js';
+import { activeHeightFn, activeBoundCX, activeBoundCZ, activeBoundR, activeBoundShape } from './levelManager.js';
 import { beatImpulse } from './beat.js';
-import { addData, upgrades, isShopOpen, getSpeedBuff, getJumpBuff } from './idle.js';
+import { addData, upgrades, isShopOpen, isObservatoryOpen, getSpeedBuff, getJumpBuff } from './idle.js';
 import { getSonarSpeedMult, getSonarJumpMult } from './minigames/sonar.js';
 import { resolvePosition } from './collision.js';
 
@@ -61,11 +61,56 @@ const _lookT   = new THREE.Vector3();
 camera.position.copy(camPos);
 camera.lookAt(camLook);
 
-export function applyCamera() {
+// ── OBSERVATOIRE — dérive libre à travers le champ de planètes ────────────────
+// La souris influence le cap plutôt que de le fixer directement (interpolation
+// lente vers camTheta/camPhi) : on est emmené, on ne pilote pas franchement —
+// l'effet "Futuroscope" plutôt qu'un simple regard libre immobile.
+const _obsPos     = new THREE.Vector3();
+const _obsCenter  = new THREE.Vector3();
+const _obsDir     = new THREE.Vector3();
+const _obsLook    = new THREE.Vector3();
+let _obsHeadTheta = 0, _obsHeadPhi = 0;
+const DRIFT_SPEED = 3.2;
+const DRIFT_MAX_R = 280;
+
+export function resetObservatoryCamera(cx, cy, cz) {
+  _obsPos.set(player.position.x, player.position.y + 2, player.position.z);
+  _obsCenter.set(cx, cy, cz);
+  _obsHeadTheta = camTheta;
+  _obsHeadPhi   = camPhi;
+}
+
+function _updateObservatoryDrift(dt) {
+  const k = Math.min(1, dt * 0.6);
+  _obsHeadTheta += (camTheta - _obsHeadTheta) * k;
+  _obsHeadPhi   += (camPhi   - _obsHeadPhi)   * k;
+
+  _obsDir.set(
+    -Math.sin(_obsHeadTheta) * Math.cos(_obsHeadPhi),
+    Math.sin(_obsHeadPhi),
+    -Math.cos(_obsHeadTheta) * Math.cos(_obsHeadPhi)
+  );
+  _obsPos.addScaledVector(_obsDir, DRIFT_SPEED * dt);
+
+  // Ne jamais dériver hors de la zone où vivent les planètes
+  const fromCenter = _obsPos.clone().sub(_obsCenter);
+  if (fromCenter.length() > DRIFT_MAX_R) {
+    fromCenter.setLength(DRIFT_MAX_R);
+    _obsPos.copy(_obsCenter).add(fromCenter);
+  }
+
+  camera.position.copy(_obsPos);
+  _obsLook.copy(_obsPos).add(_obsDir);
+  camera.lookAt(_obsLook);
+}
+
+export function applyCamera(dt = 0.016) {
   const isFPS = upgrades.fps === 2;
-  outerForm.visible = !isFPS;
-  innerForm.visible = !isFPS;
+  outerForm.visible = !isFPS && !isObservatoryOpen;
+  innerForm.visible = !isFPS && !isObservatoryOpen;
   camera.up.set(0, 1, 0);
+
+  if (isObservatoryOpen) { _updateObservatoryDrift(dt); return; }
 
   const px = player.position.x, py = player.position.y, pz = player.position.z;
 
@@ -113,8 +158,9 @@ let mX = 0, mY = 0;
 renderer.domElement.addEventListener('mousedown', e => { mDown = true; mX = e.clientX; mY = e.clientY; });
 window.addEventListener('mousemove', e => {
   if (!mDown) return;
+  const _wideLook = upgrades.fps === 2 || isObservatoryOpen;
   camTheta -= (e.clientX - mX) * .004;
-  camPhi = Math.max(upgrades.fps === 2 ? -1.2 : -.05, Math.min(upgrades.fps === 2 ? 1.2 : .65, camPhi - (e.clientY - mY) * .003));
+  camPhi = Math.max(_wideLook ? -1.2 : -.05, Math.min(_wideLook ? 1.2 : .65, camPhi - (e.clientY - mY) * .003));
   mX = e.clientX; mY = e.clientY;
 });
 window.addEventListener('mouseup', () => mDown = false);
@@ -187,9 +233,10 @@ renderer.domElement.addEventListener('touchmove', e => {
       }
       if (!swipeDashed) {
         // Glissement lent → caméra
+        const _wideLook = upgrades.fps === 2 || isObservatoryOpen;
         camTheta -= (t.clientX - camTX) * .004;
-        camPhi = Math.max(upgrades.fps === 2 ? -1.2 : -.05,
-                 Math.min(upgrades.fps === 2 ? 1.2  :  .65,
+        camPhi = Math.max(_wideLook ? -1.2 : -.05,
+                 Math.min(_wideLook ? 1.2  :  .65,
                  camPhi - (t.clientY - camTY) * .003));
       }
       camTX = t.clientX; camTY = t.clientY;
@@ -237,7 +284,11 @@ let squashTimer  = 0;
 const SQUASH_DUR = 0.15;
 let spaceWasDown = false;
 
-// ── DASH ──────────────────────────────────────────────────────────────────────
+// ── DASH / SPRINT ─────────────────────────────────────────────────────────────
+const HOLD_SPRINT    = true;   // false → ancien dash impulsionnel
+const SPRINT_BASE    = 1.8;    // multiplicateur de vitesse à vide (niveau 0)
+const SPRINT_PER_LVL = 0.3;    // gain par niveau d'upgrade dashCooldown
+
 const DASH_DUR   = 0.32;
 let dashCooldown = 0;
 let dashTimer    = 0;
@@ -245,6 +296,7 @@ let isDashing    = false;
 let dashDirX     = 0, dashDirZ = -1;
 let shiftWasDown = false;
 let _gpAWas = false, _gpBWas = false, _gpXWas = false, _gpStartWas = false;
+let _sprintT     = 0;   // 0 = inactif → 1 = pleine vitesse (rampe)
 
 // ── SCALE / LIGHT STATE ───────────────────────────────────────────────────────
 let _scaleY    = 1;
@@ -260,6 +312,24 @@ function triggerDash() {
     dashDirZ     = lastMoveZ;
     addData(1);
   }
+}
+
+// Clampe (x,z) ensemble — un clamp par axe indépendant laisserait le joueur
+// atteindre les coins d'un carré même quand la zone jouable (bound) est ronde.
+function clampXZ(x, z) {
+  if (activeBoundShape === 'circle') {
+    const dx = x - activeBoundCX, dz = z - activeBoundCZ;
+    const dist = Math.sqrt(dx * dx + dz * dz);
+    if (dist > activeBoundR) {
+      const k = activeBoundR / dist;
+      return { x: activeBoundCX + dx * k, z: activeBoundCZ + dz * k };
+    }
+    return { x, z };
+  }
+  return {
+    x: Math.max(activeBoundCX - activeBoundR, Math.min(activeBoundCX + activeBoundR, x)),
+    z: Math.max(activeBoundCZ - activeBoundR, Math.min(activeBoundCZ + activeBoundR, z)),
+  };
 }
 
 export function movePlayer(dt) {
@@ -290,8 +360,9 @@ export function movePlayer(dt) {
 
   // Stick droit → caméra
   if (gpRX || gpRY) {
+    const _wideLook = upgrades.fps === 2 || isObservatoryOpen;
     camTheta -= gpRX * 2.5 * dt;
-    camPhi = Math.max(upgrades.fps === 2 ? -1.2 : -.05, Math.min(upgrades.fps === 2 ? 1.2 : .65, camPhi - gpRY * 1.5 * dt));
+    camPhi = Math.max(_wideLook ? -1.2 : -.05, Math.min(_wideLook ? 1.2 : .65, camPhi - gpRY * 1.5 * dt));
   }
 
   // Direction caméra-relative
@@ -308,8 +379,9 @@ export function movePlayer(dt) {
   _gpXWas = gpX; _gpStartWas = gpSt;
   _gpAWas = gpA;
 
-  if (isShopOpen)    { spaceWasDown = true; shiftWasDown = true; _gpBWas = gpB; return; }
-  if (_gpMenuActive) { spaceWasDown = true; shiftWasDown = true; _gpBWas = gpB; return; }
+  if (isShopOpen)        { spaceWasDown = true; shiftWasDown = true; _gpBWas = gpB; return; }
+  if (isObservatoryOpen) { spaceWasDown = true; shiftWasDown = true; _gpBWas = gpB; return; }
+  if (_gpMenuActive)     { spaceWasDown = true; shiftWasDown = true; _gpBWas = gpB; return; }
 
   // ── JUMP ────────────────────────────────────────────────────────────────────
   const spaceDown = !!keys['Space'] || (gpA && !_gpMenuActive);
@@ -327,34 +399,50 @@ export function movePlayer(dt) {
   // Planer tactile : vrai tant que le doigt droit est maintenu après un saut tactile
   touchGlide = touchJumpActive && rightId !== null;
 
-  // ── DASH ────────────────────────────────────────────────────────────────────
-  dashCooldown = Math.max(0, dashCooldown - dt);
+  // ── DASH / SPRINT ────────────────────────────────────────────────────────────
   const shiftDown = !!(keys['ShiftLeft'] || keys['ShiftRight']);
-  if (shiftDown && !shiftWasDown) triggerDash();
-  if (gpB && !_gpBWas && !_gpMenuActive) triggerDash();
+
+  if (HOLD_SPRINT) {
+    const sprinting = shiftDown || (gpB && !_gpMenuActive);
+    _sprintT = sprinting
+      ? Math.min(1, _sprintT + dt / 0.35)
+      : Math.max(0, _sprintT - dt / 0.20);
+  } else {
+    dashCooldown = Math.max(0, dashCooldown - dt);
+    if (shiftDown && !shiftWasDown) triggerDash();
+    if (gpB && !_gpBWas && !_gpMenuActive) triggerDash();
+  }
   shiftWasDown = shiftDown;
   _gpBWas = gpB;
 
   // ── DÉPLACEMENT HORIZONTAL ──────────────────────────────────────────────────
-  if (isDashing) {
+  if (HOLD_SPRINT) {
+    if (rawLen > 0.02) {
+      const sprintMult = 1 + (SPRINT_BASE - 1 + upgrades.dashCooldownLevel * SPRINT_PER_LVL) * _sprintT;
+      const nx = player.position.x + tX * SPEED * getSpeedBuff() * getSonarSpeedMult() * sprintMult * dt;
+      const nz = player.position.z + tZ * SPEED * getSpeedBuff() * getSonarSpeedMult() * sprintMult * dt;
+      ({ x: player.position.x, z: player.position.z } = clampXZ(nx, nz));
+    }
+  } else if (isDashing) {
     dashTimer += dt;
     const progress = Math.min(1, dashTimer / DASH_DUR);
     if (progress >= 1) {
       isDashing = false;
     } else {
       const easing = Math.pow(1 - progress, 2);
-      player.position.x = Math.max(-BOUND, Math.min(BOUND, player.position.x + dashDirX * SPEED * 8 * easing * dt));
-      player.position.z = Math.max(-BOUND, Math.min(BOUND, player.position.z + dashDirZ * SPEED * 8 * easing * dt));
+      const nx = player.position.x + dashDirX * SPEED * 8 * easing * dt;
+      const nz = player.position.z + dashDirZ * SPEED * 8 * easing * dt;
+      ({ x: player.position.x, z: player.position.z } = clampXZ(nx, nz));
     }
   } else if (rawLen > 0.02) {
-    player.position.x = Math.max(-BOUND, Math.min(BOUND, player.position.x + tX * SPEED * getSpeedBuff() * getSonarSpeedMult() * dt));
-    player.position.z = Math.max(-BOUND, Math.min(BOUND, player.position.z + tZ * SPEED * getSpeedBuff() * getSonarSpeedMult() * dt));
+    const nx = player.position.x + tX * SPEED * getSpeedBuff() * getSonarSpeedMult() * dt;
+    const nz = player.position.z + tZ * SPEED * getSpeedBuff() * getSonarSpeedMult() * dt;
+    ({ x: player.position.x, z: player.position.z } = clampXZ(nx, nz));
   }
 
   // ── COLLISION BÂTIMENTS ─────────────────────────────────────────────────────
   const { x: rcx, z: rcz } = resolvePosition(player.position.x, player.position.z, 0.62, player.position.y);
-  player.position.x = Math.max(-BOUND, Math.min(BOUND, rcx));
-  player.position.z = Math.max(-BOUND, Math.min(BOUND, rcz));
+  ({ x: player.position.x, z: player.position.z } = clampXZ(rcx, rcz));
 
   // Rotation caméra — active même pendant un dash
   if (rawLen > 0.02 && mz <= 0.1) {
@@ -406,9 +494,11 @@ export function movePlayer(dt) {
   }
   _scaleY = Math.max(0.5, _scaleY);
 
-  _scaleZ = isDashing
-    ? lerp(_scaleZ, 2.2, Math.min(1, dt * 20))
-    : lerp(_scaleZ, 1,   Math.min(1, dt * 8));
+  _scaleZ = HOLD_SPRINT
+    ? lerp(_scaleZ, 1 + _sprintT * 1.0, Math.min(1, dt * 10))
+    : isDashing
+      ? lerp(_scaleZ, 2.2, Math.min(1, dt * 20))
+      : lerp(_scaleZ, 1,   Math.min(1, dt * 8));
 
   // ── LIGHT FLASH ─────────────────────────────────────────────────────────────
   lightFlash = lerp(lightFlash, 1.2, Math.min(1, dt * 6));
@@ -421,6 +511,16 @@ export function movePlayer(dt) {
 // Getter pour que npc.js puisse lire la position sans import circulaire
 export function getPlayer() { return player; }
 export function setVelocityY(v) { velocityY = v; }
+
+export function snapCamera() {
+  camTheta = 0;
+  facing   = Math.PI;
+  lastMoveX = 0; lastMoveZ = -1;
+  const px = player.position.x, py = player.position.y, pz = player.position.z;
+  const CAM_DIST = CAM_DIST_LEVELS[upgrades.cameraZoomActive] ?? 7;
+  camPos.set(px, py + 2.2 + Math.sin(camPhi) * CAM_DIST, pz + Math.cos(0) * CAM_DIST);
+  camLook.set(px, py + 1.1, pz);
+}
 
 // ── GAMEPAD MENU NAV ──────────────────────────────────────────────────────────
 

@@ -764,6 +764,21 @@ function _renderTable(ci) {
     </div>`;
   }).join('');
 
+  // Découvertes — anciennement dans le sous-menu "spores" du shop principal ;
+  // vit maintenant ici, accessible en parlant à l'une des 4 créatures symbiotiques.
+  const catEntries = Object.values(_catalogue).sort((a, b) => b.ts - a.ts);
+  const catHtml = catEntries.length === 0
+    ? `<div style="opacity:.3;font:11px 'Courier New',monospace;letter-spacing:.1em;margin-top:6px">aucune découverte</div>`
+    : catEntries.map(e => {
+        const dots = e.combo.map(id =>
+          `<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#${_hexStr(SPORE_TYPES[id].color)};margin-right:3px"></span>`
+        ).join('');
+        return `<div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid rgba(80,200,180,0.07)">
+          <span style="display:flex;align-items:center;flex-shrink:0">${dots}</span>
+          <span style="flex:1;font:200 11px 'Courier New',monospace;color:rgba(200,240,230,0.55);letter-spacing:.06em">${rewardDesc(e.reward)}</span>
+        </div>`;
+      }).join('');
+
   panel.innerHTML = `
     <div class="fts-title">${c.npc.name}<span class="fts-sub-title"> · symbiose</span></div>
     <div class="fts-section-label">inventaire (disponible)</div>
@@ -772,6 +787,8 @@ function _renderTable(ci) {
     <div class="fts-slots">${slotsHtml}</div>
     <div class="fts-section-label">distillation</div>
     <div class="fts-distil-grid">${distilHtml}</div>
+    <div class="fts-section-label">découvertes (${catEntries.length})</div>
+    <div class="fts-cat-list">${catHtml}</div>
     <div class="fts-close" id="fts-close-btn">· fermer (E) ·</div>
   `;
 

@@ -1,7 +1,7 @@
-import { scene, H, setWireframe, setCurrentAtmosphere } from './world.js';
+import { scene, H, BOUND, setWireframe, setCurrentAtmosphere } from './world.js';
 import { npcs, setLevelCallbacks } from './npc.js';
 import { upgrades } from './idle.js';
-import { getPlayer } from './player.js';
+import { getPlayer, snapCamera } from './player.js';
 import { setActiveLevel, setPortalsVisible } from './portals.js';
 import { setFactoriesLevel } from './factories.js';
 import { save, isExplorationMode } from './saveManager.js';
@@ -15,15 +15,26 @@ import * as level5  from './levels/level5.js';
 import * as level6  from './levels/level6.js';
 import * as level7  from './levels/level7.js';
 import * as level8        from './levels/level8.js';
+import * as level9        from './levels/level9.js';
 import * as levelAntenna  from './levels/levelAntenna.js';
 import * as runner        from './minigames/runner/index.js';
 
 export let activeHeightFn = H;
 function setHeightFn(fn) { activeHeightFn = fn ?? H; }
 
+// Zone de déplacement du joueur, centrée sur boundCenter, de rayon/demi-côté `bound`.
+// Par défaut : la grande carte partagée, carrée (BOUND). Un niveau peut exporter `bound`
+// et `boundCenter` (ex. levelAntenna) pour restreindre le joueur à une zone décalée,
+// et `boundShape: 'circle'` si sa géométrie visuelle est ronde plutôt que carrée
+// (sinon le joueur peut marcher jusque dans les coins, hors du sol visible).
+export let activeBoundCX    = 0;
+export let activeBoundCZ    = 0;
+export let activeBoundR     = BOUND;
+export let activeBoundShape = 'square';
+
 // level2↔level4 inversés (index 1=méduses, 3=espace) ; level5↔level6 inversés (index 4=piscine, 5=ville)
-// index 9 = antenne (hub narratif)
-const LEVELS = [level1, level4, level3, level2, level6, level5, level7, runner, level8, levelAntenna];
+// index 6 = level9 (île déserte) ; index 10 = antenne (hub narratif)
+const LEVELS = [level1, level4, level3, level2, level6, level5, level9, level7, runner, level8, levelAntenna];
 
 setLevelCallbacks(
   () => loadLevel((currentLevel + 1) % LEVELS.length),
@@ -58,7 +69,7 @@ export async function loadLevel(index) {
     await wait(650);
 
     if (currentModule) {
-      if (currentLevel <= 6) _lastMainLevel = currentLevel;
+      if (currentLevel <= 7) _lastMainLevel = currentLevel;
       currentModule.unload(scene);
       npcs.length = 0;
     }
@@ -67,15 +78,20 @@ export async function loadLevel(index) {
     currentModule = LEVELS[index];
 
     setHeightFn(currentModule.heightFn);
+    activeBoundCX    = currentModule.boundCenter?.x ?? 0;
+    activeBoundCZ    = currentModule.boundCenter?.z ?? 0;
+    activeBoundR     = currentModule.bound ?? BOUND;
+    activeBoundShape = currentModule.boundShape ?? 'square';
     currentModule.load(scene);
     applyAtmosphere(currentModule.atmosphere);
     if (upgrades.wireframe === 2) setWireframe(true);
-    setPortalsVisible(index !== 7 && index !== 8 && index !== 9);
+    setPortalsVisible(index !== 8 && index !== 9 && index !== 10);
     setActiveLevel(currentLevel, _lastMainLevel);
     setFactoriesLevel(index);
 
     const player = getPlayer();
     player.position.set(0, activeHeightFn(0, 0), 0);
+    snapCamera();
 
     // Audio — slug par level, indépendant de l'index (ajouter/réordonner les levels sans casser les noms)
     // null = pas de musique pour ce level
@@ -86,10 +102,11 @@ export async function loadLevel(index) {
       'level2',        // 3 — level2  espace (swap)
       'level6',        // 4 — level6  piscine (swap)
       'level5',        // 5 — level5  ville (swap)
-      'level7',        // 6 — level7  lobby circuit
-      window._runnerCircuit === 0 ? 'neon-circuit' : 'forest-circuit',  // 7 — runner
-      null,            // 8 — level8  caverne d'Ali Baba
-      null,            // 9 — antenne (pas de musique)
+      null,            // 6 — level9  île déserte (pas de musique assignée pour l'instant)
+      'level7',        // 7 — level7  lobby circuit
+      window._runnerCircuit === 0 ? 'neon-circuit' : 'forest-circuit',  // 8 — runner
+      null,            // 9 — level8  caverne d'Ali Baba
+      null,            // 10 — antenne (pas de musique)
     ];
     audioManager.stop();
     const slug = AUDIO_SLUG[index];

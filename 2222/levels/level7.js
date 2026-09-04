@@ -458,10 +458,10 @@ function _openCircuits() {
     )}
   `, null);
   document.getElementById('c-neon').addEventListener('click', () => {
-    closeDialogue(); window._runnerCircuit = 0; window._loadLevel?.(7);
+    closeDialogue(); window._runnerCircuit = 0; window._loadLevel?.(8);
   });
   document.getElementById('c-forest').addEventListener('click', () => {
-    closeDialogue(); window._runnerCircuit = 1; window._loadLevel?.(7);
+    closeDialogue(); window._runnerCircuit = 1; window._loadLevel?.(8);
   });
   document.getElementById('c-back').addEventListener('click', _openMain);
 }

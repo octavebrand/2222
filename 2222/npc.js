@@ -3,8 +3,9 @@ import { scene, rr, enableShadows, occupiedPositions } from './world.js';
 import { activeHeightFn } from './levelManager.js';
 import { getPlayer } from './player.js';
 import * as race  from './minigames/race.js';
-import * as fog   from './minigames/fog.js';
 import * as pacte from './minigames/pacte.js';
+import { isShopOpen, isObservatoryOpen } from './idle.js';
+import { closeShop }  from './shop.js';
 
 // ── DIALOGUE UI ───────────────────────────────────────────────────────────────
 const dialogueEl     = document.getElementById('dialogue');
@@ -74,6 +75,8 @@ export function closeDialogue() {
 
 window.addEventListener('keydown', e => {
   if (e.code === 'KeyE' && !e.repeat) {
+    if (isShopOpen) { closeShop(); return; }
+    if (isObservatoryOpen) return; // géré par son propre listener (levelAntenna.js)
     if (dialogueOpen) {
       if (performance.now() - _dialogueOpenTime > 250) closeDialogue();
       return;
@@ -86,13 +89,13 @@ window.addEventListener('keydown', e => {
 });
 
 export function updateNPCProximity() {
+  if (isObservatoryOpen) { nearbyNPC = null; proximityHint.classList.remove('visible'); return; }
   const player    = getPlayer();
   const TALK_DIST = 4.5;
   nearbyNPC = null;
   for (const npc of npcs) {
     if (!npc.visible) continue;
     if (npc.raceState  === 'racing')   continue;
-    if (npc.fogState   === 'searching') continue;
     if (npc.pacteState === 'active')   continue;
     const dx = player.position.x - npc.mesh.position.x;
     const dz = player.position.z - npc.mesh.position.z;
@@ -232,22 +235,12 @@ export function makeGoddess(x, z, portalNpcRef) {
   const npc = {
     mesh: g, orbData, mainLight, crownLight,
     name: 'La Déesse',
-    lines: ['Je vois… La lumière ?', 'La lumière… tu la retrouveras ?'],
+    lines: ['O ancienne gloire, si lointaine aujourd\'hui.'],
     lineIndex: 0,
     type: 'immobile',
     visible: true,
     gameModule: null,
-    raceState: null, fogState: null, pacteState: null,
-  };
-  fog.init(npc);
-  npc.gameModule    = fog;
-  npc.onDialogueEnd = () => {
-    if (portalNpcRef && !portalNpcRef.revealed) {
-      portalNpcRef.revealed     = true;
-      portalNpcRef.visible      = true;
-      portalNpcRef.mesh.visible = true;
-    }
-    fog.start(npc);
+    raceState: null, pacteState: null,
   };
   npcs.push(npc);
   return npc;

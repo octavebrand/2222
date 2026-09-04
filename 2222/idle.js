@@ -28,8 +28,8 @@ export function transmit() {
 }
 
 // ── DÉBLOCAGE PORTAILS ────────────────────────────────────────────────────────
-const PORTAL_PRICES = [0, 5_000, 30_000, 150_000, 750_000, 3_000_000, 2_000_000];
-//                    0  1      2       3         4         5           6=runner
+const PORTAL_PRICES = [0, 5_000, 30_000, 150_000, 750_000, 3_000_000, 1_500_000, 2_000_000];
+//                    0  1      2       3         4         5           6=île      7=runner
 
 let _unlockedLevels = new Set([0]);
 let _visitedLevels  = new Set([0]);
@@ -83,6 +83,11 @@ export function getMultiplierTimer() { return multiplierTimer; }
 // ── SHOP STATE ────────────────────────────────────────────────────────────────
 export let isShopOpen = false;
 export function setShopOpen(v) { isShopOpen = v; }
+
+// ── OBSERVATOIRE (levelAntenna.js) — même rôle qu'isShopOpen : bloque le
+// déplacement et force la caméra en vue libre pendant le mode planétarium.
+export let isObservatoryOpen = false;
+export function setObservatoryOpen(v) { isObservatoryOpen = v; }
 
 // ── UPGRADES ──────────────────────────────────────────────────────────────────
 export const upgrades = {

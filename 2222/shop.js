@@ -1,15 +1,13 @@
 import { getData, getUpgradePrice, upgrades,
          buyUpgrade, setShopOpen } from './idle.js';
-import { getSporeInventory, SPORE_TYPES, getCatalogue, rewardDesc } from './minigames/spores.js';
 import { spawnFactory, getCubeCountsByLevel, getSynergyMultiplier, getSynergyLevelCount } from './factories.js';
 import { currentLevel } from './levelManager.js';
 import { setWireframe } from './world.js';
 import { currentAtmosphere } from './world.js';
 
-const shopEl          = document.getElementById('shop');
-const shopGridEl      = document.getElementById('shop-grid');
-const shopDescEl      = document.getElementById('shop-desc');
-const sporeShopViewEl = document.getElementById('spore-shop-view');
+const shopEl     = document.getElementById('shop');
+const shopGridEl = document.getElementById('shop-grid');
+const shopDescEl = document.getElementById('shop-desc');
 
 shopGridEl.addEventListener('mouseover', e => {
   const item = e.target.closest('.shop-item[data-desc]');
@@ -94,17 +92,26 @@ function refreshShop() {
   });
 }
 
+// Callback optionnel — ramène vers le menu appelant (ex. le menu de l'antenne)
+// au lieu de fermer sur le jeu. Fixé par openShop(), consommé une fois par closeShop().
+let _onClose = null;
+
 export function closeShop() {
-  shopEl.style.display          = 'none';
-  sporeShopViewEl.style.display = 'none';
-  shopGridEl.style.display      = 'grid';
+  shopEl.style.display     = 'none';
+  shopGridEl.style.display = 'grid';
   setShopOpen(false);
+  const cb = _onClose;
+  _onClose = null;
+  if (cb) cb();
 }
 
-export function openShop() {
+export function openShop(onClose = null) {
+  _onClose = onClose;
   shopEl.style.display = 'block';
   setShopOpen(true);
   refreshShop();
+  const closeLabel = document.getElementById('shop-close');
+  if (closeLabel) closeLabel.textContent = onClose ? '← retour' : '· fermer (Tab) ·';
 }
 
 export function initShop() {
@@ -162,47 +169,4 @@ export function initShop() {
   });
 
   document.getElementById('shop-close').addEventListener('click', closeShop);
-
-  // Navigation spore inventory
-  document.querySelector('.shop-item[data-action="openSporeShop"]').addEventListener('click', () => {
-    shopGridEl.style.display      = 'none';
-    sporeShopViewEl.style.display = 'block';
-    _refreshSporeShop();
-  });
-  document.getElementById('spore-shop-back').addEventListener('click', () => {
-    sporeShopViewEl.style.display = 'none';
-    shopGridEl.style.display      = 'grid';
-  });
-
-}
-
-function _refreshSporeShop() {
-  const inv  = getSporeInventory();
-  const list = document.getElementById('spore-shop-list');
-  if (!list) return;
-  const invHtml = SPORE_TYPES.map(t => {
-    const cnt = inv[t.id] || 0;
-    const dot = `<span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#${t.color.toString(16).padStart(6,'0')};margin-right:8px;flex-shrink:0"></span>`;
-    return `<div style="display:flex;align-items:center;padding:7px 0;border-bottom:1px solid rgba(80,200,180,0.1);opacity:${cnt === 0 ? '0.3' : '1'}">
-      ${dot}
-      <span style="flex:1;font:200 13px 'Courier New',monospace;color:rgba(200,240,230,0.75);letter-spacing:.08em">${t.name}</span>
-      <span style="font:12px 'Courier New',monospace;color:rgba(200,240,230,0.5)">${cnt}</span>
-    </div>`;
-  }).join('');
-  const cat     = getCatalogue();
-  const entries = Object.values(cat).sort((a, b) => b.ts - a.ts);
-  const catHtml = entries.length === 0
-    ? `<div style="opacity:.3;font:11px 'Courier New',monospace;letter-spacing:.1em;margin-top:6px">aucune découverte</div>`
-    : entries.map(e => {
-        const dots = e.combo.map(id =>
-          `<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#${SPORE_TYPES[id].color.toString(16).padStart(6,'0')};margin-right:3px"></span>`
-        ).join('');
-        return `<div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid rgba(80,200,180,0.07)">
-          <span style="display:flex;align-items:center;flex-shrink:0">${dots}</span>
-          <span style="flex:1;font:200 11px 'Courier New',monospace;color:rgba(200,240,230,0.55);letter-spacing:.06em">${rewardDesc(e.reward)}</span>
-        </div>`;
-      }).join('');
-  list.innerHTML = invHtml
-    + `<div style="font:7px 'Courier New',monospace;letter-spacing:.4em;text-transform:uppercase;opacity:.3;margin:16px 0 8px">découvertes (${entries.length})</div>`
-    + catHtml;
 }
