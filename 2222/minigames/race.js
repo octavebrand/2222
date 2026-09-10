@@ -4,6 +4,7 @@ import { scene, rr } from '../world.js';
 import { activeHeightFn } from '../levelManager.js';
 import { getData, addData, showFlash } from '../idle.js';
 import { triggerMonologue } from '../monologue.js';
+import { MONOLOGUES } from '../dialogues.js';
 import { fmtNumber, calcCandyReward, createHudSlot, removeHudSlot } from './index.js';
 import { setPortalsBlocked } from '../portals.js';
 
@@ -94,7 +95,7 @@ function _end(npc, won) {
     const reward = calcCandyReward(getData(), npc.raceLevel, npc.raceSeries);
     addData(reward);
     showFlash(`Bien joué !  +${fmtNumber(reward)}`, true);
-    triggerMonologue('Analyse topographique complète. Rapport transmis.');
+    triggerMonologue(MONOLOGUES.race_topo_complete);
     npc.raceLevel++;
     if (npc.raceLevel >= 6) { npc.raceLevel = 0; npc.raceSeries++; }
     const c = RACE_COLORS[npc.raceLevel];

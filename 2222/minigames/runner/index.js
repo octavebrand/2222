@@ -3,10 +3,12 @@ import { scene, camera, terrainMesh_ } from '../../world.js';
 import { getPlayer } from '../../player.js';
 import { upgrades, addData, getData, getMultiplicateur, setRunnerBonus } from '../../idle.js';
 import { triggerMonologue } from '../../monologue.js';
+import { MONOLOGUES } from '../../dialogues.js';
 import { setPortalsBlocked, setPortalsVisible } from '../../portals.js';
 import { setDayTime, lockDayTime, unlockDayTime, CYCLE } from '../../sky.js';
 import { initTrack,  disposeTrack,  circuitPath,  ROAD_HALF, updateTrackEdges  } from './track.js';
 import { initTrack2, disposeTrack2, circuitPath2, ROAD_HALF2 } from './track2.js';
+import { initTrack4, disposeTrack4, circuitPath4, ROAD_HALF4, updateOceanCreature } from './track4.js';
 import { initRaceCamera, updateRaceCamera, disposeRaceCamera } from './camera.js';
 import { initRaceHUD, updateRaceHUD, disposeRaceHUD, flashHit, flashNearMiss, flashBoost, showRaceResult } from './hud.js';
 import { initObstacles, updateObstacles, checkCollision, checkBoostMark, disposeObstacles } from './obstacles.js';
@@ -18,14 +20,18 @@ export function swapTrees() {}
 const BASE_DATA_RATE = 5000;
 const SPEED_START     = 8;    // plancher absolu — l'upgrade startSpeedLevel s'ajoute par-dessus
 const SPEED_MAX       = 42;   // vitesse de base (sans upgrades)
-const SPEED_K         = 0.055; // constante d'approche asymptotique
-const SPEED_K_BOOST   = 0.18;  // constante doublée avec W/↑
+const SPEED_K_BOOST   = 0.22;  // accélération avec Z/↑ (asymptotique)
 const BRAKE_FORCE     = 28;
-const SPEED_MIN_BRAKE = 2;
-const BASE_LATERAL    = 9;    // vitesse latérale de base
+const FRICTION        = 12;    // décélération sans input (u/s²)
+const TURN_RATE     = 3.2;   // rad/s de rotation (vitesse basse)
+const TURN_SPEED_K  = 0.022; // réduction du turn rate avec la vitesse
+const BORDER_SLOW   = 16;    // perte de vitesse/s au bord
+const SPEED_MIN_BRAKE = SPEED_START;
 const DASH_FORCE    = 26;
 const DASH_FRICTION = 9;
 const DASH_CD       = 0.55;
+const OPP_COLORS    = [0xFF2200, 0x0066FF];
+const OPP_SPEEDS    = [0.84, 0.90];
 const JUMP_FORCE    = 8;
 const JUMP_CEIL     = 5.0;   // plafond invisible — évite de s'élever indéfiniment avec multi-sauts
 const GRAVITY_NORM  = -22;
@@ -35,8 +41,9 @@ const GLIDE_MAX     = -1.2;
 export let isRaceOver = false;
 
 let _speed        = 0;
-let _playerDist   = 0;   // cumulative distance along path (monotonically increasing)
-let _currentX     = 0;   // lateral offset from path centre
+let _playerDist   = 0;   // distance projetée sur le path (score / laps)
+let _px = 0, _pz = 0;   // position world libre du joueur
+let _pYaw         = 0;   // cap du joueur (radians)
 let _dashVX       = 0;
 let _dashCooldown = 0;
 let _vehicleY     = 0;   // absolute world Y of the vehicle
@@ -57,6 +64,8 @@ let _circuit      = 0;
 let _path         = null;
 let _roadHalf     = ROAD_HALF;
 let _playerLight  = null;
+let _opponents    = [];
+let _oppBumpCd    = 0;
 
 const _keys = { left: false, right: false, up: false, down: false, shift: false, space: false };
 let _gpAWas = false, _gpBWas = false, _gpStWas = false, _gpDismissWas = false;
@@ -84,6 +93,64 @@ function _onKey(e) {
   if (e.code === 'Escape' && down) _endRace();
 }
 
+function _projectOnPath(px, pz) {
+  const STEP = 1.5, BACK = 12, FWD = 50;
+  let best = _playerDist, bestD2 = Infinity;
+  for (let off = -BACK; off <= FWD; off += STEP) {
+    const { pos } = _path.getAt(_playerDist + off);
+    const dx = px - pos.x, dz = pz - pos.z;
+    const d2 = dx*dx + dz*dz;
+    if (d2 < bestD2) { bestD2 = d2; best = _playerDist + off; }
+  }
+  return best;
+}
+
+function _initOpponents() {
+  _disposeOpponents();
+  const dynMax   = SPEED_MAX + upgrades.runnerSpeed * 4;
+  const dynStart = SPEED_START + upgrades.startSpeedLevel * 2.5;
+  for (let i = 0; i < OPP_COLORS.length; i++) {
+    const col  = OPP_COLORS[i];
+    const mesh = new THREE.Mesh(
+      new THREE.SphereGeometry(0.55, 10, 8),
+      new THREE.MeshPhongMaterial({ color: col, emissive: col, emissiveIntensity: 0.35 })
+    );
+    const light = new THREE.PointLight(col, 1.2, 14);
+    scene.add(mesh); scene.add(light);
+    // dist=0 : même ligne de départ que le joueur ; side = offset latéral pour les espacer
+    _opponents.push({ dist: 0, speed: SPEED_START,
+      baseSpeed: dynMax * OPP_SPEEDS[i], side: i % 2 === 0 ? 2.2 : -2.2, mesh, light });
+  }
+}
+
+function _updateOpponents(dt) {
+  if (!_path) return;
+  _oppBumpCd = Math.max(0, _oppBumpCd - dt);
+  const player = getPlayer();
+  for (const opp of _opponents) {
+    const gap    = _playerDist - opp.dist;
+    const rb     = Math.tanh(gap / 400) * 0.25;
+    opp.speed   += (opp.baseSpeed * (1 + rb) - opp.speed) * Math.min(1, dt * 0.28);
+    opp.dist    += opp.speed * dt;
+    const { pos, right } = _path.getAt(opp.dist);
+    opp.mesh.position.copy(pos).addScaledVector(right, -opp.side);
+    opp.mesh.position.y += 0.5;
+    opp.light.position.set(opp.mesh.position.x, opp.mesh.position.y + 1.5, opp.mesh.position.z);
+    if (_oppBumpCd <= 0 && opp.mesh.position.distanceTo(player.position) < 3.2) {
+      _speed = Math.max(0, _speed - 4);
+      _oppBumpCd = 0.8;
+    }
+  }
+}
+
+function _disposeOpponents() {
+  for (const o of _opponents) {
+    o.mesh.geometry.dispose(); o.mesh.material.dispose();
+    scene.remove(o.mesh); scene.remove(o.light);
+  }
+  _opponents = [];
+}
+
 function _getComboMultiplier(n) {
   if (n >= 10) return 3.0;
   if (n >= 6)  return 2.0;
@@ -109,7 +176,7 @@ function _endRace() {
   const base        = Math.round(score * mult * sFactor * dataRate);
   addData(base);
   const displayed = Math.round(base * getMultiplicateur());
-  triggerMonologue('Performance locomotrice optimale enregistrée. Données de vitesse archivées.');
+  triggerMonologue(MONOLOGUES.runner_perf);
   showRaceResult(score, isNew, displayed, mult, () => { isRaceOver = true; });
 }
 
@@ -118,14 +185,14 @@ export function load() {
   isRaceOver = false;
   const dynStart = SPEED_START + upgrades.startSpeedLevel * 2.5;
   _speed = dynStart;
-  _playerDist = 0; _currentX = 0;
+  _playerDist = 0; _px = 0; _pz = 0; _pYaw = 0;
   _dashVX = 0; _dashCooldown = 0;
   _vehicleY = 0; _vehicleVY = 0; _onGround = true;
   _jumpsLeft = 1 + upgrades.extraJumps;
   _hitCooldown = 0; _nearMissCooldown = 0; _nearMissFlash = 0; _boostFlash = 0; _boostOverclock = 0; _elapsed = 0;
   _comboCount = 0; _shieldActive = upgrades.shieldRuns > 0; _lapCount = 0; _prevLapIdx = 0;
   _keys.left = _keys.right = _keys.up = _keys.down = _keys.shift = _keys.space = false;
-  _raceEnded = false; _gpDismissWas = false;
+  _raceEnded = false; _gpDismissWas = false; _oppBumpCd = 0;
 
   if (_circuit === 1) {
     setDayTime(0.0 * CYCLE);
@@ -133,6 +200,12 @@ export function load() {
     _roadHalf = ROAD_HALF2;
     initTrack2();
     _path = circuitPath2;
+  } else if (_circuit === 2) {
+    lockDayTime(0.92 * CYCLE);
+    atmosphere.fogColor = 0x030A28; atmosphere.fogNear = 28; atmosphere.fogFar = 90;
+    _roadHalf = ROAD_HALF4;
+    initTrack4();
+    _path = circuitPath4;
   } else {
     lockDayTime(0.92 * CYCLE);
     atmosphere.fogColor = 0x050508; atmosphere.fogNear = 14; atmosphere.fogFar = 48;
@@ -142,17 +215,20 @@ export function load() {
   }
 
   // Position player at path start
-  const { pos } = _path.getAt(0);
-  _vehicleY = pos.y;
+  const { pos: pos0, tan: tan0 } = _path.getAt(0);
+  _vehicleY = pos0.y;
+  _px = pos0.x; _pz = pos0.z;
+  _pYaw = Math.atan2(tan0.x, tan0.z);
   const player = getPlayer();
-  player.position.copy(pos); player.rotation.set(0, 0, 0);
+  player.position.set(_px, _vehicleY, _pz); player.rotation.set(0, 0, 0);
 
   if (terrainMesh_) terrainMesh_.visible = false;
   setPortalsBlocked(true); setPortalsVisible(false);
 
-  initObstacles(_circuit, _path);
+  if (_circuit !== 2) initObstacles(_circuit, _path);
   initRaceCamera(camera, _circuit);
   initRaceHUD();
+  _initOpponents();
 
   // Lumière joueur : imperceptible en plein jour, éclaire l'environnement proche la nuit/aube
   _playerLight = new THREE.PointLight(0xFFEE88, 2.8, 32);
@@ -172,11 +248,12 @@ export function unload() {
   setPortalsBlocked(false); setPortalsVisible(true);
 
   unlockDayTime();
-  disposeObstacles();
-  if (_circuit === 1) disposeTrack2(); else disposeTrack();
+  if (_circuit !== 2) disposeObstacles();
+  if (_circuit === 1) disposeTrack2(); else if (_circuit === 2) disposeTrack4(); else disposeTrack();
   disposeRaceCamera(camera);
   disposeRaceHUD();
   if (_playerLight) { scene.remove(_playerLight); _playerLight = null; }
+  _disposeOpponents();
   _path = null;
 }
 
@@ -212,39 +289,49 @@ export function animateRunner(dt) {
   if (gpSt && !_gpStWas) _endRace();
   _gpStWas = gpSt;
 
-  const braking = _keys.down || gpLY > 0.5;
-  const boosting = _keys.up || gpLY < -0.5;
+  const braking  = _keys.down || gpLY > 0.5;
+  const boosting = _keys.up   || gpLY < -0.5;
   if (braking) {
-    _speed = Math.max(SPEED_MIN_BRAKE, _speed - BRAKE_FORCE * dt);
+    _speed = Math.max(0, _speed - BRAKE_FORCE * dt);
+  } else if (boosting) {
+    _speed = Math.min(effectiveMax, _speed + SPEED_K_BOOST * (effectiveMax - _speed) * dt);
+    if (_boostOverclock <= 0 && _speed > dynMax) _speed = Math.max(dynMax, _speed - 10 * dt);
   } else {
-    const k = boosting ? SPEED_K_BOOST : SPEED_K;
-    _speed = Math.min(effectiveMax, _speed + k * (effectiveMax - _speed) * dt);
-    // retour progressif à dynMax quand l'overclock expire
-    if (_boostOverclock <= 0 && _speed > dynMax) {
-      _speed = Math.max(dynMax, _speed - 10 * dt);
-    }
+    _speed = Math.max(0, _speed - FRICTION * dt);
   }
   if (_dashCooldown > 0) _dashCooldown -= dt;
 
-  // Lateral movement (relative to path)
-  const prevX = _currentX;
-  const latDir = gpLX || ((_keys.right ? 1 : 0) - (_keys.left ? 1 : 0));
-  const latSpeed = BASE_LATERAL + upgrades.lateralSpeed * 1.5;
-  _currentX += latDir * latSpeed * dt;
-  _dashVX   *= Math.max(0, 1 - DASH_FRICTION * dt);
-  _currentX += _dashVX * dt;
-  _currentX  = Math.max(-_roadHalf, Math.min(_roadHalf, _currentX));
+  // Steering libre : gauche/droite = rotation du cap
+  const turnDir   = gpLX || ((_keys.right ? 1 : 0) - (_keys.left ? 1 : 0));
+  const dashActive = Math.abs(_dashVX) > 1.0;
+  const effectiveTurn = TURN_RATE / (1 + _speed * TURN_SPEED_K);
+  if (!dashActive) _pYaw -= turnDir * effectiveTurn * dt;
 
-  // Forward movement
-  _playerDist += _speed * dt;
+  // Avance dans la direction du cap
+  _px += Math.sin(_pYaw) * _speed * dt;
+  _pz += Math.cos(_pYaw) * _speed * dt;
+
+  // Dash = strafe perpendiculaire au cap, sans rotation
+  _dashVX *= Math.max(0, 1 - DASH_FRICTION * dt);
+  _px -= Math.cos(_pYaw) * _dashVX * dt;
+  _pz += Math.sin(_pYaw) * _dashVX * dt;
+
+  // Projection sur le path : scoring, hauteur, bords
+  const proj = _projectOnPath(_px, _pz);
+  _playerDist = Math.max(_playerDist, proj);
+  const { pos, tan, right } = _path.getAt(_playerDist);
+  const groundY = pos.y;
+
+  // Offset latéral depuis le centre du path → détection bord
+  const offX = _px - pos.x, offZ = _pz - pos.z;
+  const _currentX = offX * right.x + offZ * right.z;
+  if (Math.abs(_currentX) > _roadHalf && _hitCooldown <= 0) {
+    _speed = Math.max(SPEED_MIN_BRAKE, _speed - BORDER_SLOW * dt);
+  }
 
   // Lap detection
   const lapIdx = Math.floor(_playerDist / _path.totalLen);
   if (lapIdx > _prevLapIdx) { _lapCount++; _prevLapIdx = lapIdx; }
-
-  // Get path state at current distance
-  const { pos, tan, right } = _path.getAt(_playerDist);
-  const groundY = pos.y;
 
   // Vertical physics (vehicleY = absolute world Y)
   if (!_onGround) {
@@ -266,12 +353,10 @@ export function animateRunner(dt) {
   const vehicleAboveGround = _vehicleY - groundY;
 
   // Player world position
-  const player    = getPlayer();
-  const lateralVel = (_currentX - prevX) / Math.max(dt, 0.001);
-  player.position.copy(pos).addScaledVector(right, _currentX);
-  player.position.y = _vehicleY;
-  player.rotation.y = Math.atan2(tan.x, tan.z);
-  player.rotation.z = -lateralVel * 0.055;
+  const player = getPlayer();
+  player.position.set(_px, _vehicleY, _pz);
+  player.rotation.y = _pYaw;
+  player.rotation.z = -_dashVX * 0.018;
 
   // Lumière joueur suit la position, change couleur sur événements
   if (_playerLight) {
@@ -292,41 +377,62 @@ export function animateRunner(dt) {
   }
 
   // Collision + near-miss + boost marks
-  updateObstacles(dt, _speed);
-  if (_nearMissCooldown > 0) _nearMissCooldown -= dt;
-
-  if (_hitCooldown > 0) {
-    _hitCooldown -= dt;
-  } else {
-    const coll = checkCollision(player.position.x, player.position.z, vehicleAboveGround);
-    if (coll === 'hit') {
-      if (_shieldActive) {
-        _shieldActive = false;
-        upgrades.shieldRuns = Math.max(0, upgrades.shieldRuns - 1);
-        _hitCooldown = 1.5;
-        flashNearMiss();  // bouclier absorbé — flash bleu
-      } else {
-        _hitCooldown = 1.5;
-        _speed       = SPEED_START + upgrades.startSpeedLevel * 2.5;
-        _comboCount  = 0;
-        flashHit();
+  if (_circuit === 2) {
+    if (_nearMissCooldown > 0) _nearMissCooldown -= dt;
+    if (_hitCooldown > 0) {
+      _hitCooldown -= dt;
+    } else {
+      const hit = updateOceanCreature(dt, player.position);
+      if (hit) {
+        if (_shieldActive) {
+          _shieldActive = false;
+          upgrades.shieldRuns = Math.max(0, upgrades.shieldRuns - 1);
+          _hitCooldown = 1.5; flashNearMiss();
+        } else {
+          _hitCooldown = 1.5;
+          _speed = SPEED_START + upgrades.startSpeedLevel * 2.5;
+          _comboCount = 0; flashHit();
+        }
       }
-    } else if (coll === 'near' && _nearMissCooldown <= 0) {
-      _nearMissCooldown = 0.4;
-      _comboCount++;
-      _speed         = Math.min(dynMax, _speed + 4);
-      _nearMissFlash = 0.15;
-      flashNearMiss();
+    }
+  } else {
+    updateObstacles(dt, _speed);
+    if (_nearMissCooldown > 0) _nearMissCooldown -= dt;
+
+    if (_hitCooldown > 0) {
+      _hitCooldown -= dt;
+    } else {
+      const coll = checkCollision(player.position.x, player.position.z, vehicleAboveGround);
+      if (coll === 'hit') {
+        if (_shieldActive) {
+          _shieldActive = false;
+          upgrades.shieldRuns = Math.max(0, upgrades.shieldRuns - 1);
+          _hitCooldown = 1.5;
+          flashNearMiss();
+        } else {
+          _hitCooldown = 1.5;
+          _speed       = SPEED_START + upgrades.startSpeedLevel * 2.5;
+          _comboCount  = 0;
+          flashHit();
+        }
+      } else if (coll === 'near' && _nearMissCooldown <= 0) {
+        _nearMissCooldown = 0.4;
+        _comboCount++;
+        _speed         = Math.min(dynMax, _speed + 4);
+        _nearMissFlash = 0.15;
+        flashNearMiss();
+      }
+    }
+
+    if (checkBoostMark(player.position.x, player.position.z)) {
+      _boostOverclock = 2.0;
+      _speed          = Math.min(overclockMax, _speed + 5);
+      _boostFlash     = 0.22;
+      flashBoost();
     }
   }
 
-  if (checkBoostMark(player.position.x, player.position.z)) {
-    _boostOverclock = 2.0;
-    _speed          = Math.min(overclockMax, _speed + 5);
-    _boostFlash     = 0.22;
-    flashBoost();
-  }
-
-  updateRaceCamera(camera, dt, _speed, player.position, tan, vehicleAboveGround);
+  _updateOpponents(dt);
+  updateRaceCamera(camera, dt, _speed, player.position, _pYaw, vehicleAboveGround);
   updateRaceHUD(dt, _speed, _lapCount, _getComboMultiplier(_comboCount), _shieldActive);
 }

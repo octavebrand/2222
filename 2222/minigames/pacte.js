@@ -2,6 +2,7 @@
 import { getData, addData, addDataFlat, spendData, showFlash } from '../idle.js';
 import { setPortalsBlocked } from '../portals.js';
 import { triggerMonologue } from '../monologue.js';
+import { MONOLOGUES } from '../dialogues.js';
 
 const fmt = n => n>=1e6?(n/1e6).toFixed(1)+'M':n>=1e3?(n/1e3).toFixed(1)+'k':String(Math.round(n));
 const S = `background:rgba(255,210,130,.08);color:rgba(255,248,235,.85);border:1px solid rgba(255,210,130,.25);padding:9px 20px;cursor:pointer;font:200 17px/1 'Helvetica Neue',sans-serif;letter-spacing:.05em;border-radius:1px;transition:background .2s`;
@@ -194,8 +195,8 @@ function _bjResolve() {
   _at(1000, () => {
     if      (pv>21)          showFlash(`bust ! -${fmt(_mise)}`, false);
     else if (bj && djBj)   { addDataFlat(_mise);              showFlash('double blackjack — égalité', false); }
-    else if (bj)           { const g=Math.floor(_mise*2.5); addDataFlat(g); showFlash(`blackjack ! +${fmt(g-_mise)}`, true); triggerMonologue("Protocole d'échange conclu avec entité non-classifiée. Type : inconnu. Résultat : données obtenues.", 'pacte_win_1'); }
-    else if (dv>21||pv>dv) { addDataFlat(_mise*2);            showFlash(`gagné ! +${fmt(_mise)}`, true); triggerMonologue("Protocole d'échange conclu avec entité non-classifiée. Type : inconnu. Résultat : données obtenues.", 'pacte_win_1'); }
+    else if (bj)           { const g=Math.floor(_mise*2.5); addDataFlat(g); showFlash(`blackjack ! +${fmt(g-_mise)}`, true); triggerMonologue(MONOLOGUES.pacte_win, 'pacte_win_1'); }
+    else if (dv>21||pv>dv) { addDataFlat(_mise*2);            showFlash(`gagné ! +${fmt(_mise)}`, true); triggerMonologue(MONOLOGUES.pacte_win, 'pacte_win_1'); }
     else if (pv===dv)      { addDataFlat(_mise);              showFlash('égalité', false); }
     else                     showFlash(`perdu… -${fmt(_mise)}`, false);
     _at(300, _end);

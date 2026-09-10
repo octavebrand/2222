@@ -1,11 +1,18 @@
 import * as THREE from 'three';
 import { rr, isFreeSpot, occupiedPositions, scene, terrainMesh_, lerp, camera, renderer, _dummy } from '../world.js';
-import { makeTree, makeMedusa } from '../objects.js';
+import { makeTree, makeMedusa, makeSpiralPlant } from '../objects.js';
+import { npcs, makeRedBall } from '../npc.js';
+import * as race from '../minigames/race.js';
 import { scatterPalms, scatterFerns, scatterFlowers, scatterRocks,
-         scatterCorals, scatterAnemones, scatterSeaweed, scatterBubbles, scatterSeagrass } from '../vegetation.js';
+         scatterCorals, scatterAnemones, scatterSeaweed, scatterBubbles, scatterSeagrass,
+         scatterFish, scatterPlankton } from '../vegetation.js';
 import { triggerMonologue, clearAmbientPool } from '../monologue.js';
 import { CYCLE, dayTime, sun, ambLight, hemiLight, sunDisc, sunHalo, sunSpriteMat,
          setSunAzimuthOffset } from '../sky.js';
+import { audioManager } from '../audio/AudioManager.js';
+import { makeDirector } from '../director.js';
+import { getPlayer } from '../player.js';
+import { MONOLOGUES } from '../dialogues.js';
 
 // Le cycle jour/nuit continue de tourner normalement (pas de lockDayTime) —
 // animateIsland() se contente de doper la lumière quand la phase courante
@@ -35,7 +42,14 @@ const HEMI_BASE = hemiLight.intensity;
 // Le joueur apparaît toujours à l'origine (0, heightFn(0,0), 0) — imposé par
 // levelManager.js — le volcan reste donc décentré pour ne pas spawn dedans.
 const BEACH_R           = 105; // rayon de l'île (centré à l'origine)
-export const bound      = 150; // rayon marchable — large marge d'eau autour de l'île pour nager
+// Rayon marchable — le maillage terrain/eau fait déjà 460×460 (rayon 230),
+// donc l'agrandir ne coûte rien (pas un vertex de plus) : juste plus d'océan
+// exploitable dans un maillage déjà existant. Gardé sous 230 avec de la marge
+// pour que le brouillard masque toujours le bord avant qu'il soit visible.
+export const bound      = 180;
+// Vue par défaut (yaw 0) donnerait sur le volcan (VOLCANO_CZ < 0) — demi-tour
+// pour spawn avec la plage/le lagon dans le champ de vision.
+export const spawnFacing = Math.PI;
 const VOLCANO_CX        = 0;
 const VOLCANO_CZ        = -45; // décentré
 const VOLCANO_TERRAIN_R = 95;  // rayon d'influence du relief du volcan — couvre presque
@@ -89,6 +103,18 @@ const inForestBand = (x, z) => { const h = H9(x, z); return h >= 4.5 && h < ROCK
 // Récif — juste sous la surface près du rivage, pas trop profond (le brouillard
 // sous-marin masquerait tout au-delà de toute façon, pas la peine d'y peupler).
 const inReefBand = (x, z) => { const h = H9(x, z); return h < -0.4 && h > -11; };
+// Poissons — tout le lagon, pas seulement la bande de récif proche du rivage
+// ("un peu partout" dans l'eau, contrairement au récif qui reste près du bord).
+const inWaterBand = (x, z) => H9(x, z) < -0.2;
+// Bulles — accepté avec une probabilité croissant avec la profondeur : en eau
+// peu profonde (bord du lagon) la plupart des candidats sont rejetés, au
+// large (proche du fond du dégradé, jusqu'à -9) ils passent presque toujours.
+// Densité qui augmente avec la profondeur plutôt qu'uniforme sur tout le lagon.
+const inBubbleZone = (x, z) => {
+  const h = H9(x, z);
+  if (h >= -0.2) return false;
+  return Math.random() < Math.min(1, -h / 5);
+};
 
 const WATER_LEVEL = 0.25; // doit rester synchro avec buildWater() ci-dessous
 
@@ -103,12 +129,17 @@ export const atmosphere = {
 // ── STATE ─────────────────────────────────────────────────────────────────────
 let _terrainMesh    = null;
 let _origTerrainMat = null;
+let _director       = null;
+let _redBallNPC     = null;
 let _waterMesh       = null;
+let _waterUniforms   = null;
+let _planktonResult  = null;
 const _treeObjects   = [];
 let _palmMeshes      = [];
 let _fernsMeshes     = [];
 let _flowerMeshes    = [];
 let _rocksMesh        = null;
+let _underwaterRocks  = null;
 let _moonMesh         = null;
 let _moonLight        = null;
 let _origHaloScale    = null;
@@ -118,7 +149,9 @@ let _anemoneMeshes    = [];
 let _seaweedResult    = null;
 let _bubblesResult    = null;
 const _medusas         = [];
-let _seagrassMesh     = null;
+const _spiralPlants    = [];
+let _seagrassResult   = null;
+let _fishResult       = null;
 const _reefMaterials   = []; // [{ mat, baseOpacity }] — assombris hors de l'eau
 let _wasUnderwater    = false;
 let _baseFov          = null;
@@ -214,13 +247,58 @@ function buildWater() {
   geo.computeVertexNormals();
   geo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
 
-  const mesh = new THREE.Mesh(geo, new THREE.MeshPhongMaterial({
+  const mat = new THREE.MeshPhongMaterial({
     vertexColors: true, flatShading: true, shininess: 60,
     transparent: true, opacity: .52,
-  }));
+  });
+  // Ondulation de surface + fresnel — même principe que le herbier/poissons :
+  // calculé au shader à partir d'un seul uTime, coût nul par frame quel que
+  // soit le nombre de vertices. Les normales restent statiques (pas
+  // recalculées par frame) — négligeable vu la faible amplitude de houle.
+  // uPlayerPos/uRippleStrength : sillage centré sur le joueur — un terme de
+  // plus dans le même vertex shader (coût par vertex du même ordre que la
+  // houle déjà là, donc toujours négligeable), piloté depuis animateIsland
+  // avec deux uniforms mis à jour une fois par frame (lecture de
+  // getPlayer().position, aucune boucle CPU).
+  const waterUniforms = {
+    uTime:           { value: 0 },
+    uPlayerPos:      { value: new THREE.Vector2() },
+    uRippleStrength: { value: 0 },
+  };
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uTime           = waterUniforms.uTime;
+    shader.uniforms.uPlayerPos      = waterUniforms.uPlayerPos;
+    shader.uniforms.uRippleStrength = waterUniforms.uRippleStrength;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `
+        #include <common>
+        uniform float uTime;
+        uniform vec2  uPlayerPos;
+        uniform float uRippleStrength;
+      `)
+      .replace('#include <begin_vertex>', `
+        #include <begin_vertex>
+        transformed.y += sin(position.x * 0.15 + uTime * 0.25) * 0.10
+                        + sin(position.z * 0.18 - uTime * 0.35) * 0.07;
+        float dToPlayer = length(position.xz - uPlayerPos);
+        transformed.y  += sin(dToPlayer * 2.2 - uTime * 4.0) * exp(-dToPlayer * 0.45) * uRippleStrength * 0.05;
+      `);
+    // Fresnel : plus opaque/clair en rasant (bord d'écran), plus transparent
+    // vu de dessus — vViewPosition et normal sont déjà calculés à ce point de
+    // la chaîne standard MeshPhongMaterial, pas besoin de les redéclarer.
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <normal_fragment_maps>', `
+        #include <normal_fragment_maps>
+        float fresnel = pow(1.0 - abs(dot(normalize(vViewPosition), normal)), 3.0);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0), fresnel * 0.35);
+        diffuseColor.a   = clamp(diffuseColor.a + fresnel * 0.4, 0.0, 1.0);
+      `);
+  };
+
+  const mesh = new THREE.Mesh(geo, mat);
   mesh.position.y = WATER_LEVEL;
   scene.add(mesh);
-  return mesh;
+  return { mesh, waterUniforms };
 }
 
 // ── LUNE ──────────────────────────────────────────────────────────────────────
@@ -245,14 +323,16 @@ function _moonT(phase) {
 
 // ── LOAD ──────────────────────────────────────────────────────────────────────
 export function load(_scene) {
-  triggerMonologue('Île volcanique isolée. Aucune trace de faune terrestre. La forêt a colonisé les pentes jusqu\'au cratère.', 'l9_arrival');
+  triggerMonologue(MONOLOGUES.l9_arrival, 'l9_arrival');
   setSunAzimuthOffset(SUN_AZ_OFFSET);
   _baseFov = camera.fov;
 
   _origTerrainMat = terrainMesh_.material;
   terrainMesh_.material = new THREE.MeshBasicMaterial({ visible: false });
   _terrainMesh = buildTerrain();
-  _waterMesh   = buildWater();
+  const water = buildWater();
+  _waterMesh     = water.mesh;
+  _waterUniforms = water.waterUniforms;
   buildMoon();
 
   // Halo global gardé (glow doux, .scale non touché par updateDayNight donc
@@ -288,18 +368,44 @@ export function load(_scene) {
   // Portée élargie (BEACH_R + marge) car ces fonctions échantillonnent par
   // défaut dans ±65/68 — bien plus petit que cette île, la plupart des tirages
   // tomberaient sur la terre ferme au lieu du lagon.
-  const REEF_RANGE = BEACH_R + 45;
-  _coralMeshes   = scatterCorals(70, H9, inReefBand, REEF_RANGE);
-  _anemoneMeshes = scatterAnemones(60, H9, inReefBand, REEF_RANGE);
+  const REEF_RANGE = BEACH_R + 75; // suit l'agrandissement du rayon marchable (bound)
+  // Coût quasi nul : placé une fois au chargement (InstancedMesh), le seul
+  // travail par frame est le fondu d'opacité hors-de-l'eau (une seule ligne,
+  // partagée par matériau, indépendante du nombre d'instances) — peut monter
+  // librement.
+  _coralMeshes     = scatterCorals(250, H9, inReefBand, REEF_RANGE);
+  _underwaterRocks = scatterRocks(70, H9, inReefBand, REEF_RANGE);
+  _anemoneMeshes   = scatterAnemones(60, H9, inReefBand, REEF_RANGE);
   _seaweedResult = scatterSeaweed(90, H9, inReefBand, REEF_RANGE);
-  _bubblesResult = scatterBubbles(14, H9, inReefBand, REEF_RANGE);
+  // Tout le lagon plutôt que la seule bande de récif, densité croissante avec
+  // la profondeur (inBubbleZone) — le nombre de tentatives est monté pour
+  // compenser les candidats rejetés en eau peu profonde.
+  _bubblesResult = scatterBubbles(90, H9, inBubbleZone, REEF_RANGE);
   // Herbier dense pour "tapisser" le fond et lier les éléments épars entre eux.
-  _seagrassMesh  = scatterSeagrass(160, H9, inReefBand, REEF_RANGE);
+  // Balancement calculé au vertex shader (cf vegetation.js) — coût par frame
+  // indépendant du nombre de brins, donc une touffe 15x plus dense reste
+  // gratuite (aucune boucle CPU/ré-upload GPU, un seul uniform mis à jour).
+  _seagrassResult = scatterSeagrass(230 * 15, H9, inReefBand, REEF_RANGE);
+  // Bancs de poissons multicolores — orbite + battement de queue calculés au
+  // vertex shader (cf vegetation.js), coût par frame indépendant du nombre de
+  // poissons : un banc 3x plus dense reste gratuit (un seul uniform mis à jour).
+  _fishResult = scatterFish(60, H9, inWaterBand, REEF_RANGE);
+  // Plancton en suspension — dérive verticale déjà bon marché (level4 le fait
+  // avec 700 particules), réutilisé tel quel pour l'ambiance sous-marine.
+  _planktonResult = scatterPlankton(500, H9, inWaterBand, REEF_RANGE);
 
   for (let attempt = 0; attempt < 200 && _medusas.length < 10; attempt++) {
     const x = rr(-REEF_RANGE, REEF_RANGE), z = rr(-REEF_RANGE, REEF_RANGE);
     if (!inReefBand(x, z)) continue;
     _medusas.push(makeMedusa(x, z, H9));
+  }
+
+  // Plantes-spirales géométriques (level1) réutilisées sous l'eau — statiques,
+  // pas d'animation par frame nécessaire.
+  for (let attempt = 0; attempt < 500 && _spiralPlants.length < 80; attempt++) {
+    const x = rr(-REEF_RANGE, REEF_RANGE), z = rr(-REEF_RANGE, REEF_RANGE);
+    if (!inReefBand(x, z)) continue;
+    _spiralPlants.push(makeSpiralPlant(x, z, H9));
   }
 
   // Assombri hors de l'eau (cf. animateIsland) — sinon le récif, très
@@ -308,10 +414,21 @@ export function load(_scene) {
   trackReefMat(_anemoneMeshes[0].material);
   trackReefMat(_anemoneMeshes[1].material);
   trackReefMat(_seaweedResult.mesh.material);
-  trackReefMat(_seagrassMesh.material);
+  trackReefMat(_seagrassResult.mesh.material);
+  trackReefMat(_fishResult.bodyMesh.material);
+  trackReefMat(_fishResult.tailMesh.material);
   for (const m of _medusas) {
     m.traverse(c => { if (c.isMesh) trackReefMat(c.material); });
   }
+  for (const p of _spiralPlants) {
+    p.traverse(c => { if (c.isMesh) trackReefMat(c.material); });
+  }
+  _director = makeDirector(-1);
+
+  let rbx, rbz;
+  do { rbx = rr(-BEACH_R + 2, BEACH_R - 2); rbz = rr(-BEACH_R + 2, BEACH_R - 2); }
+  while (!inBeachBand(rbx, rbz) || !isFreeSpot(rbx, rbz, 8));
+  _redBallNPC = makeRedBall(rbx, rbz, 6);
 }
 
 // ── UNLOAD ────────────────────────────────────────────────────────────────────
@@ -325,6 +442,7 @@ export function unload(_scene) {
   }
   if (_terrainMesh) { disposeObject(_terrainMesh); scene.remove(_terrainMesh); _terrainMesh = null; }
   if (_waterMesh)   { disposeObject(_waterMesh);   scene.remove(_waterMesh);   _waterMesh   = null; }
+  _waterUniforms = null;
   if (_moonMesh)    { disposeObject(_moonMesh); scene.remove(_moonMesh); _moonMesh = null; }
   if (_moonLight)   { scene.remove(_moonLight); _moonLight = null; }
   if (_origHaloScale) { sunHalo.scale.copy(_origHaloScale);  _origHaloScale = null; }
@@ -341,6 +459,7 @@ export function unload(_scene) {
   _flowerMeshes.forEach(m => { disposeObject(m); scene.remove(m); });
   _flowerMeshes = [];
   if (_rocksMesh) { disposeObject(_rocksMesh); scene.remove(_rocksMesh); _rocksMesh = null; }
+  if (_underwaterRocks) { disposeObject(_underwaterRocks); scene.remove(_underwaterRocks); _underwaterRocks = null; }
 
   _coralMeshes.forEach(m => { disposeObject(m); scene.remove(m); });
   _coralMeshes = [];
@@ -348,14 +467,30 @@ export function unload(_scene) {
   _anemoneMeshes = [];
   if (_seaweedResult) { disposeObject(_seaweedResult.mesh); scene.remove(_seaweedResult.mesh); _seaweedResult = null; }
   if (_bubblesResult) { disposeObject(_bubblesResult.mesh); scene.remove(_bubblesResult.mesh); _bubblesResult = null; }
-  if (_seagrassMesh)  { disposeObject(_seagrassMesh); scene.remove(_seagrassMesh); _seagrassMesh = null; }
+  if (_seagrassResult) { disposeObject(_seagrassResult.mesh); scene.remove(_seagrassResult.mesh); _seagrassResult = null; }
+  if (_planktonResult) { disposeObject(_planktonResult.points); scene.remove(_planktonResult.points); _planktonResult = null; }
+  if (_fishResult) {
+    disposeObject(_fishResult.bodyMesh); scene.remove(_fishResult.bodyMesh);
+    disposeObject(_fishResult.tailMesh); scene.remove(_fishResult.tailMesh);
+    _fishResult = null;
+  }
   _medusas.forEach(m => disposeGroup(m));
   _medusas.length = 0;
+  _spiralPlants.forEach(p => disposeGroup(p));
+  _spiralPlants.length = 0;
   _reefMaterials.length = 0;
 
   if (_baseFov !== null) { camera.fov = _baseFov; camera.updateProjectionMatrix(); _baseFov = null; }
   _wasUnderwater = false;
+  audioManager.setLowpassFrequency(20000); // au cas où on quitte le niveau sous l'eau
 
+  if (_director) { _director.dispose(); _director = null; }
+  if (_redBallNPC) {
+    race.dispose(_redBallNPC);
+    disposeGroup(_redBallNPC.mesh);
+    const i = npcs.indexOf(_redBallNPC); if (i >= 0) npcs.splice(i, 1);
+    _redBallNPC = null;
+  }
   occupiedPositions.length = 0;
 }
 
@@ -413,8 +548,11 @@ export function animateIsland() {
   // partir de k ci-dessous, jamais en cumulant (`+=`/`lerp(courant, …)`),
   // sinon ils dérivent vers le brouillard sous-marin et n'en ressortent
   // jamais une fois qu'on a mis un pied dans l'eau.
+  // Transition volontairement quasi instantanée (0.35u) — pas un fondu étalé
+  // sur plusieurs unités de profondeur, ça doit se déclencher net en passant
+  // la surface, pas progressivement en s'enfonçant.
   const depth = WATER_LEVEL - camera.position.y;
-  const k = Math.max(0, Math.min(1, depth / 5));
+  const k = Math.max(0, Math.min(1, depth / 0.35));
   if (k > 0) {
     scene.fog.color.lerp(_underwaterFog, k * .9);
     ambLight.color.lerp(_underwaterAmb, k * .6);
@@ -423,6 +561,7 @@ export function animateIsland() {
   scene.fog.far  = lerp(atmosphere.fogFar, 42, k);
   renderer.setClearColor(scene.fog.color);
   hemiLight.intensity = lerp(HEMI_BASE, HEMI_BASE * .55, k);
+  audioManager.setLowpassFrequency(lerp(20000, 650, k));
   if (k > 0) {
     const t = performance.now() * .001;
     camera.fov = _baseFov + Math.sin(t * 1.7) * 1.8 * k;
@@ -441,10 +580,20 @@ export function animateIsland() {
 
   // Faune/flore du récif — balancement des algues, bulles montantes, méduses
   const now = performance.now() * .001;
-  if (_seagrassMesh) {
-    const sway = Math.sin(now * .6) * .035;
-    _seagrassMesh.rotation.set(sway * .5, 0, sway);
+  if (_waterUniforms) {
+    _waterUniforms.uTime.value = now;
+    // Sillage centré sur le joueur — visible seulement près de la surface
+    // (fondu selon l'écart vertical), pas quand il est loin en profondeur ou
+    // sur la terre ferme.
+    const p = getPlayer().position;
+    _waterUniforms.uPlayerPos.value.set(p.x, p.z);
+    // dy<=0 : à/sous la surface, plein effet. dy>0 : sur la plage — coupe
+    // sur une marge très courte pour ne se déclencher qu'au contact réel de
+    // l'eau, pas dès qu'on s'approche du rivage.
+    const dy = p.y - WATER_LEVEL;
+    _waterUniforms.uRippleStrength.value = dy <= 0 ? 1 : Math.max(0, 1 - dy / 0.25);
   }
+  if (_seagrassResult) _seagrassResult.swayUniforms.uTime.value = now;
   if (_seaweedResult) {
     const { mesh, data } = _seaweedResult;
     for (let i = 0; i < data.length; i++) {
@@ -472,6 +621,24 @@ export function animateIsland() {
   }
   for (const m of _medusas) {
     m.position.y = m.userData.baseY + Math.sin(now * m.userData.floatSpeed + m.userData.floatPhase) * m.userData.floatAmp;
+  }
+  if (_planktonResult) {
+    const { points, baseY, phases, speeds } = _planktonResult;
+    const pos = points.geometry.attributes.position.array;
+    for (let i = 0; i < phases.length; i++) {
+      pos[i * 3 + 1] = baseY[i] + Math.sin(now * speeds[i] + phases[i]) * 0.45;
+    }
+    points.geometry.attributes.position.needsUpdate = true;
+  }
+  if (_fishResult) {
+    _fishResult.swimUniforms.uTime.value = now;
+    // Lueur nocturne — même formule "night" que les moutons fluos de level3.
+    let night;
+    if      (phase >= 0.28 && phase <= 0.58) night = 0;
+    else if (phase >= 0.84 || phase <= 0.08) night = 1;
+    else if (phase > 0.08 && phase < 0.28)   night = 1 - (phase - 0.08) / 0.20;
+    else                                      night = (phase - 0.58) / 0.26;
+    _fishResult.glowUniforms.uNightGlow.value = Math.max(0, Math.min(1, night)) * 1.8;
   }
 
   // Boost crépusculaire "carte postale" — fondu autour de la phase crépuscule.

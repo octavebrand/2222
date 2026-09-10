@@ -14,9 +14,10 @@ import * as level4  from './levels/level4.js';
 import * as level5  from './levels/level5.js';
 import * as level6  from './levels/level6.js';
 import * as level7  from './levels/level7.js';
-import * as level8        from './levels/level8.js';
-import * as level9        from './levels/level9.js';
-import * as levelAntenna  from './levels/levelAntenna.js';
+import * as level8         from './levels/level8.js';
+import * as level9         from './levels/level9.js';
+import * as levelAntenna   from './levels/levelAntenna.js';
+import * as levelRestaurant from './levels/levelRestaurant.js';
 import * as runner        from './minigames/runner/index.js';
 
 export let activeHeightFn = H;
@@ -34,7 +35,11 @@ export let activeBoundShape = 'square';
 
 // level2↔level4 inversés (index 1=méduses, 3=espace) ; level5↔level6 inversés (index 4=piscine, 5=ville)
 // index 6 = level9 (île déserte) ; index 10 = antenne (hub narratif)
-const LEVELS = [level1, level4, level3, level2, level6, level5, level9, level7, runner, level8, levelAntenna];
+// index 11 = restaurant des droids (accès via porte dans level5) — pas de
+// portail dans la chaîne principale (cf portals.js). Le "minijeu" vue de haut
+// n'est pas un niveau à part : l'Hôte du restaurant recharge juste level5
+// (index 5) avec la caméra basculée en mode GTA (cf level5.js/enterGtaView).
+const LEVELS = [level1, level4, level3, level2, level6, level5, level9, level7, runner, level8, levelAntenna, levelRestaurant];
 
 setLevelCallbacks(
   () => loadLevel((currentLevel + 1) % LEVELS.length),
@@ -85,13 +90,13 @@ export async function loadLevel(index) {
     currentModule.load(scene);
     applyAtmosphere(currentModule.atmosphere);
     if (upgrades.wireframe === 2) setWireframe(true);
-    setPortalsVisible(index !== 8 && index !== 9 && index !== 10);
+    setPortalsVisible(index !== 8 && index !== 9 && index !== 10 && index !== 11);
     setActiveLevel(currentLevel, _lastMainLevel);
     setFactoriesLevel(index);
 
     const player = getPlayer();
     player.position.set(0, activeHeightFn(0, 0), 0);
-    snapCamera();
+    snapCamera(currentModule.spawnFacing ?? 0);
 
     // Audio — slug par level, indépendant de l'index (ajouter/réordonner les levels sans casser les noms)
     // null = pas de musique pour ce level
@@ -102,11 +107,12 @@ export async function loadLevel(index) {
       'level2',        // 3 — level2  espace (swap)
       'level6',        // 4 — level6  piscine (swap)
       'level5',        // 5 — level5  ville (swap)
-      null,            // 6 — level9  île déserte (pas de musique assignée pour l'instant)
+      'level9',        // 6 — level9  île déserte
       'level7',        // 7 — level7  lobby circuit
       window._runnerCircuit === 0 ? 'neon-circuit' : 'forest-circuit',  // 8 — runner
       null,            // 9 — level8  caverne d'Ali Baba
       null,            // 10 — antenne (pas de musique)
+      null,            // 11 — restaurant des droids (pas de musique pour l'instant)
     ];
     audioManager.stop();
     const slug = AUDIO_SLUG[index];

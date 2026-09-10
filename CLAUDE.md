@@ -13,6 +13,7 @@ Album-jeu : chaque morceau = un niveau. Techno/trance → circuits de course (ru
   sky.js           — cycle jour/nuit, sun (DirectionalLight, castShadow=true), CYCLE, dayTime
   idle.js          — économie candies, upgrades, buyUpgrade(), addCandies(), shop Tab
   npc.js           — npcs[], openDialogue(), openDialogueRaw(), closeDialogue(), TALK_DIST=4.5u
+  dialogues.js     — TOUT le texte narratif du jeu (voir règle ci-dessous)
   objects.js       — makeTree(), makeColorBall(), makeColumn(), makeTemple(), …
   vegetation.js    — scatterGrass(), scatterFerns(), scatterFlowers(), scatterRocks() — font scene.add() en interne
   portals.js       — liens entre niveaux, setPortalsBlocked(), setPortalsVisible()
@@ -52,6 +53,8 @@ Album-jeu : chaque morceau = un niveau. Techno/trance → circuits de course (ru
 **Pas de commentaires évidents.** Seulement les WHY non-obvieux (contrainte cachée, gotcha, workaround de bug spécifique).
 
 **Pas de récapitulatif en fin de réponse.**
+
+**Aucun texte narratif en dur.** Tout texte qu'un joueur peut lire ou entendre — réplique NPC (`npc.lines`), monologue voix off (`triggerMonologue`), node sonar (`addSonarTextNodes` ou `initSonar({ nodes })`), texte de stèle/capsule (`makeMonolith`/`makeBuriedSphere`), transmission d'antenne, prompt/réponse ARIA — va dans `2222/dialogues.js`, jamais en chaîne inline dans un fichier de niveau/NPC/mini-jeu. Ajouter la chaîne dans l'export approprié (`DIALOGUES`, `MONOLOGUES`, `SONAR_NODES`/`SONAR_FIXED`, `VESTIGES`, `ANTENNA_TRANSMISSIONS`, `ARIA`, `MISC`) et importer/référencer depuis le site d'appel. But : un seul fichier à ouvrir pour tout réécrire. Seule exception : les menus HTML de `director.js` (texte trop entrelacé avec la logique des boutons pour être extrait proprement).
 
 ---
 

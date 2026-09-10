@@ -180,39 +180,80 @@ export function scatterSeaweed(count, heightFn, avoidFn = null, range = 68) {
   return { mesh, data };
 }
 
-// Herbier dense et court — "tapisse" le fond marin (contrairement à scatterSeaweed,
-// plus haut et clairsemé). Même technique que scatterGrass (brins ConeGeometry en
-// touffes) : un seul mesh, balancement bon marché en tournant le mesh entier
-// (voir animateVegetation) plutôt qu'une anim par instance.
+// Herbier dense et court — "tapisse" le fond marin (contrairement à
+// scatterSeaweed, plus haut et clairsemé). Lames plates (pas des cônes fins
+// façon herbe terrestre — trop "piquant", pas assez aquatique), couleurs
+// vives + une pointe d'émissif pour que ça reste lumineux/vivant même noyé
+// dans le brouillard sous-marin.
+// Balancement calculé au vertex shader (onBeforeCompile), pas en JS par
+// instance : les matrices d'instance sont posées UNE FOIS à la création, donc
+// aucune boucle CPU ni ré-upload GPU par frame — seul un uniform (uTime) est
+// mis à jour, coût nul quel que soit le nombre de brins (des dizaines de
+// milliers tiennent dans un seul InstancedMesh sans problème).
 export function scatterSeagrass(count, heightFn, avoidFn = null, range = 68) {
-  const BLADES    = count * 9;
-  const geo       = new THREE.ConeGeometry(.05, 1, 3);
-  const grassCols = [0x1E6B3A, 0x155A30, 0x2A7A42, 0x0F4A28, 0x3A8A4A, 0x246B36];
-  const mesh      = new THREE.InstancedMesh(geo,
-    new THREE.MeshPhongMaterial({ flatShading: true }), BLADES);
-  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  const BLADES = count * 10;
+  const geo    = new THREE.PlaneGeometry(1, 1);
+  geo.translate(0, 0.5, 0); // pivot en bas — le sway (pondéré par position.y) plie surtout la pointe
+  const phaseArr = new Float32Array(BLADES);
+  const speedArr = new Float32Array(BLADES);
+  geo.setAttribute('aPhase', new THREE.InstancedBufferAttribute(phaseArr, 1));
+  geo.setAttribute('aSpeed', new THREE.InstancedBufferAttribute(speedArr, 1));
+
+  const cols = [0x2ECC61, 0x27C765, 0x3ADB7A, 0x1FA855, 0x45E585, 0x22B863];
+  const mat  = new THREE.MeshPhongMaterial({
+    side: THREE.DoubleSide, flatShading: true,
+    emissive: 0x0F5A2A, emissiveIntensity: .35,
+  });
+  const swayUniforms = { uTime: { value: 0 } };
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uTime = swayUniforms.uTime;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `
+        #include <common>
+        attribute float aPhase;
+        attribute float aSpeed;
+        uniform float uTime;
+      `)
+      .replace('#include <begin_vertex>', `
+        #include <begin_vertex>
+        float sway = sin(uTime * aSpeed + aPhase) * 0.3 * position.y;
+        transformed.x += sway;
+        transformed.z += sway * 0.6;
+      `);
+  };
+
+  const mesh = new THREE.InstancedMesh(geo, mat, BLADES);
   let idx = 0;
+
   for (let p = 0; p < count; p++) {
     const px = rr(-range, range), pz = rr(-range, range);
     if (avoidFn && !avoidFn(px, pz)) continue;
     const py = heightFn(px, pz);
-    const n  = 8 + Math.floor(Math.random() * 12);
+    const n  = 7 + Math.floor(Math.random() * 9); // touffe dense
     for (let b = 0; b < n && idx < BLADES; b++) {
-      const h = rr(.25, .8);
-      _dummy.position.set(px + (Math.random()-.5)*1.6, py + h*.5, pz + (Math.random()-.5)*1.6);
-      _dummy.rotation.set(0, Math.random()*Math.PI*2, (Math.random()-.5)*.35);
-      _dummy.scale.set(1, h, 1);
+      const bx = px + (Math.random() - .5) * 1.3;
+      const bz = pz + (Math.random() - .5) * 1.3;
+      const h  = rr(.22, .55);
+      const w  = rr(.10, .20);
+      const ry = Math.random() * Math.PI * 2;
+      phaseArr[idx] = Math.random() * Math.PI * 2;
+      speedArr[idx] = rr(.5, 1.4);
+      const col = new THREE.Color(cols[Math.floor(Math.random() * cols.length)]);
+      _dummy.position.set(bx, py, bz);
+      _dummy.rotation.set(0, ry, 0);
+      _dummy.scale.set(w, h, 1);
       _dummy.updateMatrix();
       mesh.setMatrixAt(idx, _dummy.matrix);
-      mesh.setColorAt(idx, new THREE.Color(grassCols[Math.floor(Math.random()*grassCols.length)]));
+      mesh.setColorAt(idx, col);
       idx++;
     }
   }
+
   mesh.count = idx;
   mesh.instanceMatrix.needsUpdate = true;
   if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
   scene.add(mesh);
-  return mesh;
+  return { mesh, swayUniforms };
 }
 
 export function scatterBubbles(spotCount, heightFn, avoidFn = null, range = 65) {
@@ -253,15 +294,22 @@ export function scatterBubbles(spotCount, heightFn, avoidFn = null, range = 65) 
   return { mesh, data };
 }
 
-export function scatterPlankton(count, heightFn) {
+export function scatterPlankton(count, heightFn, avoidFn = null, range = 70) {
   const positions = new Float32Array(count * 3);
   const baseY     = new Float32Array(count);
   const phases    = new Float32Array(count);
   const speeds    = new Float32Array(count);
 
   for (let i = 0; i < count; i++) {
-    const px = rr(-70, 70), pz = rr(-70, 70);
-    const py = heightFn(px, pz) + rr(0.5, 14);
+    let px, pz, tries = 0;
+    do {
+      px = rr(-range, range); pz = rr(-range, range);
+      tries++;
+    } while (avoidFn && !avoidFn(px, pz) && tries < 20);
+    // Plafonné à la profondeur locale — sinon en eau peu profonde l'offset
+    // fixe (jusqu'à +14) ressort au-dessus de la surface.
+    const depth = -heightFn(px, pz);
+    const py = heightFn(px, pz) + Math.min(rr(0.5, 14), Math.max(0.3, depth * 0.85));
     positions[i * 3]     = px;
     positions[i * 3 + 1] = py;
     positions[i * 3 + 2] = pz;
@@ -483,6 +531,164 @@ export function scatterAnemones(count, heightFn, avoidFn = null, range = 65) {
   return [petalMesh, centreMesh];
 }
 
+// Poissons multicolores — bancs qui orbitent autour d'un centre par banc.
+// Position ET orientation de nage (orbite + battement de queue) sont
+// calculées entièrement au vertex shader à partir d'un seul uniform de temps
+// (même principe que le sway du herbier ci-dessus, poussé plus loin : ici
+// c'est toute la position/rotation qui est dynamique, pas juste un petit
+// décalage). La instanceMatrix de chaque poisson reste l'IDENTITÉ — tout le
+// placement passe par des attributs d'instance custom (aCenter/aRadius/…),
+// donc aucune boucle CPU ni ré-upload GPU par frame quel que soit le nombre
+// de poissons : seul uTime est mis à jour (cf animateIsland).
+export function scatterFish(schoolCount, heightFn, avoidFn = null, range = 65) {
+  const PER_SCHOOL_MAX = 16;
+  const TOTAL = schoolCount * PER_SCHOOL_MAX;
+
+  const bodyGeo = new THREE.IcosahedronGeometry(1, 0);
+  bodyGeo.scale(0.45, 0.4, 0.9); // profil poisson : aplati, élancé vers l'avant (+Z)
+
+  const tailGeo = new THREE.ConeGeometry(0.32, 0.55, 3);
+  tailGeo.rotateX(Math.PI / 2);  // pointe (attache) vers +Z, base évasée vers -Z
+  tailGeo.scale(1, 0.45, 1);     // aplatie façon nageoire
+  tailGeo.translate(0, 0, -1.0); // reculée derrière le corps
+
+  const aCenter    = new Float32Array(TOTAL * 3); // cx, cy (profondeur du banc), cz
+  const aRadius    = new Float32Array(TOTAL);
+  const aBaseAngle = new Float32Array(TOTAL);
+  const aSpeed     = new Float32Array(TOTAL);
+  const aBobPhase  = new Float32Array(TOTAL);
+  const aBobAmp    = new Float32Array(TOTAL);
+  const aFlapPhase = new Float32Array(TOTAL);
+  const aScale     = new Float32Array(TOTAL);
+
+  const attach = (geo) => {
+    geo.setAttribute('aCenter',    new THREE.InstancedBufferAttribute(aCenter, 3));
+    geo.setAttribute('aRadius',    new THREE.InstancedBufferAttribute(aRadius, 1));
+    geo.setAttribute('aBaseAngle', new THREE.InstancedBufferAttribute(aBaseAngle, 1));
+    geo.setAttribute('aSpeed',     new THREE.InstancedBufferAttribute(aSpeed, 1));
+    geo.setAttribute('aBobPhase',  new THREE.InstancedBufferAttribute(aBobPhase, 1));
+    geo.setAttribute('aBobAmp',    new THREE.InstancedBufferAttribute(aBobAmp, 1));
+    geo.setAttribute('aFlapPhase', new THREE.InstancedBufferAttribute(aFlapPhase, 1));
+    geo.setAttribute('aScale',     new THREE.InstancedBufferAttribute(aScale, 1));
+  };
+  attach(bodyGeo);
+  attach(tailGeo);
+
+  const swimUniforms = { uTime: { value: 0 } };
+  // Intensité de la lueur nocturne (0 le jour) — pilotée depuis animateIsland
+  // avec la même formule "night" que les moutons fluos de level3. La couleur
+  // de la lueur est prise directement sur la couleur d'instance (vColor,
+  // disponible en fragment dès qu'on utilise setColorAt) : chaque poisson
+  // brille dans SA propre couleur plutôt qu'une teinte uniforme plaquée dessus.
+  const glowUniforms = { uNightGlow: { value: 0 } };
+  const ATTR_DECL = `
+    #include <common>
+    attribute vec3  aCenter;
+    attribute float aRadius;
+    attribute float aBaseAngle;
+    attribute float aSpeed;
+    attribute float aBobPhase;
+    attribute float aBobAmp;
+    attribute float aFlapPhase;
+    attribute float aScale;
+    uniform float uTime;
+  `;
+  // withFlap : ajoute un angle de battement (queue) par-dessus l'orientation
+  // de nage — inutile sur le corps, qui ne doit pas frétiller en entier.
+  const swimMat = (withFlap, opts) => {
+    const mat = new THREE.MeshPhongMaterial(opts);
+    mat.onBeforeCompile = (shader) => {
+      shader.uniforms.uTime      = swimUniforms.uTime;
+      shader.uniforms.uNightGlow = glowUniforms.uNightGlow;
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', ATTR_DECL)
+        .replace('#include <begin_vertex>', `
+          #include <begin_vertex>
+          float angle  = aBaseAngle + uTime * aSpeed;
+          float dir    = aSpeed >= 0.0 ? 1.0 : -1.0;
+          float facing = angle + dir * 1.5707963${withFlap ? ' + sin(uTime * 6.0 + aFlapPhase) * 0.5' : ''};
+          float cs = cos(facing), sn = sin(facing);
+          vec3 scaled  = transformed * aScale;
+          vec3 rotated = vec3(scaled.x * cs + scaled.z * sn, scaled.y, -scaled.x * sn + scaled.z * cs);
+          float fx = aCenter.x + cos(angle) * aRadius;
+          float fz = aCenter.z + sin(angle) * aRadius;
+          float fy = aCenter.y + sin(uTime * 0.8 + aBobPhase) * aBobAmp;
+          transformed = rotated + vec3(fx, fy, fz);
+        `);
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', `
+          #include <common>
+          uniform float uNightGlow;
+        `)
+        .replace('#include <emissivemap_fragment>', `
+          #include <emissivemap_fragment>
+          totalEmissiveRadiance += vColor.rgb * uNightGlow;
+        `);
+    };
+    return mat;
+  };
+
+  const bodyMesh = new THREE.InstancedMesh(bodyGeo, swimMat(false, { flatShading: true }), TOTAL);
+  const tailMesh = new THREE.InstancedMesh(tailGeo, swimMat(true,  { flatShading: true, side: THREE.DoubleSide }), TOTAL);
+  // instanceMatrix = identité partout : une vraie matrice viendrait
+  // re-transformer une position déjà finale calculée dans le shader ci-dessus.
+  const _id = new THREE.Matrix4();
+  for (let i = 0; i < TOTAL; i++) { bodyMesh.setMatrixAt(i, _id); tailMesh.setMatrixAt(i, _id); }
+  // instanceMatrix identité partout => Three.js calcule les bounds de culling
+  // comme si tous les poissons étaient à l'origine (le vrai placement vient du
+  // shader, invisible pour ce calcul) : sans ceci, tout le banc disparaît dès
+  // que cette position fantôme sort du frustum, même si les poissons réels
+  // sont bien à l'écran.
+  bodyMesh.frustumCulled = false;
+  tailMesh.frustumCulled = false;
+
+  const cols = [0xFF5533, 0xFFAA22, 0xFFEE33, 0x33AAFF, 0x3366FF,
+                0xAA44FF, 0xFF44AA, 0x33DD88, 0x22CCCC, 0xFFFFFF];
+
+  let idx = 0;
+  for (let s = 0; s < schoolCount; s++) {
+    const cx = rr(-range, range), cz = rr(-range, range);
+    if (avoidFn && !avoidFn(cx, cz)) continue;
+    const seafloorY = heightFn(cx, cz);
+    // Plafonné à une fraction de la profondeur d'eau : en eau peu profonde
+    // (bord du lagon), un offset fixe pousserait le banc au-dessus de la
+    // surface — proche du fond, l'offset doit rester proportionnellement petit.
+    const cy  = seafloorY + Math.min(rr(1.5, 5), -seafloorY * 0.6);
+    const n = 8 + Math.floor(Math.random() * 9); // deux fois plus de poissons par banc
+    // Même logique de plafond pour le battement vertical : sinon un banc posé
+    // en eau peu profonde ressort quand même de la surface à mi-oscillation.
+    const bobCap = Math.max(0.05, -cy * 0.3);
+    for (let f = 0; f < n && idx < TOTAL; f++) {
+      aCenter[idx * 3]     = cx;
+      aCenter[idx * 3 + 1] = cy;
+      aCenter[idx * 3 + 2] = cz;
+      aRadius[idx]    = rr(2.4, 8); // banc moins serré (distance doublée)
+      aBaseAngle[idx] = Math.random() * Math.PI * 2;
+      aSpeed[idx]     = rr(.35, .85) * (Math.random() < .5 ? 1 : -1);
+      aBobPhase[idx]  = Math.random() * Math.PI * 2;
+      aBobAmp[idx]    = Math.min(rr(.15, .5), bobCap);
+      aFlapPhase[idx] = Math.random() * Math.PI * 2;
+      aScale[idx]     = rr(.4, .8);
+      // Couleur tirée par poisson (pas par banc) — un banc mélange plusieurs
+      // couleurs au lieu d'être uniforme.
+      const col = new THREE.Color(cols[Math.floor(Math.random() * cols.length)]);
+      bodyMesh.setColorAt(idx, col);
+      tailMesh.setColorAt(idx, col);
+      idx++;
+    }
+  }
+
+  bodyMesh.count = idx;
+  tailMesh.count = idx;
+  bodyMesh.instanceMatrix.needsUpdate = true;
+  tailMesh.instanceMatrix.needsUpdate = true;
+  if (bodyMesh.instanceColor) bodyMesh.instanceColor.needsUpdate = true;
+  if (tailMesh.instanceColor) tailMesh.instanceColor.needsUpdate = true;
+  scene.add(bodyMesh);
+  scene.add(tailMesh);
+  return { bodyMesh, tailMesh, swimUniforms, glowUniforms };
+}
+
 export function scatterPalms(count, heightFn, avoidFn = null) {
   const trunkGeo  = new THREE.CylinderGeometry(.10, .19, 1, 6);
   // BoxGeometry plutôt qu'un plan plat (CircleGeometry) : un plan d'épaisseur
@@ -585,7 +791,7 @@ export function scatterPalms(count, heightFn, avoidFn = null) {
   return [trunkMesh, frondMesh, nutMesh];
 }
 
-export function scatterRocks(count, heightFn, avoidFn = null) {
+export function scatterRocks(count, heightFn, avoidFn = null, range = 68) {
   const PIECES   = count * 2;
   const geo      = new THREE.IcosahedronGeometry(1, 0);
   const rockCols = [0xC8B89A, 0xB8A885, 0xD0C0A5, 0xA89070];
@@ -593,7 +799,7 @@ export function scatterRocks(count, heightFn, avoidFn = null) {
     new THREE.MeshPhongMaterial({ flatShading: true }), PIECES);
   let idx = 0;
   for (let p = 0; p < count; p++) {
-    const px = rr(-68, 68), pz = rr(-68, 68);
+    const px = rr(-range, range), pz = rr(-range, range);
     if (avoidFn && !avoidFn(px, pz)) continue;
     const py = heightFn(px, pz);
     const n = 1 + Math.floor(Math.random() * 3);

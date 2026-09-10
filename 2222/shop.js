@@ -73,10 +73,18 @@ function refreshShop() {
       if (priceEl) priceEl.textContent = upgrades.wireframe > 0 ? '∞' : formatPrice(getUpgradePrice('wireframe'));
     }
 
+    if (id === 'vortexFloor') {
+      const badge = document.getElementById('badge-vortexFloor');
+      if (badge) badge.textContent = upgrades.vortexFloor === 2 ? 'on' : '';
+      const priceEl = item.querySelector('[data-price]');
+      if (priceEl) priceEl.textContent = upgrades.vortexFloor > 0 ? '∞' : formatPrice(getUpgradePrice('vortexFloor'));
+    }
+
     const already      = (id === 'glide' && upgrades.glide);
     const isCamZoom    = (id === 'cameraZoom');
     const isFPS        = (id === 'fps');
     const isWireframe  = (id === 'wireframe');
+    const isVortex     = (id === 'vortexFloor');
     const jumpCapped   = id === 'jumpCube' && upgrades.jumpCubes >= (upgrades.jumpCubeLevel + 1) * 5;
     const dashCapped   = id === 'dashCube' && upgrades.dashCubes >= (upgrades.dashCubeLevel + 1) * 5;
     const locked  = (id === 'upgradeJumpCube' && upgrades.jumpCubes === 0)
@@ -86,8 +94,9 @@ function refreshShop() {
     const camDisabled  = isCamZoom   && upgrades.cameraZoom === 0 && c < price;
     const fpsDisabled  = isFPS       && upgrades.fps         === 0 && c < price;
     const wireDisabled = isWireframe && upgrades.wireframe   === 0 && c < price;
+    const vortexDisabled = isVortex  && upgrades.vortexFloor === 0 && c < price;
     item.classList.toggle('shop-item--disabled', !already && (
-      isCamZoom ? camDisabled : isFPS ? fpsDisabled : isWireframe ? wireDisabled : (locked || c < price)
+      isCamZoom ? camDisabled : isFPS ? fpsDisabled : isWireframe ? wireDisabled : isVortex ? vortexDisabled : (locked || c < price)
     ));
   });
 }
@@ -115,8 +124,8 @@ export function openShop(onClose = null) {
 }
 
 export function initShop() {
-  // Items du shop principal (handlers séparés pour cameraZoom, fps, wireframe)
-  document.querySelectorAll('.shop-item[data-buy]:not([data-buy="cameraZoom"]):not([data-buy="fps"]):not([data-buy="wireframe"])').forEach(item => {
+  // Items du shop principal (handlers séparés pour cameraZoom, fps, wireframe, vortexFloor)
+  document.querySelectorAll('.shop-item[data-buy]:not([data-buy="cameraZoom"]):not([data-buy="fps"]):not([data-buy="wireframe"]):not([data-buy="vortexFloor"])').forEach(item => {
     item.addEventListener('click', () => {
       const id = item.dataset.buy;
       if (item.classList.contains('shop-item--disabled') || item.classList.contains('shop-item--bought')) return;
@@ -165,6 +174,19 @@ export function initShop() {
     }
     const on = upgrades.wireframe === 2;
     setWireframe(on, on ? null : currentAtmosphere?.fogColor);
+    refreshShop();
+  });
+
+  // Sol vortex : achat puis toggle on/off — l'effet lui-même est appliqué par
+  // level5.js (lit upgrades.vortexFloor directement, pas de callback ici).
+  const vortexItem = document.querySelector('.shop-item[data-buy="vortexFloor"]');
+  vortexItem.addEventListener('click', () => {
+    if (vortexItem.classList.contains('shop-item--disabled')) return;
+    if (upgrades.vortexFloor === 0) {
+      if (!buyUpgrade('vortexFloor')) return;
+    } else {
+      upgrades.vortexFloor = upgrades.vortexFloor === 2 ? 1 : 2;
+    }
     refreshShop();
   });
 

@@ -1,17 +1,9 @@
 import * as THREE from 'three';
 import { scene, rr, isFreeSpot, occupiedPositions } from './world.js';
 import { npcs } from './npc.js';
+import { DIALOGUES } from './dialogues.js';
 
-const LINES = [
-  'Tu as vu mes jardins ?',
-  'On avait dit qu\'on reviendrait.',
-  'Le jardin était encore vert quand on est partis.',
-  'J\'attendais que quelqu\'un ferme la porte derrière nous.',
-  'Ils ont voulu repartir. Je suis resté. Je ne me souviens plus pourquoi.',
-  'Ce n\'était pas une décision. C\'est arrivé comme ça arrive toujours.',
-  'Laisse-les. Ils ont besoin de temps.',
-  'La lumière ici ne ressemble à rien de ce qu\'on avait gardé.',
-];
+const LINES = DIALOGUES.pretre;
 
 const _usedLines    = new Set();
 const _spawnedLevels = new Set();

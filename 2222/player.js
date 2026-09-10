@@ -52,8 +52,24 @@ scene.add(player);
 
 
 // ── CAMERA ────────────────────────────────────────────────────────────────────
-let camTheta = 0, camPhi = .28;
+const DEFAULT_CAM_PHI = .28;
+let camTheta = 0, camPhi = DEFAULT_CAM_PHI;
 const CAM_DIST_LEVELS = [7, 11, 16, 22];
+
+// Un niveau peut resserrer la plage de camPhi et forcer une distance de caméra
+// fixe (ex. vue quasi-plongeante façon GTA1/2, cf level5.js/enterGtaView) —
+// null = comportement normal. À remettre à null dans unload(), sinon ça fuit
+// sur le niveau suivant.
+let phiRangeOverride = null;
+export function setPhiRangeOverride(range) { phiRangeOverride = range; }
+let camDistOverride = null;
+export function setCamDistOverride(v) { camDistOverride = v; }
+export function setCamPhi(v) { camPhi = v; }
+// Contrairement à setPhiRangeOverride(null)/setCamDistOverride(null), qui ne
+// font qu'arrêter de CONTRAINDRE camPhi, celui-ci a besoin d'être remis
+// explicitement à sa valeur par défaut : sinon il reste bloqué là où
+// setCamPhi() l'a laissé (ex. vue de dessus) même une fois la contrainte levée.
+export function resetCamPhi() { camPhi = DEFAULT_CAM_PHI; }
 const camPos   = new THREE.Vector3(0, activeHeightFn(0,0) + 2.2 + Math.sin(.28) * 7, 7);
 const camLook  = new THREE.Vector3(0, activeHeightFn(0,0) + 1.1, 0);
 const _camT    = new THREE.Vector3();
@@ -122,7 +138,7 @@ export function applyCamera(dt = 0.016) {
       pz - Math.cos(camTheta) * Math.cos(camPhi) * 10
     );
   } else {
-    const CAM_DIST = CAM_DIST_LEVELS[upgrades.cameraZoomActive] ?? 7;
+    const CAM_DIST = camDistOverride ?? (CAM_DIST_LEVELS[upgrades.cameraZoomActive] ?? 7);
     _camT.set(
       px + Math.sin(camTheta) * Math.cos(camPhi) * CAM_DIST,
       py + 2.2 + Math.sin(camPhi) * CAM_DIST,
@@ -159,8 +175,9 @@ renderer.domElement.addEventListener('mousedown', e => { mDown = true; mX = e.cl
 window.addEventListener('mousemove', e => {
   if (!mDown) return;
   const _wideLook = upgrades.fps === 2 || isObservatoryOpen;
+  const [phiMin, phiMax] = phiRangeOverride ?? (_wideLook ? [-1.2, 1.2] : [-.05, .65]);
   camTheta -= (e.clientX - mX) * .004;
-  camPhi = Math.max(_wideLook ? -1.2 : -.05, Math.min(_wideLook ? 1.2 : .65, camPhi - (e.clientY - mY) * .003));
+  camPhi = Math.max(phiMin, Math.min(phiMax, camPhi - (e.clientY - mY) * .003));
   mX = e.clientX; mY = e.clientY;
 });
 window.addEventListener('mouseup', () => mDown = false);
@@ -234,10 +251,9 @@ renderer.domElement.addEventListener('touchmove', e => {
       if (!swipeDashed) {
         // Glissement lent → caméra
         const _wideLook = upgrades.fps === 2 || isObservatoryOpen;
+        const [phiMin, phiMax] = phiRangeOverride ?? (_wideLook ? [-1.2, 1.2] : [-.05, .65]);
         camTheta -= (t.clientX - camTX) * .004;
-        camPhi = Math.max(_wideLook ? -1.2 : -.05,
-                 Math.min(_wideLook ? 1.2  :  .65,
-                 camPhi - (t.clientY - camTY) * .003));
+        camPhi = Math.max(phiMin, Math.min(phiMax, camPhi - (t.clientY - camTY) * .003));
       }
       camTX = t.clientX; camTY = t.clientY;
     }
@@ -283,6 +299,13 @@ let jumpsLeft    = 1;
 let squashTimer  = 0;
 const SQUASH_DUR = 0.15;
 let spaceWasDown = false;
+
+// Un niveau peut interdire le saut (ex. le restaurant) et se faire prévenir de
+// chaque tentative plutôt que de la laisser simplement échouer en silence.
+let jumpBlocked     = false;
+let _onJumpBlocked  = null;
+export function setJumpBlocked(v) { jumpBlocked = v; }
+export function setOnJumpBlocked(fn) { _onJumpBlocked = fn; }
 
 // ── DASH / SPRINT ─────────────────────────────────────────────────────────────
 const HOLD_SPRINT    = true;   // false → ancien dash impulsionnel
@@ -387,7 +410,9 @@ export function movePlayer(dt) {
   const spaceDown = !!keys['Space'] || (gpA && !_gpMenuActive);
   if ((spaceDown && !spaceWasDown) || touchJump) {
     if (touchJump) { touchJump = false; touchJumpActive = true; }
-    if (jumpsLeft > 0) {
+    if (jumpBlocked) {
+      if (_onJumpBlocked) _onJumpBlocked();
+    } else if (jumpsLeft > 0) {
       velocityY  = 8 * getSonarJumpMult();
       isOnGround = false;
       jumpsLeft--;
@@ -512,13 +537,17 @@ export function movePlayer(dt) {
 export function getPlayer() { return player; }
 export function setVelocityY(v) { velocityY = v; }
 
-export function snapCamera() {
-  camTheta = 0;
-  facing   = Math.PI;
-  lastMoveX = 0; lastMoveZ = -1;
+// yaw : cap de spawn (0 = vue par défaut). Un niveau peut vouloir démarrer
+// tourné (ex. level9 : vue sur la plage plutôt que sur le volcan) — passer
+// Math.PI pour un demi-tour.
+export function snapCamera(yaw = 0) {
+  camTheta  = yaw;
+  facing    = Math.PI + yaw;
+  lastMoveX = Math.sin(yaw);
+  lastMoveZ = -Math.cos(yaw);
   const px = player.position.x, py = player.position.y, pz = player.position.z;
   const CAM_DIST = CAM_DIST_LEVELS[upgrades.cameraZoomActive] ?? 7;
-  camPos.set(px, py + 2.2 + Math.sin(camPhi) * CAM_DIST, pz + Math.cos(0) * CAM_DIST);
+  camPos.set(px + Math.sin(yaw) * CAM_DIST, py + 2.2 + Math.sin(camPhi) * CAM_DIST, pz + Math.cos(yaw) * CAM_DIST);
   camLook.set(px, py + 1.1, pz);
 }
 

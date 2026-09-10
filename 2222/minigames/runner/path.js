@@ -52,21 +52,55 @@ export function buildOvalPts(L = 120, R = 22, res = 4) {
   return pts;
 }
 
+// Submerged city circuit — weaves through ocean floor ruins.
+export function buildOceanPts() {
+  const y = 2.0;
+  const raw = [
+    [  50, y, -148],  // start/finish — fond sableux est
+    [  58, y,  -80],  // virage est vers nord
+    [  50, y,  -15],  // nord-est ruines
+    [  22, y,   34],  // nord algues
+    [ -12, y,   52],  // nord-ouest temples
+    [ -45, y,   22],  // virage nord-ouest
+    [ -60, y,  -22],  // ouest profond colonnes
+    [ -52, y,  -88],  // fond ouest
+    [ -28, y, -142],  // virage sud-ouest
+    [  14, y, -162],  // fond sud
+    [  42, y, -155],  // remontée vers start
+  ];
+  const ctrl = raw.map(([x, yv, z]) => new THREE.Vector3(x, yv, z));
+  return new THREE.CatmullRomCurve3(ctrl, true, 'centripetal').getPoints(1200);
+}
+
 // Twisty forest circuit via CatmullRom.
 export function buildForestPts() {
+  // Start/finish placé sur la grande droite rive droite — direction NNO stable des deux côtés,
+  // closure centripète sans cusp ni croisement de ribbon.
   const raw = [
-    [  0, 0,    0],
-    [-22, 1,  -55],
-    [-48, 3, -105],
-    [-32, 5, -155],
-    [  0, 4, -195],
-    [ 38, 2, -210],
-    [ 68, 1, -180],
-    [ 78, 3, -130],
-    [ 56, 4,  -80],
-    [ 24, 2,  -42],
-    [  8, 0,  -12],
+    [ 110,  2, -272],  // start/finish — grande droite rive droite
+    [  92,  1, -198],  // fin droite, approche technique
+    [  64,  1, -150],  // ruines : kink gauche
+    [  38,  1, -120],  // ruines : kink droit
+    [  58,  1,  -90],  // ruines : kink gauche
+    [  28,  0,  -55],  // grand balayage gauche retour
+    [   8,  0,  -22],  // alignement
+    [   0,  0,    0],  // dernier point avant montée forêt
+    [ -22,  0,  -65],  // léger gauche, entrée forêt
+    [ -52,  1, -135],  // balayage gauche
+    [ -80,  2, -205],  // forêt dense, virage continu
+    [ -65,  2, -268],  // légère droite
+    [ -28,  2, -298],  // chicane : apex droit
+    [ -56,  3, -332],  // chicane : sortie gauche
+    [ -88,  5, -388],  // début montée, forêt plus haute
+    [ -76,  8, -445],  // montée soutenue
+    [ -42, 10, -482],  // approche col
+    [ -16, 11, -496],  // entrée épingle
+    [  14, 11, -504],  // fond épingle
+    [  44, 10, -488],  // sortie épingle
+    [  52,  9, -472],  // départ descente
+    [  90,  7, -422],  // descente rapide, large courbe droite
+    [ 115,  4, -348],  // grand balayage droit
   ];
   const ctrl = raw.map(([x, y, z]) => new THREE.Vector3(x, y, z));
-  return new THREE.CatmullRomCurve3(ctrl, true, 'catmullrom', 0.5).getPoints(2000);
+  return new THREE.CatmullRomCurve3(ctrl, true, 'centripetal').getPoints(3000);
 }

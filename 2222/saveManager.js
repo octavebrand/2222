@@ -1,5 +1,5 @@
 import { getData, getPeakData, upgrades, _restoreFromSave, getUnlockedLevels, getVisitedLevels,
-         getGauge, getGaugeMax, getTransmissionCount, getSonarCollected } from './idle.js';
+         getGauge, getGaugeMax, getTransmissionCount, getSonarCollected, getSphereLoreSeen } from './idle.js';
 import { getCubeCountsByLevel } from './factories.js';
 
 const KEY     = 'softbody_save';
@@ -38,6 +38,7 @@ export function save(currentLevel) {
     gaugeMax: getGaugeMax(),
     transmissionCount: getTransmissionCount(),
     sonarCollected: getSonarCollected(),
+    sphereLoreSeen: getSphereLoreSeen(),
     unlockedLevels: getUnlockedLevels(),
     visitedLevels:  getVisitedLevels(),
     upgrades: { ...upgrades },

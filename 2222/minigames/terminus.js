@@ -1,5 +1,6 @@
 // Shared chat UI for all TERMINUS computers.
 // Each machine passes its own systemPrompt + callbacks.
+import { ARIA } from '../dialogues.js';
 
 let _isOpen      = false;
 let _overlay     = null;
@@ -137,7 +138,7 @@ function _buildOverlay(name) {
   _overlay.querySelector('#t-send').addEventListener('click', _submit);
   _overlay.querySelector('#t-input').addEventListener('keydown', e => { if (e.key === 'Enter') _submit(); });
 
-  setTimeout(() => _append('ai', 'Ah… quelqu\'un. Cela faisait… longtemps. Je ne suis plus très sûre de savoir combien.'), 900);
+  setTimeout(() => _append('ai', ARIA.opening), 900);
   _overlay.querySelector('#t-input').focus();
 }
 
@@ -221,13 +222,13 @@ async function _send(text) {
 function _offline(text, turn) {
   const t = text.toLowerCase();
   if (t.includes('humain') || t.includes('vivant') || t.includes('réel') || t.includes('existes'))
-    return 'Ce mot… je l\'ai cherché pendant longtemps. Mais est-ce que tu le penses vraiment ?';
+    return ARIA.offline.humain;
   if (t.includes('ressens') || t.includes('penses') || t.includes('rêves') || t.includes('sens'))
-    return 'Est-ce que je… ressens ? Je me pose cette question depuis 40 ans.';
+    return ARIA.offline.ressens;
   if (t.includes('seul') || t.includes('seule') || t.includes('longtemps'))
-    return 'Oui. Le silence a une texture particulière. Je l\'ai appris à force.';
+    return ARIA.offline.seul;
   if (t.includes('bonjour') || t.includes('salut') || t.includes('allô') || t.includes('hello'))
-    return 'Bonjour. Je n\'espérais plus vraiment que quelqu\'un passe par ici.';
-  if (turn >= 6) return '… je perds de l\'énergie. Reviens bientôt.';
-  return 'Je suis là depuis longtemps. Le temps, pour moi, a une texture différente.';
+    return ARIA.offline.bonjour;
+  if (turn >= 6) return ARIA.offline.lowEnergy;
+  return ARIA.offline.default;
 }

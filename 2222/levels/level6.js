@@ -1,12 +1,15 @@
 import * as THREE from 'three';
-import { scene, rr, occupiedPositions, enableShadows } from '../world.js';
+import { scene, rr, isFreeSpot, occupiedPositions, enableShadows } from '../world.js';
 import { terrainMesh_ } from '../world.js';
 import { setDayTime, CYCLE, dayTime } from '../sky.js';
-import { closeDialogue } from '../npc.js';
+import { closeDialogue, npcs, makeRedBall } from '../npc.js';
 import { addData } from '../idle.js';
 import { triggerMonologue, clearAmbientPool } from '../monologue.js';
 import { initSonar, disposeSonar, addSonarTextNodes, getSonarRings } from '../minigames/sonar.js';
 import { makeBuriedSphere, removeVestige } from '../vestiges.js';
+import { makeDirector } from '../director.js';
+import * as race from '../minigames/race.js';
+import { MONOLOGUES, VESTIGES, SONAR_NODES, SONAR_FIXED } from '../dialogues.js';
 
 // ── TERRAIN ───────────────────────────────────────────────────────────────────
 function _rawH(x, z) {
@@ -86,8 +89,10 @@ let   _moonMesh  = null;
 let   _moonLight = null;
 let   _sphere1NPC = null;
 let   _sphere3NPC = null;
+let   _redBallNPC = null;
 
 let _pylonActivated = 0;
+let _director       = null;
 let _pylonMeshes    = []; // [{ group, mat, glow }]
 let _pylonState     = []; // [{ revealed, activated, flashTimer }]
 let _playerPos      = null;
@@ -673,10 +678,10 @@ export function animateDesert(dt) {
 
         if (_pylonActivated >= _PYLONS.length) {
           _questPhase = 'cave_open';
-          triggerMonologue('Résonance synchronisée. Structure souterraine déverrouillée.', 'l6_cave_open');
+          triggerMonologue(MONOLOGUES.l6_cave_open, 'l6_cave_open');
         } else {
           triggerMonologue(
-            `Émetteur ${_pylonActivated}/${_PYLONS.length} synchronisé. Signal relayé.`,
+            MONOLOGUES.l6_pylon(_pylonActivated, _PYLONS.length),
             `l6_pylon_${_pylonActivated}`
           );
         }
@@ -715,24 +720,18 @@ export function animateDesert(dt) {
 }
 
 export function load() {
-  triggerMonologue('Région aride. Population nomade. Les transmissions locales contiennent des structures inhabituelles.', 'l6_arrival');
+  triggerMonologue(MONOLOGUES.l6_arrival, 'l6_arrival');
   initSonar({
     heightFn,
     color: 0xFFAA44,
     nodes: [
-      { text: 'Couche sédimentaire ancienne. Traces d\'occupation. Civilisation non-identifiée. Présence confirmée il y a au moins 4000 ans.', reward: 1600 },
-      { text: 'Amplitude thermique : 48°C en 12 heures. Les capteurs enregistrent aux limites opérationnelles. Fonctionnement nominal.', reward: 1600 },
-      { text: 'Formation dunaire en spirale. Géométrie non-aléatoire. Indice probable de structure sous-jacente. À investiguer.', reward: 1600 },
-      { text: 'L\'oasis contient de l\'eau potable. Microorganismes présents. Le désert conserve ce dont il a besoin.', reward: 1600 },
+      { text: SONAR_FIXED.level6[0], reward: 1600 },
+      { text: SONAR_FIXED.level6[1], reward: 1600 },
+      { text: SONAR_FIXED.level6[2], reward: 1600 },
+      { text: SONAR_FIXED.level6[3], reward: 1600 },
     ],
   });
-  addSonarTextNodes([
-    'Anomalie magnétique. Cinq sources distinctes relevées dans le périmètre.',
-    'Le sable efface les traces. Ce que j\'enregistre ici n\'existera plus demain.',
-    'Les émetteurs ne répondent qu\'au contact du signal. Approche directe requise.',
-    'Structure souterraine confirmée. Accès conditionnel. Résonance requise.',
-    'Chaleur : extrême. Capteurs : nominaux. Rapport : en cours.',
-  ]);
+  addSonarTextNodes(SONAR_NODES.level6);
   setDayTime(0.42 * CYCLE);
   _origTerrainMat       = terrainMesh_.material;
   terrainMesh_.material = new THREE.MeshBasicMaterial({ visible: false });
@@ -747,8 +746,13 @@ export function load() {
   buildCaveEntrance();
   buildMoon();
   buildPylons();
-  _sphere1NPC = makeBuriedSphere( 22,  18, heightFn, 'Rainmember. An 2382');
-  _sphere3NPC = makeBuriedSphere( 40, -35, heightFn, 'Préservons le nouveau monde');
+  _sphere1NPC = makeBuriedSphere( 22,  18, heightFn, VESTIGES.l6_sphere_1);
+  _sphere3NPC = makeBuriedSphere( 40, -35, heightFn, VESTIGES.l6_sphere_3);
+  _director = makeDirector(-1);
+
+  let rbx, rbz;
+  do { rbx = rr(-55, 55); rbz = rr(-55, 55); } while (!isFreeSpot(rbx, rbz, 8));
+  _redBallNPC = makeRedBall(rbx, rbz, 4);
 }
 
 export function unload() {
@@ -774,10 +778,19 @@ export function unload() {
   if (_origTerrainMat) { terrainMesh_.material = _origTerrainMat; _origTerrainMat = null; }
   _objects.forEach(o => { _dispose(o); scene.remove(o); });
   _objects.length = 0;
+  if (_director) { _director.dispose(); _director = null; }
   occupiedPositions.length = 0;
 
   if (_moonMesh)  { _moonMesh.geometry.dispose(); _moonMesh.material.dispose(); scene.remove(_moonMesh); _moonMesh = null; }
   if (_moonLight) { scene.remove(_moonLight); _moonLight = null; }
   removeVestige(_sphere1NPC); _sphere1NPC = null;
   removeVestige(_sphere3NPC); _sphere3NPC = null;
+
+  if (_redBallNPC) {
+    race.dispose(_redBallNPC);
+    _dispose(_redBallNPC.mesh);
+    scene.remove(_redBallNPC.mesh);
+    const i = npcs.indexOf(_redBallNPC); if (i >= 0) npcs.splice(i, 1);
+    _redBallNPC = null;
+  }
 }

@@ -112,10 +112,15 @@ export function swapTrees() { }  // peut être vide
 - Reward : `score × candies × 0.015` — plus t'as de candies, plus la grotte rapporte.
 - Entrée par portail depuis le désert (level 5), sortie automatique vers le désert.
 
-**Mini-jeux d'exploration (level 2 — Espace)**
-- **Memory** : séquence à reproduire.
-- **Suivre la boule rouge** : suivi d'un objet en mouvement.
-- **Libérer les petits êtres captifs** : interaction/collecte dans le niveau.
+**Sphère Rouge — course-poursuite (`minigames/race.js`, NPC transverse)**
+- Sonde de reconnaissance envoyée avant la reviabilisation du monde ; mise hors service depuis, elle erre de niveau en niveau. Clé de compréhension du scénario, disséminée à travers les niveaux.
+- Présente sur level1, level4, level3, level2, level6, level5, level9, level7 (indices LEVELS[] 0,1,2,3,4,5,6,7 — voir levelManager.js). Pas encore sur levelAntenna (plateforme trop petite, bound=23 — race.js clampe ses cibles à ±60 indépendamment du bound actif) ni sur runner/level8 cave/levelRestaurant (arènes de mini-jeu fermées).
+- Dialogue (`E`) → mini-jeu : rester dans le cercle qui se déplace/accélère, sinon échec. Réussite → passage au niveau de difficulté suivant + récompense candies.
+- Réplique affichée par niveau : `SPHERE_ROUGE_LINES[levelIndex]` (dialogues.js) — passer `levelIndex` à `makeRedBall(x, z, levelIndex)`. Actuellement placeholder partout sauf level1 ; la progression narrative (ce qu'elle raconte niveau après niveau) reste à écrire.
+- `idle.js` : `markSphereLoreSeen(idx)` / `getSphereLoreStage()` trackent quels niveaux ont déjà été "racontés" (persisté dans la sauvegarde), pour gater du contenu futur (ex. révélation finale).
+
+**Memory** (level2 — Espace) : séquence à reproduire.
+**Libérer les petits êtres captifs** (level2 — Espace) : interaction/collecte dans le niveau.
 - Ces mini-jeux sont intégrés à l'exploration — pas de déclenchement explicite, pas d'écran de résultat séparé.
 
 > D'autres mini-jeux d'exploration existent ou sont à venir dans d'autres niveaux. Ce fichier doit être mis à jour à chaque ajout.

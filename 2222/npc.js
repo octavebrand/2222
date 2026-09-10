@@ -4,8 +4,9 @@ import { activeHeightFn } from './levelManager.js';
 import { getPlayer } from './player.js';
 import * as race  from './minigames/race.js';
 import * as pacte from './minigames/pacte.js';
-import { isShopOpen, isObservatoryOpen } from './idle.js';
+import { isShopOpen, isObservatoryOpen, markSphereLoreSeen } from './idle.js';
 import { closeShop }  from './shop.js';
+import { DIALOGUES, SPHERE_ROUGE_LINES } from './dialogues.js';
 
 // ── DIALOGUE UI ───────────────────────────────────────────────────────────────
 const dialogueEl     = document.getElementById('dialogue');
@@ -109,7 +110,10 @@ export function updateNPCProximity() {
 
 
 // ── BOULE ROUGE ───────────────────────────────────────────────────────────────
-export function makeRedBall(x, z) {
+// Sonde de reconnaissance envoyée avant la reviabilisation du monde, hors service
+// depuis — elle erre de niveau en niveau. levelIndex sélectionne sa réplique
+// (SPHERE_ROUGE_LINES, dialogues.js) et marque son fil narratif comme vu.
+export function makeRedBall(x, z, levelIndex) {
   const g       = new THREE.Group();
   const ballMat = new THREE.MeshPhongMaterial({
     color: 0xFF2200, emissive: 0xFF1100, emissiveIntensity: 1.2, flatShading: true,
@@ -125,7 +129,7 @@ export function makeRedBall(x, z) {
   const npc = {
     mesh: g, ballMat, ballLight,
     name: 'Sphère Rouge',
-    lines: ['Suis moi si tu peux'],
+    lines: SPHERE_ROUGE_LINES[levelIndex] ?? ['...'],
     lineIndex: 0,
     type: 'wanderer',
     visible: true,
@@ -138,7 +142,7 @@ export function makeRedBall(x, z) {
   };
   race.init(npc);
   npc.gameModule    = race;
-  npc.onDialogueEnd = () => race.start(npc);
+  npc.onDialogueEnd = () => { markSphereLoreSeen(levelIndex); race.start(npc); };
   npcs.push(npc);
   return npc;
 }
@@ -235,7 +239,7 @@ export function makeGoddess(x, z, portalNpcRef) {
   const npc = {
     mesh: g, orbData, mainLight, crownLight,
     name: 'La Déesse',
-    lines: ['O ancienne gloire, si lointaine aujourd\'hui.'],
+    lines: DIALOGUES.deesse,
     lineIndex: 0,
     type: 'immobile',
     visible: true,
@@ -375,11 +379,7 @@ export function makeSporeWisp(x, z) {
   const npc = {
     mesh: g,
     name: 'Essaim',
-    lines: [
-      'Atchoum, satané spore, et dire que je suis sorti sans mes antihistaminiques.',
-      '...Tu sais que t\'en as respiré au moins douze depuis que t\'es là ?',
-      'Les créatures du fond les cultivent. Enfin, elles essaient. C\'est compliqué quand tout le monde éternue.',
-    ],
+    lines: DIALOGUES.essaim,
     lineIndex: 0,
     type: 'wanderer',
     visible: true,

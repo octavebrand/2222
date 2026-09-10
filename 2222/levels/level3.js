@@ -3,12 +3,15 @@ import { rr, isFreeSpot, occupiedPositions, scene, terrainMesh_, lerp } from '..
 import { makeTree } from '../objects.js';
 import { scatterGrass, scatterFerns, scatterRocks } from '../vegetation.js';
 import { dayTime, CYCLE } from '../sky.js';
-import { npcs } from '../npc.js';
+import { npcs, makeRedBall } from '../npc.js';
 import { addData, getData } from '../idle.js';
 import { triggerMonologue, clearAmbientPool } from '../monologue.js';
 import { spawnPriest, removePriest } from '../priest.js';
 import { initSonar, disposeSonar, addSonarTextNodes } from '../minigames/sonar.js';
 import { makeMonolith, makeBuriedSphere, removeVestige } from '../vestiges.js';
+import { makeDirector } from '../director.js';
+import * as race from '../minigames/race.js';
+import { DIALOGUES, MONOLOGUES, VESTIGES, SONAR_NODES, SONAR_FIXED } from '../dialogues.js';
 
 // ── HAUTEUR LOCALE — île de Madère ────────────────────────────────────────────
 let _p1 = 0, _p2 = 0, _p3 = 0, _p4 = 0;
@@ -52,8 +55,10 @@ export const atmosphere = {
 let _terrainMesh    = null;
 let _origTerrainMat = null;
 let _priestNPC  = null;
+let _director   = null;
 let _monolithNPC = null;
 let _sphereNPC   = null;
+let _redBallNPC  = null;
 let _priestTimer = null;
 const _treeObjects  = [];
 let _grassMesh      = null;
@@ -175,10 +180,7 @@ function _spawnFlocks() {
         const npc = {
           mesh: _crossSensor,
           name: 'Mouton loucheur',
-          lines: [
-            'Quoi ? Tu veux ma photo ?',
-            'Vas y, tu me saoules, pour la peine je te prends des sous',
-          ],
+          lines: DIALOGUES.l3_mouton_loucheur,
           lineIndex: 0,
           visible: true,
         };
@@ -332,28 +334,26 @@ function disposeGroup(obj) {
 
 // ── LOAD ──────────────────────────────────────────────────────────────────────
 export function load(_scene) {
-  triggerMonologue('Faune locale détectée. Espèces non-répertoriées. Comportement : errance pacifique.', 'l3_arrival');
+  triggerMonologue(MONOLOGUES.l3_arrival, 'l3_arrival');
   const delay = 30000 + Math.random() * 60000;
   _priestTimer = setTimeout(() => { _priestNPC = spawnPriest(2, H3); }, delay);
   initSonar({
     heightFn: H3,
     color: 0xFF88AA,
     nodes: [
-      { x:  32, z: -20, text: 'Espèce aviaire non-répertoriée. Vol synchronisé. Communication par modulation de fréquence. Données ajoutées.', reward: 800 },
-      { x: -28, z:  35, text: 'Végétation à bioluminescence partielle. Mécanisme inconnu. Corrélation avec les conditions lumineuses : non-confirmée.', reward: 800 },
-      { x:  45, z:  18, text: 'Formation rocheuse atypique. Composition : proche du basalte terrestre. Présence de strates inexpliquées. Archivé.', reward: 800 },
-      { x: -15, z: -50, text: 'Mammifère quadrupède. Pelage bioluminescent. Aucune réaction à la présence de la sonde. Note enregistrée.', reward: 800 },
+      { x:  32, z: -20, text: SONAR_FIXED.level3[0], reward: 800 },
+      { x: -28, z:  35, text: SONAR_FIXED.level3[1], reward: 800 },
+      { x:  45, z:  18, text: SONAR_FIXED.level3[2], reward: 800 },
+      { x: -15, z: -50, text: SONAR_FIXED.level3[3], reward: 800 },
     ],
   });
-  addSonarTextNodes([
-    'Les créatures volantes suivent des trajectoires circulaires. Protocole inconnu.',
-    'Lumière ici différente. Note sans valeur opérationnelle. Enregistrée quand même.',
-    'Les troupeaux ne fuient pas. Ils m\'observent.',
-    'Aucune trace d\'infrastructure. La nature a tout récupéré.',
-    'Le vieillard m\'a parlé comme si j\'étais attendue.',
-  ]);
-  _monolithNPC = makeMonolith(20, -22, H3, 'SECTEUR 4 — EAU POTABLE JUSQU\'AU 15');
-  _sphereNPC   = makeBuriedSphere(-28, 15, H3, 'Elle voulait qu\'on garde les noyaux.');
+  addSonarTextNodes(SONAR_NODES.level3);
+  _monolithNPC = makeMonolith(20, -22, H3, VESTIGES.l3_monolith);
+  _sphereNPC   = makeBuriedSphere(-28, 15, H3, VESTIGES.l3_sphere);
+
+  let rbx, rbz;
+  do { rbx = rr(-50, 50); rbz = rr(-50, 50); } while (!isFreeSpot(rbx, rbz, 8));
+  _redBallNPC = makeRedBall(rbx, rbz, 2);
   _reseedTerrain();
   _origTerrainMat = terrainMesh_.material;
   terrainMesh_.material = new THREE.MeshBasicMaterial({ visible: false });
@@ -419,12 +419,7 @@ export function load(_scene) {
   npcs.push({
     mesh: elderGroup,
     name: 'Vieillard',
-    lines: [
-      'Ah… un voyageur. Assieds-toi, j\'ai une histoire à te conter.',
-      'Il y a bien longtemps, un prêtre tomba éperdument amoureux de petites créatures lumineuses… les Mignons.',
-      'Fou d\'amour, il les enferma pour les garder près de lui. Il mourut sans jamais les libérer.',
-      'Son âme en peine erre encore à travers le monde. Essaie de l\'attraper… mais attention, il est très récalcitrant.',
-    ],
+    lines: DIALOGUES.l3_vieillard,
     lineIndex: 0,
     visible: true,
   });
@@ -451,6 +446,7 @@ export function load(_scene) {
     scene.add(group);
     _birds.push({ group, wingL, wingR });
   }
+  _director = makeDirector(-1);
 }
 
 // ── ANIMATE BIRDS ─────────────────────────────────────────────────────────────
@@ -592,6 +588,11 @@ export function unload(_scene) {
   clearTimeout(_priestTimer);
   removePriest(_priestNPC);
   _priestNPC = null;
+  if (_redBallNPC) {
+    race.dispose(_redBallNPC);
+    disposeGroup(_redBallNPC.mesh);
+    _redBallNPC = null;
+  }
   if (_origTerrainMat) {
     terrainMesh_.material = _origTerrainMat;
     _origTerrainMat = null;
@@ -644,6 +645,7 @@ export function unload(_scene) {
   _grassMesh          = null;
   _birds.length       = 0;
 
+  if (_director) { _director.dispose(); _director = null; }
   occupiedPositions.length = 0;
 }
 

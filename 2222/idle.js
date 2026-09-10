@@ -13,6 +13,16 @@ export function isSonarCollected(text)   { return !!text && _sonarCollected.has(
 export function getSonarCollected()      { return [..._sonarCollected]; }
 export function initSonarCollected(arr)  { _sonarCollected = new Set(arr ?? []); }
 
+// ── SPHÈRE ROUGE — niveaux (index LEVELS[]) où son dialogue a déjà été vu ──────
+// getSphereLoreStage() = nombre de niveaux vus, utilisable pour gater du contenu
+// futur (ex : révélation finale une fois tous les niveaux racontés).
+let _sphereLoreSeen = new Set();
+export function markSphereLoreSeen(idx)  { if (idx != null) _sphereLoreSeen.add(idx); }
+export function isSphereLoreSeen(idx)    { return _sphereLoreSeen.has(idx); }
+export function getSphereLoreSeen()      { return [..._sphereLoreSeen]; }
+export function getSphereLoreStage()     { return _sphereLoreSeen.size; }
+export function initSphereLoreSeen(arr)  { _sphereLoreSeen = new Set(arr ?? []); }
+
 export function getGauge()             { return gauge; }
 export function getGaugeMax()          { return _gaugeMax; }
 export function getTransmissionCount() { return _transmissionCount; }
@@ -108,6 +118,7 @@ export const upgrades = {
   dataRateLevel:      0,
   bonusPerLapLevel:   0,
   shieldRuns:         0,
+  vortexFloor:        0, // 0 = pas acheté, 1 = acheté/off, 2 = acheté/on (cf wireframe)
 };
 
 const BASE_PRICES = {
@@ -127,6 +138,7 @@ export function resetGame() {
   _gaugeMax = 2400;
   _transmissionCount = 0;
   _sonarCollected = new Set();
+  _sphereLoreSeen = new Set();
   _unlockedLevels = new Set([0]);
   _visitedLevels  = new Set([0]);
   Object.assign(upgrades, {
@@ -137,6 +149,7 @@ export function resetGame() {
     fps: 0, wireframe: 0,
     startSpeedLevel: 0, runnerSpeed: 0, lateralSpeed: 0,
     dataRateLevel: 0, bonusPerLapLevel: 0, shieldRuns: 0,
+    vortexFloor: 0,
   });
   localStorage.removeItem('runner_record_0');
   localStorage.removeItem('runner_record_1');
@@ -152,6 +165,7 @@ export function _restoreFromSave(save) {
   if (save.gauge             != null) gauge             = save.gauge;
   if (save.gaugeMax          != null) _gaugeMax         = save.gaugeMax;
   if (save.sonarCollected)            initSonarCollected(save.sonarCollected);
+  if (save.sphereLoreSeen)            initSphereLoreSeen(save.sphereLoreSeen);
   if (save.transmissionCount != null) _transmissionCount = save.transmissionCount;
   if (save.upgrades) {
     // compat: ancien nom candyRateLevel → dataRateLevel
@@ -206,6 +220,7 @@ export function getUpgradePrice(id, levelOverride = {}) {
   if (id === 'shieldRun')    return Math.max(2000,  Math.floor(_peakData * 0.08));
   if (id === 'fps')        return 10000000;
   if (id === 'wireframe')  return 30000000;
+  if (id === 'vortexFloor') return 1000000;
   if (id === 'cameraZoom') return upgrades.cameraZoom >= 3 ? Infinity : Math.round(2500000 * Math.pow(10, upgrades.cameraZoom));
 
   return BASE_PRICES[id] ?? Infinity;
@@ -230,6 +245,7 @@ export function buyUpgrade(id, levelOverride = {}) {
   if (id === 'cameraZoom' && upgrades.cameraZoom < 3) { upgrades.cameraZoom++; upgrades.cameraZoomActive = upgrades.cameraZoom; }
   if (id === 'fps')       { upgrades.fps = 2; }
   if (id === 'wireframe')  { upgrades.wireframe  = 2; }
+  if (id === 'vortexFloor') { upgrades.vortexFloor = 2; }
 
   return true;
 }

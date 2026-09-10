@@ -58,9 +58,9 @@ function _hTerrain(x, z) {
 }
 
 function _buildTerrain() {
-  const geo = new THREE.PlaneGeometry(860, 860, 64, 64);
+  const geo = new THREE.PlaneGeometry(980, 980, 72, 72);
   geo.rotateX(-Math.PI / 2);
-  geo.translate(15, 0, -105);
+  geo.translate(14, 0, -248);
 
   const pos    = geo.attributes.position;
   const colBuf = new Float32Array(pos.count * 3);
@@ -106,8 +106,6 @@ function _buildRibbon(path, w, mat) {
       idx.push(a, b, a + 1,  b, b + 1, a + 1);
     }
   }
-  const a = (N - 1) * 2;
-  idx.push(a, 0, a + 1,  0, 1, a + 1);
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   geo.setAttribute('uv',       new THREE.Float32BufferAttribute(uvs, 2));
@@ -147,8 +145,8 @@ const _PETAL   = [0xFF4422,0xFF7711,0xFFCC11,0xFF2277,0xFF99BB,0xFFFF44,0xFF55AA
 // ── ARBRES + RUINES ──────────────────────────────────────────────────────────
 function _buildTrees(path) {
   const L          = path.totalLen;
-  const NEAR_COUNT = 32;
-  const FAR_COUNT  = 22;
+  const NEAR_COUNT = 60;
+  const FAR_COUNT  = 45;
   const BLOBS_PER  = 3;
   const nearStep   = L / NEAR_COUNT;
 
@@ -238,7 +236,7 @@ function _buildTrees(path) {
 function _buildBushesRocks(path) {
   const L = path.totalLen;
 
-  const BUSH_MAX = 40;
+  const BUSH_MAX = 80;
   const bushIM   = new THREE.InstancedMesh(
     new THREE.IcosahedronGeometry(1, 1),
     new THREE.MeshPhongMaterial({ flatShading: true }), BUSH_MAX);
@@ -268,7 +266,7 @@ function _buildBushesRocks(path) {
   if (bushIM.instanceColor) bushIM.instanceColor.needsUpdate = true;
   scene.add(bushIM); _objs.push(bushIM);
 
-  const ROCK_MAX = 22;
+  const ROCK_MAX = 45;
   const rockIM   = new THREE.InstancedMesh(
     new THREE.IcosahedronGeometry(0.8, 0),
     new THREE.MeshPhongMaterial({ color: 0x8A7A66, flatShading: true }), ROCK_MAX);
@@ -299,7 +297,7 @@ function _buildBushesRocks(path) {
 
 // ── HERBE ────────────────────────────────────────────────────────────────────
 function _buildGrass(path) {
-  const PATCHES = 55;
+  const PATCHES = 110;
   const BLADES  = PATCHES * 7;
   const mesh    = new THREE.InstancedMesh(
     new THREE.ConeGeometry(0.04, 1, 3),
@@ -337,7 +335,7 @@ function _buildGrass(path) {
 
 // ── FOUGÈRES ─────────────────────────────────────────────────────────────────
 function _buildFerns(path) {
-  const FERN_COUNT = 35;
+  const FERN_COUNT = 70;
   const LEAVES     = FERN_COUNT * 4;
   const geo        = new THREE.CircleGeometry(1, 7);
   const mat        = new THREE.MeshPhongMaterial({ side: THREE.DoubleSide, flatShading: true });
@@ -388,7 +386,7 @@ function _buildFerns(path) {
 // ── TEMPLES ──────────────────────────────────────────────────────────────────
 function _buildTemples(path) {
   const L = path.totalLen;
-  const fracs = [0.13, 0.38, 0.64, 0.87];
+  const fracs = [0.08, 0.26, 0.44, 0.62, 0.78, 0.92];
   for (const frac of fracs) {
     const d = frac * L;
     const { pos, right } = path.getAt(d);
@@ -403,7 +401,7 @@ function _buildTemples(path) {
 
 // ── FLEURS ───────────────────────────────────────────────────────────────────
 function _buildFlowers(path) {
-  const COUNT      = 200;
+  const COUNT      = 380;
   const PETALS_MAX = COUNT * 6;
   const stemMesh   = new THREE.InstancedMesh(
     new THREE.CylinderGeometry(0.025, 0.025, 1, 4),

@@ -17,6 +17,8 @@ let _theme      = 0;
 // Reusable vectors to avoid per-frame allocation
 const _camPos    = new THREE.Vector3();
 const _targetPos = new THREE.Vector3();
+const _fwdDir    = new THREE.Vector3();
+const _Y_AXIS    = new THREE.Vector3(0, 1, 0);
 
 function _randomStreak() {
   const side = Math.random() < 0.5 ? -1 : 1;
@@ -58,6 +60,9 @@ function _writeStreaks(pos, col) {
     if (_theme === 0) {
       col[b] = t;   col[b+1] = 0.7+t*0.3; col[b+2] = 1;
       col[b+3] = t; col[b+4] = 0.7+t*0.3; col[b+5] = 1;
+    } else if (_theme === 2) {
+      col[b] = 0.5+t*0.3; col[b+1] = 0; col[b+2] = 1;
+      col[b+3] = 0.5+t*0.3; col[b+4] = 0; col[b+5] = 1;
     } else {
       col[b] = 1;   col[b+1] = 0.65+t*0.2; col[b+2] = 0.1+t*0.15;
       col[b+3] = 1; col[b+4] = 0.65+t*0.2; col[b+5] = 0.1+t*0.15;
@@ -97,17 +102,19 @@ export function initRaceCamera(camera, theme = 0) {
   _initStreaks();
 }
 
-// playerPos  : THREE.Vector3 of player world position
-// pathTan    : THREE.Vector3 unit tangent of path at player
+// playerPos   : THREE.Vector3 of player world position
+// facingYaw   : player heading angle in radians (world space)
 // vehicleAboveGround : height of player above ground (for camera lift during jumps)
-export function updateRaceCamera(camera, dt, speed, playerPos, pathTan, vehicleAboveGround = 0) {
+export function updateRaceCamera(camera, dt, speed, playerPos, facingYaw, vehicleAboveGround = 0) {
   const dynMax = 42 + upgrades.runnerSpeed * 4;
   const t = Math.max(0, Math.min(1, (speed - SPEED_MIN) / (dynMax - SPEED_MIN)));
 
-  _camPos.copy(playerPos).addScaledVector(pathTan, -9.0);
+  _fwdDir.set(Math.sin(facingYaw), 0, Math.cos(facingYaw));
+
+  _camPos.copy(playerPos).addScaledVector(_fwdDir, -9.0);
   _camPos.y += 3.2 + vehicleAboveGround * 0.4;
 
-  _targetPos.copy(playerPos).addScaledVector(pathTan, 18);
+  _targetPos.copy(playerPos).addScaledVector(_fwdDir, 18);
   _targetPos.y += 1.0 + vehicleAboveGround * 0.5;
 
   camera.position.copy(_camPos);
@@ -123,6 +130,9 @@ export function updateRaceCamera(camera, dt, speed, playerPos, pathTan, vehicleA
   if (_theme === 0) {
     scene.fog.near = 30 - t * 18;
     scene.fog.far  = 80 - t * 38;
+  } else if (_theme === 2) {
+    scene.fog.near = 28 - t * 6;
+    scene.fog.far  = 90 - t * 28;
   } else {
     scene.fog.near = 22 - t * 9;
     scene.fog.far  = 95 - t * 42;

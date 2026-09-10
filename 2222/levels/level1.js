@@ -9,6 +9,8 @@ import { triggerMonologue, clearAmbientPool } from '../monologue.js';
 import { spawnPriest, removePriest } from '../priest.js';
 import { initSonar, disposeSonar, addSonarTextNodes } from '../minigames/sonar.js';
 import { makeMonolith, makeBuriedSphere, removeVestige } from '../vestiges.js';
+import { makeDirector } from '../director.js';
+import { MONOLOGUES, VESTIGES, SONAR_NODES, SONAR_FIXED } from '../dialogues.js';
 
 export const atmosphere = {
   fogColor:     0xFF9977,
@@ -30,6 +32,7 @@ let _grassMesh      = null;
 let _flowerMeshes   = [];
 let _redBallNPC     = null;
 let _goddessNPC     = null;
+let _director       = null;
 let _monolithNPC    = null;
 let _sphereNPC      = null;
 
@@ -83,7 +86,7 @@ export function swapTrees(toMode) {
 
 
 export function load(_scene) {
-  triggerMonologue('Initialisation complète. Atmosphère navigable. Début du protocole de collecte.', 'l1_arrival');
+  triggerMonologue(MONOLOGUES.l1_arrival, 'l1_arrival');
 
   for (let i = 0; i < 4; i++) {
     let tx, tz;
@@ -92,7 +95,7 @@ export function load(_scene) {
     track(makeTemple(tx, tz, H), tx, tz);
   }
 
-  _redBallNPC = makeRedBall(rr(-40, 40), rr(-40, 40));
+  _redBallNPC = makeRedBall(rr(-40, 40), rr(-40, 40), 0);
 
   for (let c = 0; c < 8; c++) {
     const cx = rr(-58, 58), cz = rr(-58, 58);
@@ -132,7 +135,7 @@ export function load(_scene) {
     occupiedPositions.push({ x: gx, z: gz });
     _goddessNPC = makeGoddess(gx, gz, null);
     _goddessNPC.onDialogueEnd = () => {
-      triggerMonologue('Entité locale observée. Comportement non-hostile. Donnée enregistrée.', 'l1_goddess');
+      triggerMonologue(MONOLOGUES.l1_goddess, 'l1_goddess');
     };
   }
 
@@ -148,37 +151,17 @@ export function load(_scene) {
     heightFn: H,
     color: 0x44FFAA,
     nodes: [
-      {
-        x: 28, z: -26,
-        text: 'Structure mégalithique. Matériaux non-répertoriés. Aucune signature énergétique récente. Fonction : indéterminée. Données archivées.',
-        reward: 600,
-      },
-      {
-        x: -34, z: 18,
-        text: 'Réseau mycélien détecté à 0.8m de profondeur. Échanges chimiques actifs entre individus. Les arbres communiquent. Donnée ajoutée.',
-        reward: 600,
-      },
-      {
-        x: 12, z: 42,
-        text: 'Surface réfléchissante anormale. Composition moléculaire inconnue. Décalage temporel de 0.3 secondes dans le reflet. Anomalie enregistrée.',
-        reward: 600,
-      },
-      {
-        x: -20, z: -44,
-        text: 'Signal résiduel localisé. Origine estimée : pré-arrivée. Quelqu\'un transmettait depuis ici. Données corrompues. Fragment récupéré.',
-        reward: 600,
-      },
+      { x: 28, z: -26,  text: SONAR_FIXED.level1[0], reward: 600 },
+      { x: -34, z: 18,  text: SONAR_FIXED.level1[1], reward: 600 },
+      { x: 12, z: 42,   text: SONAR_FIXED.level1[2], reward: 600 },
+      { x: -20, z: -44, text: SONAR_FIXED.level1[3], reward: 600 },
     ],
   });
-  addSonarTextNodes([
-    'Structure végétale dense. Formes récurrentes. Répertoriées.',
-    'Présence de constructions abandonnées. Origine : indéterminée. Ajout au rapport.',
-    'Les surfaces réfléchissantes perturbent la calibration. Note enregistrée.',
-    'Végétation en bonne santé. Le monde a continué sans eux.',
-    'Aucun signal entrant. Transmission sortante : active.',
-  ]);
-  _monolithNPC = makeMonolith(22, 15, H, 'AN 2301 — BON POUR HABITATION — ZONE OXYGENE 13%');
-  _sphereNPC   = makeBuriedSphere(-18, 28, H, 'Le chien s\'appelait Pluie.');
+  _director = makeDirector(1); // circuit Forêt
+
+  addSonarTextNodes(SONAR_NODES.level1);
+  _monolithNPC = makeMonolith(22, 15, H, VESTIGES.l1_monolith);
+  _sphereNPC   = makeBuriedSphere(-18, 28, H, VESTIGES.l1_sphere);
 }
 
 function disposeObject(obj) {
@@ -229,5 +212,6 @@ export function unload(_scene) {
   _grassMesh           = null;
   _flowerMeshes        = [];
 
+  if (_director) { _director.dispose(); _director = null; }
   occupiedPositions.length = 0;
 }

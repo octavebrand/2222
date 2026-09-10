@@ -283,19 +283,51 @@ const SCAN_MAX = 320;
 const PING_SPD = 14;
 const PING_MAX = 6;
 
-let _scanPulses = []; // [{ mesh, mat, radius, origin, hit: Set<planetIndex> }]
+// Une FORME (sphère, anneau...) centrée sur la caméra ne peut pas se lire comme
+// une onde qui s'éloigne : vue de son propre centre, elle ne fait que changer de
+// taille, jamais de position à l'écran — aucune parallaxe possible. Des points
+// individuels qui voyagent chacun sur leur propre trajectoire, si : leur
+// position change réellement dans l'espace, donc à l'écran aussi.
+let _scanBursts = []; // [{ points, geo, mat, positions, dirs, targets, elapsed, origin, hit }]
 let _scanPings  = []; // [{ mesh, mat, radius }]
 
-function _emitScanPulse(origin) {
-  const geo  = new THREE.SphereGeometry(1, 20, 14);
-  const mat  = new THREE.MeshBasicMaterial({
-    color: 0x88E0FF, wireframe: true, transparent: true, opacity: 0.5, depthWrite: false,
+function _randomSphereDir() {
+  const z = Math.random() * 2 - 1;
+  const t = Math.random() * Math.PI * 2;
+  const r = Math.sqrt(1 - z * z);
+  return new THREE.Vector3(r * Math.cos(t), z, r * Math.sin(t));
+}
+
+const BURST_FILL = 40;
+
+function _emitScanBurst(origin) {
+  // Une particule pointée pile sur chaque planète (garantit le ping), plus des
+  // particules dans des directions aléatoires pour la texture de la gerbe.
+  const dirs    = [];
+  const targets = [];
+  _planets.forEach((p, idx) => {
+    dirs.push(p.group.position.clone().sub(origin).normalize());
+    targets.push(idx);
   });
-  const mesh = new THREE.Mesh(geo, mat);
-  mesh.position.copy(origin);
-  mesh.scale.setScalar(0.01);
-  scene.add(mesh);
-  _scanPulses.push({ mesh, mat, radius: 0.01, origin: origin.clone(), hit: new Set() });
+  for (let i = 0; i < BURST_FILL; i++) dirs.push(_randomSphereDir());
+
+  const positions = new Float32Array(dirs.length * 3);
+  for (let i = 0; i < dirs.length; i++) {
+    positions[i * 3] = origin.x; positions[i * 3 + 1] = origin.y; positions[i * 3 + 2] = origin.z;
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  const mat = new THREE.PointsMaterial({
+    color: 0x9EE8FF, size: 1.6, transparent: true, opacity: 0.9,
+    sizeAttenuation: true, depthWrite: false,
+  });
+  const points = new THREE.Points(geo, mat);
+  scene.add(points);
+
+  _scanBursts.push({
+    points, geo, mat, positions, dirs, targets,
+    elapsed: 0, origin: origin.clone(), hit: new Set(),
+  });
 }
 
 function _emitScanPing(pos) {
@@ -309,31 +341,36 @@ function _emitScanPing(pos) {
   _scanPings.push({ mesh, mat, radius: 1 });
 }
 
-// 3 impulsions décalées par pression — même rythme que _emitRings dans sonar.js
 function _scanSky() {
-  for (let i = 0; i < 3; i++) {
-    setTimeout(() => { if (isObservatoryOpen) _emitScanPulse(camera.position); }, i * 115);
-  }
+  _emitScanBurst(camera.position);
 }
 
 function _updateScanEffects(dt) {
-  for (let i = _scanPulses.length - 1; i >= 0; i--) {
-    const s = _scanPulses[i];
-    s.radius += SCAN_SPD * dt;
-    s.mesh.scale.setScalar(s.radius);
-    s.mat.opacity = 0.5 * Math.max(0, 1 - s.radius / SCAN_MAX);
+  for (let i = _scanBursts.length - 1; i >= 0; i--) {
+    const b = _scanBursts[i];
+    b.elapsed += dt;
+    const dist = b.elapsed * SCAN_SPD;
 
-    _planets.forEach((p, idx) => {
-      if (s.hit.has(idx)) return;
-      if (Math.abs(s.origin.distanceTo(p.group.position) - s.radius) < 4) {
-        s.hit.add(idx);
-        _emitScanPing(p.group.position);
+    for (let j = 0; j < b.dirs.length; j++) {
+      const d = b.dirs[j];
+      b.positions[j * 3]     = b.origin.x + d.x * dist;
+      b.positions[j * 3 + 1] = b.origin.y + d.y * dist;
+      b.positions[j * 3 + 2] = b.origin.z + d.z * dist;
+    }
+    b.geo.attributes.position.needsUpdate = true;
+    b.mat.opacity = 0.9 * Math.max(0, 1 - dist / SCAN_MAX);
+
+    b.targets.forEach(idx => {
+      if (b.hit.has(idx)) return;
+      if (dist >= b.origin.distanceTo(_planets[idx].group.position)) {
+        b.hit.add(idx);
+        _emitScanPing(_planets[idx].group.position);
       }
     });
 
-    if (s.radius > SCAN_MAX) {
-      scene.remove(s.mesh); s.mesh.geometry.dispose(); s.mat.dispose();
-      _scanPulses.splice(i, 1);
+    if (dist > SCAN_MAX) {
+      scene.remove(b.points); b.geo.dispose(); b.mat.dispose();
+      _scanBursts.splice(i, 1);
     }
   }
 
@@ -419,8 +456,8 @@ export function exitObservatory() {
   setAntennaVisible(true);
 
   // Pas d'impulsions de sonar qui traînent une fois revenu en vue normale
-  _scanPulses.forEach(s => { scene.remove(s.mesh); s.mesh.geometry.dispose(); s.mat.dispose(); });
-  _scanPulses.length = 0;
+  _scanBursts.forEach(b => { scene.remove(b.points); b.geo.dispose(); b.mat.dispose(); });
+  _scanBursts.length = 0;
   _scanPings.forEach(p => { scene.remove(p.mesh); p.mesh.geometry.dispose(); p.mat.dispose(); });
   _scanPings.length = 0;
 }

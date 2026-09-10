@@ -17,12 +17,14 @@ import { animateBirds, animateMoutons }                  from './levels/level3.j
 import { animateMedusas, animateFilaments,
          animateOceanFloor }                             from './levels/level4.js';
 import { updateSpores, FARM_POS }                        from './minigames/spores.js';
-import { animateCity, animatePetals }                   from './levels/level5.js';
+import { animateCity, animatePetals, updateRestaurantDoor } from './levels/level5.js';
 import { animateDesert, updateDesertQuest }              from './levels/level6.js';
 import { animateIsland }                                 from './levels/level9.js';
 import { animateRunner, isRaceOver }                     from './minigames/runner/index.js';
 import { animateCave8 }                                  from './levels/level8.js';
 import { animate as animateAntenna, exitObservatory }   from './levels/levelAntenna.js';
+import { animate as animateNeon }                        from './levels/level7.js';
+import { animate as animateRestaurant }                  from './levels/levelRestaurant.js';
 import { triggerPulse, updateSonar }                     from './minigames/sonar.js';
 import { updateBeat, beatSin }                   from './beat.js';
 import { cueManager }                            from './audio/CueManager.js';
@@ -44,7 +46,7 @@ window._renderer  = renderer;
 window._loadLevel = loadLevel;
 
 // ── DÉBLOCAGE PORTAILS ────────────────────────────────────────────────────────
-const _LEVEL_NAMES = ['forêt', 'espace', 'madère', 'abysses', 'piscine', 'ville', 'île', 'circuits'];
+const _LEVEL_NAMES = ['forêt', 'espace', 'madère', 'abysses', 'piscine', 'ville', 'île', 'neon'];
 
 function _onTryUnlock(targetLevel, price) {
   const name   = _LEVEL_NAMES[targetLevel] ?? `niveau ${targetLevel + 1}`;
@@ -174,6 +176,7 @@ function _startGame(levelIndex, savedLevelCounts = null) {
       { x: -30, z: -24 },  // Parieur (pacte)
       // Level 5
       { x: -18, z: -20 },  // Droid
+      { x:  10, z: -26 },  // Restaurant (bâtiment-vitrine)
       // Level 6
       { x: -28, z: -22 },  // Riad NPC (RIAD)
       { x:  58, z:  62 },  // Cave NPC (CAVE) — hors portée portails mais on l'ajoute
@@ -335,16 +338,18 @@ function loop(t) {
   if (currentLevel === 2) { animateBirds(dt); animateMoutons(dt, now); updateSonar(dt, playerPos.x, playerPos.z, playerPos.y); }
   // Indices 4 et 5 inversés après swap level5/level6 :
   if (currentLevel === 4) { animateDesert(dt); updateDesertQuest(playerPos); updateSonar(dt, playerPos.x, playerPos.z, playerPos.y); }  // level6.js (piscine) à l'index 4
-  if (currentLevel === 5) { animateCity(now); animatePetals(dt, now); updateSonar(dt, playerPos.x, playerPos.z, playerPos.y); }          // level5.js (ville) à l'index 5
+  if (currentLevel === 5) { animateCity(dt, now); animatePetals(dt, now); updateSonar(dt, playerPos.x, playerPos.z, playerPos.y); updateRestaurantDoor(dt, playerPos); }          // level5.js (ville) à l'index 5
   updateNPCs(dt, now, playerPos);
   updateNPCProximity();
 
   if (currentLevel === 0) updateSonar(dt, playerPos.x, playerPos.z, playerPos.y);
-  if (currentLevel === 8) { animateRunner(dt, now); if (isRaceOver) loadLevel(7); }
+  if (currentLevel === 8) { animateRunner(dt, now); if (isRaceOver) loadLevel(getLastMainLevel()); }
+  if (currentLevel === 7) animateNeon(dt);
   if (currentLevel === 9) animateCave8(getPlayer(), setVelocityY, dt);
   if (currentLevel === 10) animateAntenna(dt);
+  if (currentLevel === 11) animateRestaurant(dt, now);
 
-  if (currentLevel !== 9 && currentLevel !== 10) {
+  if (currentLevel !== 9 && currentLevel !== 10 && currentLevel !== 11) {
     updateDayNight(dt);
     ambLight.intensity *= 0.65;
   }

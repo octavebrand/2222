@@ -1,14 +1,41 @@
 import * as THREE from 'three';
-import { rr, rp, occupiedPositions, scene, terrainMesh_, _dummy } from '../world.js';
-import { npcs, openDialogueRaw, closeDialogue } from '../npc.js';
-import { getPlayer } from '../player.js';
+import { rr, rp, occupiedPositions, scene, terrainMesh_, _dummy, registerExclusionZone, enableShadows, isFreeSpot } from '../world.js';
+import { npcs, openDialogueRaw, closeDialogue, makeRedBall } from '../npc.js';
+import { getPlayer, setCamPhi, resetCamPhi, setPhiRangeOverride, setCamDistOverride } from '../player.js';
 import * as pacte from '../minigames/pacte.js';
+import * as race  from '../minigames/race.js';
 import { triggerMonologue, clearAmbientPool } from '../monologue.js';
 import { spawnPriest, removePriest } from '../priest.js';
 import { initSonar, disposeSonar, addSonarTextNodes } from '../minigames/sonar.js';
 import { makeMonolith, removeVestige } from '../vestiges.js';
+import { makeDirector } from '../director.js';
 import { addBoxCollider, clearColliders } from '../collision.js';
 import { lockDayTime, unlockDayTime, CYCLE } from '../sky.js';
+import { setPortalsVisible, setPortalsBlocked } from '../portals.js';
+import { createHudSlot, removeHudSlot } from '../minigames/index.js';
+import { upgrades } from '../idle.js';
+import { DIALOGUES, MONOLOGUES, VESTIGES, SONAR_NODES, SONAR_FIXED } from '../dialogues.js';
+
+// LEVELS[11] = levels/levelRestaurant.js — un vrai petit bâtiment-vitrine dans
+// la ville (pas un portail générique), échelle humaine pour trancher avec les
+// tours, proche du spawn pour être facile à trouver. Zone réservée avant le
+// placement des tours/blocs pour ne pas être noyée dedans.
+const RESTAURANT_INDEX = 11;
+const RESTAURANT_POS   = { x: 10, z: -26 };
+
+// "Minijeu" vue de haut — pas un niveau à part : l'Hôte du restaurant appelle
+// enterGtaView() puis recharge ce level (index 5) tel quel, juste avec la
+// caméra basculée quasi à la verticale (léger angle gardé pour lire la
+// perspective, façon GTA1/2 moderne). Le flag est consommé une seule fois par
+// load() — la navigation normale (portails, points de niveau) garde la
+// caméra habituelle.
+const GTA_DURATION = 60;
+let _gtaViewPending = false;
+let _gtaViewActive  = false;
+let _gtaTimer       = 0;
+let _vortexTime     = null; // { value: number } — uniform du sol vortex
+let _floorIsVortex   = false; // état réel du matériau posé sur _terrainMesh, vs souhaité (gtaView OU upgrade permanent)
+export function enterGtaView() { _gtaViewPending = true; }
 
 const DUSK_TIME = 0.71 * CYCLE; // crépuscule — ciel orange-violet, soleil rasant
 
@@ -36,10 +63,15 @@ const _buildingRoofs = []; // { minX, maxX, minZ, maxZ, roofY } — pour heightF
 let _petalMesh  = null;
 const _petalData = [];
 let _droidNPC        = null;
+let _director        = null;
 let _droidBrotherNPC = null;
 let _priestNPC       = null;
 let _monolithNPC2    = null;
 let _priestTimer     = null;
+let _restaurantDoorNPC       = null;
+let _redBallNPC              = null;
+let _unregisterRestaurantZone = null;
+let _restaurantCooldown       = 0;
 
 const KANJIS    = ['東', '京', '夢', '光', '愛', '星', '空', '風', '電', '音', '命', '夜', '霧', '塔', '都', '蛍', '影', '波', '炎', '龍'];
 const _NEON_COLS = [0xFF00AA, 0x00FFDD, 0xAA00FF, 0xFF5500, 0x0099FF, 0xFFCC00, 0xFF2266, 0x00FFAA];
@@ -61,10 +93,14 @@ function isFreeForTree(cx, cz, r) {
   }
   return true;
 }
+// isFreeForTree = bâtiments/lampadaires déjà posés cette frame-ci (claimSpot).
+// isFreeSpot = tout le reste (occupiedPositions + zones d'exclusion enregistrées
+// en tout début de load(), comme celle du restaurant) — sans ce second check un
+// arbre pouvait pousser en plein dans la vitrine.
 function freeTreePos(range, minCenter, treeR, maxTries = 20) {
   for (let i = 0; i < maxTries; i++) {
     const x = safePos(range, minCenter), z = safePos(range, minCenter);
-    if (isFreeForTree(x, z, treeR)) return { x, z };
+    if (isFreeForTree(x, z, treeR) && isFreeSpot(x, z, treeR)) return { x, z };
   }
   return { x: safePos(range, minCenter), z: safePos(range, minCenter) };
 }
@@ -88,13 +124,66 @@ function _kanjiCanvas(char, hexCol) {
   return tex;
 }
 
+// Nettement plus clair que le corps des bâtiments (0x14..0x1A) — sinon vu de
+// dessus (mode GTA), sol et toits se confondent et la rue devient illisible.
+const NORMAL_FLOOR_COL = 0x2E1850;
+
+// Sol vortex — vue de dessus (enterGtaView) OU achat permanent dans le shop
+// (upgrades.vortexFloor, cf idle.js/shop.js) : une vraie couleur/texture à
+// part plutôt qu'un simple ton plus clair. Coordonnées MONDE (pas l'UV du
+// plan, étiré sur 240u) pour que la spirale garde une échelle cohérente quel
+// que soit l'endroit où le joueur se trouve.
+function _makeVortexMaterial() {
+  const uniforms = { uTime: { value: 0 } };
+  _vortexTime = uniforms.uTime;
+  return new THREE.ShaderMaterial({
+    uniforms,
+    vertexShader: `
+      varying vec2 vWorldXZ;
+      void main() {
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldXZ = wp.xz;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      varying vec2 vWorldXZ; // .x = X monde, .y = Z monde
+      uniform float uTime;
+      void main() {
+        float r = length(vWorldXZ);
+        float a = atan(vWorldXZ.y, vWorldXZ.x);
+        float spiral = sin(r * 0.4 - a * 3.0 - uTime * 1.3);
+        float rings  = smoothstep(0.1, 1.0, spiral);
+        vec3 base = vec3(0.07, 0.015, 0.16);
+        vec3 glow = vec3(0.58, 0.16, 0.90);
+        vec3 col  = mix(base, glow, rings);
+        col *= 1.0 - smoothstep(20.0, 140.0, r) * 0.35;
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `,
+  });
+}
+
 // ── SOL ───────────────────────────────────────────────────────────────────────
 function buildTerrain() {
   const geo  = new THREE.PlaneGeometry(240, 240, 1, 1);
   geo.rotateX(-Math.PI / 2);
-  const mesh = new THREE.Mesh(geo, new THREE.MeshPhongMaterial({ color: 0x0A001A, shininess: 60, specular: 0x330044 }));
+  const mesh = new THREE.Mesh(geo, new THREE.MeshPhongMaterial({ color: NORMAL_FLOOR_COL, shininess: 60, specular: 0x330044 }));
   scene.add(mesh);
   return mesh;
+}
+
+// Bascule le matériau du sol entre normal et vortex, en ne recréant rien si
+// l'état souhaité est déjà en place (appelé chaque frame depuis animateCity).
+function _applyFloorMode(vortex) {
+  if (!_terrainMesh || vortex === _floorIsVortex) return;
+  _floorIsVortex = vortex;
+  const old = _terrainMesh.material;
+  _terrainMesh.material = vortex
+    ? _makeVortexMaterial()
+    : new THREE.MeshPhongMaterial({ color: NORMAL_FLOOR_COL, shininess: 60, specular: 0x330044 });
+  old.dispose();
+  if (!vortex) _vortexTime = null;
 }
 
 function buildGrid() {
@@ -412,7 +501,7 @@ function makeDroid(x, z) {
   const npc = {
     mesh: g, visorMesh,
     name: "Frère droide 1",
-    lines: ["Si tu le vois tu pourras aller dire à mon frère que la navette va bientôt partir ?"],
+    lines: DIALOGUES.l5_frere_droide_1,
     lineIndex: 0, type: 'immobile', visible: true, gameModule: null,
   };
 
@@ -430,11 +519,110 @@ function makeDroidBrother(x, y, z) {
   const npc = {
     mesh: g, visorMesh,
     name: "Frère droide 2",
-    lines: ["Mon frère croit encore qu'on va décoller pour le nouveau monde, il est resté bloqué sur cette idée depuis des centaines de millers d'année. C'est fou. On nous a oublié, c'est tout."],
+    lines: DIALOGUES.l5_frere_droide_2,
     lineIndex: 0, type: 'immobile', visible: true, gameModule: null,
   };
 
   npcs.push(npc); return npc;
+}
+
+// ── BÂTIMENT DU RESTAURANT ────────────────────────────────────────────────────
+// Toit pagode à étages (débordant largement des murs) au lieu d'un toit plat —
+// silhouette radicalement différente des tours/blocs de la ville, cohérent
+// avec "structure bien plus ancienne que tout ce qui l'entoure". Teinte ambre
+// chaude (RESTAURANT_COL) pour trancher avec la palette froide (_NEON_COLS).
+//
+// Pas de rotation — addBoxCollider (collision.js) est un AABB non-orientable ;
+// tourner le mesh visuel désynchronise la porte visible de son collider, qui
+// finit par bloquer l'accès. RESTAURANT_POS est choisi (z très négatif, x
+// modéré) pour que la façade posée sur la face +Z locale fasse déjà face au
+// spawn sans rotation.
+const RESTAURANT_COL = 0xFFAA33;
+const ROOF_COL       = 0x8A2020;
+
+function makeRestaurantBuilding(cx, cz) {
+  const g = new THREE.Group();
+  const w = 13, d = 10, h = 7;
+  const baseY = H5(cx, cz);
+
+  const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), darkPhong(0x241A2E));
+  body.position.y = h * 0.5; g.add(body);
+
+  const baseStrip = new THREE.Mesh(new THREE.BoxGeometry(w + 0.05, 0.09, 0.12), basicNeon(RESTAURANT_COL));
+  baseStrip.position.set(0, 0.06, d * 0.5 + 0.06); g.add(baseStrip);
+
+  // Toit pagode — deux étages qui débordent, plus une flèche.
+  const roofMat = new THREE.MeshPhongMaterial({ color: ROOF_COL, flatShading: true, shininess: 20 });
+  function roofTier(y, rw, rd, th) {
+    const tier = new THREE.Mesh(new THREE.BoxGeometry(rw, th, rd), roofMat);
+    tier.position.y = y; g.add(tier);
+    const edge = new THREE.Mesh(new THREE.BoxGeometry(rw + 0.1, 0.05, rd + 0.1), basicNeon(RESTAURANT_COL));
+    edge.position.y = y - th * 0.5 - 0.03; g.add(edge);
+  }
+  roofTier(h + 0.5, w + 4.5, d + 3.5, 0.55);
+  roofTier(h + 2.0, w + 2.0, d + 1.8, 0.5);
+  const peak = new THREE.Mesh(new THREE.ConeGeometry(0.5, 1.4, 4), roofMat);
+  peak.position.y = h + 3.1; g.add(peak);
+
+  // Porte — cadre encastré + seuil lumineux, dimensions d'une vraie porte
+  const doorW = 2.4, doorH = 3.6;
+  const doorFrame = new THREE.Mesh(new THREE.BoxGeometry(doorW + 0.2, doorH + 0.14, 0.10), basicNeon(RESTAURANT_COL));
+  doorFrame.position.set(0, doorH * 0.5, d * 0.5 + 0.05); g.add(doorFrame);
+  const doorPanel = new THREE.Mesh(new THREE.PlaneGeometry(doorW, doorH), new THREE.MeshBasicMaterial({ color: 0x0A0610 }));
+  doorPanel.position.set(0, doorH * 0.5, d * 0.5 + 0.09); g.add(doorPanel);
+
+  // Lanternes de chaque côté de la porte
+  [-1, 1].forEach(s => {
+    const lantern = new THREE.Mesh(new THREE.SphereGeometry(0.28, 8, 6), new THREE.MeshBasicMaterial({ color: RESTAURANT_COL }));
+    lantern.position.set(s * (doorW * 0.5 + 0.9), doorH * 0.75, d * 0.5 + 0.5);
+    g.add(lantern);
+  });
+
+  // Enseigne kanji "鮨" au-dessus de la porte
+  const signTex = _kanjiCanvas('鮨', RESTAURANT_COL);
+  const sign = new THREE.Mesh(
+    new THREE.PlaneGeometry(2.6, 2.6),
+    new THREE.MeshBasicMaterial({ map: signTex, transparent: true, side: THREE.DoubleSide })
+  );
+  sign.position.set(0, doorH + 1.6, d * 0.5 + 0.08); g.add(sign);
+
+  // Vitrine — plateaux qui tournent en continu (le service n'a jamais cessé)
+  const beltGroup = new THREE.Group();
+  const plateCols = [0xFF6688, 0x88FFCC, 0xFFD966];
+  const PLATE_COUNT = 6;
+  for (let i = 0; i < PLATE_COUNT; i++) {
+    const a = (i / PLATE_COUNT) * Math.PI * 2;
+    const plate = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.2, 0.2, 0.05, 8),
+      new THREE.MeshBasicMaterial({ color: rp(plateCols) })
+    );
+    plate.position.set(Math.cos(a) * 0.75, 0, Math.sin(a) * 0.75);
+    beltGroup.add(plate);
+  }
+  beltGroup.position.set(0, doorH * 0.5, d * 0.5 + 1.0);
+  g.add(beltGroup);
+
+  g.position.set(cx, baseY, cz);
+  scene.add(g);
+  enableShadows(g);
+  addBoxCollider(cx, cz, w * 0.5 + 0.1, d * 0.5 + 0.1, baseY + h);
+  claimSpot(cx, cz, 11);
+
+  // Point d'interaction indépendant du centre du bâtiment (bien plus grand que
+  // les anciens NPC ponctuels) — posé juste devant le seuil, garantit qu'on
+  // rentre dans TALK_DIST (4.5u) quelle que soit la taille de la façade.
+  const anchor = new THREE.Object3D();
+  anchor.position.set(cx, baseY, cz + d * 0.5 + 2.0);
+  scene.add(anchor);
+
+  const npc = {
+    mesh: anchor, name: 'Entrée du restaurant', beltGroup, buildingGroup: g,
+    lines: [], lineIndex: 0, type: 'immobile', visible: true, gameModule: null,
+    raceState: null, pacteState: null,
+    customOpen: () => { window._loadLevel(RESTAURANT_INDEX); },
+  };
+  npcs.push(npc);
+  return npc;
 }
 
 // ── DISPOSE ───────────────────────────────────────────────────────────────────
@@ -448,8 +636,13 @@ function disposeGroup(obj) { obj.traverse(c => { if (c.isMesh) disposeObject(c);
 function buildPerimeterRing(innerR, outerR, count) {
   for (let i = 0; i < count; i++) {
     const angle = (i / count) * Math.PI * 2 + rr(-0.18, 0.18);
-    const r  = rr(innerR, outerR);
-    const tx = Math.cos(angle) * r, tz = Math.sin(angle) * r;
+    let tx, tz, tries = 0;
+    do {
+      const r = rr(innerR, outerR);
+      tx = Math.cos(angle) * r; tz = Math.sin(angle) * r;
+      tries++;
+    } while (!isFreeSpot(tx, tz, 6) && tries < 15);
+    if (!isFreeSpot(tx, tz, 6)) continue;
     track(i % 5 === 0 ? makeBlock(tx, tz) : makeTower(tx, tz));
     occupiedPositions.push({ x: tx, z: tz });
   }
@@ -457,51 +650,73 @@ function buildPerimeterRing(innerR, outerR, count) {
 
 // ── LOAD ──────────────────────────────────────────────────────────────────────
 export function load(_scene) {
-  triggerMonologue('Zone urbaine. Deux entités en désaccord depuis une durée indéterminée. Pertinence pour la mission : nulle.', 'l5_arrival');
+  triggerMonologue(MONOLOGUES.l5_arrival, 'l5_arrival');
+
+  if (_gtaViewPending) {
+    _gtaViewPending = false;
+    _gtaViewActive  = true;
+    _gtaTimer       = GTA_DURATION;
+    // ~99% à la verticale — cos(camPhi) minuscule mais pas nul, juste assez
+    // de décalage latéral pour lire la perspective (pas un vrai plan orthographique).
+    setCamPhi(1.40);
+    setPhiRangeOverride([1.35, 1.45]);
+    setCamDistOverride(28);
+    createHudSlot('gta',
+      `<div class="mg-timer" id="mg-gta-timer">${GTA_DURATION.toFixed(1)}</div>` +
+      `<div class="mg-label">retour au restaurant</div>`
+    );
+  }
   initSonar({
     heightFn: H5,
     color: 0xFF44DD,
     nodes: [
-      { x:  32, z: -18, text: 'Enseigne lumineuse active. Caractères : système d\'écriture non-répertorié. Contenu indéchiffrable. Transmission continue.', reward: 1200 },
-      { x: -28, z:  30, text: 'Bâtiment vide. Polymères et alliages de composition inconnue. Aucune signature thermique intérieure détectée.', reward: 1200 },
-      { x:  15, z: -45, text: 'Systèmes d\'échange toujours actifs. Aucun participant détecté. Les protocoles économiques tournent seuls.', reward: 1200 },
-      { x: -40, z:  12, text: 'Pétale végétal. Espèce : Prunus serrulata probable. Aucun arbre dans le périmètre. Origine de la chute : indéterminée.', reward: 1200 },
+      { x:  32, z: -18, text: SONAR_FIXED.level5[0], reward: 1200 },
+      { x: -28, z:  30, text: SONAR_FIXED.level5[1], reward: 1200 },
+      { x:  15, z: -45, text: SONAR_FIXED.level5[2], reward: 1200 },
+      { x: -40, z:  12, text: SONAR_FIXED.level5[3], reward: 1200 },
     ],
   });
-  addSonarTextNodes([
-    'Les structures sont vides. Quelqu\'un les a construites. Personne ne s\'en souvient.',
-    'Les pétales continuent de tomber. Il n\'y a plus d\'arbres.',
-    'Les entités sont bloquées dans leur désaccord. Elles continuent quand même.',
-    'Aucune activité économique. Aucun flux de données entrant. Je transmets dans le vide.',
-    'La ville existait avant moi. Elle existera peut-être après.',
-  ]);
-  _monolithNPC2 = makeMonolith(-18, 22, H5, 'PROCHAINE NAVETTE — À QUAI');
+  addSonarTextNodes(SONAR_NODES.level5);
+  _monolithNPC2 = makeMonolith(-18, 22, H5, VESTIGES.l5_monolith_2);
   lockDayTime(DUSK_TIME);
+
+  // Réservé avant les tours/blocs procéduraux ci-dessous pour que la porte ne
+  // se retrouve pas noyée dans un immeuble.
+  _unregisterRestaurantZone = registerExclusionZone(RESTAURANT_POS.x, RESTAURANT_POS.z, 14);
 
   _origTerrainMat       = terrainMesh_.material;
   terrainMesh_.material = new THREE.MeshBasicMaterial({ visible: false });
   _terrainMesh          = buildTerrain();
+  _floorIsVortex        = false;
+  if (_gtaViewActive || upgrades.vortexFloor === 2) _applyFloorMode(true);
   track(buildGrid());
 
   _skylineRings.push(buildSkylineRing(148, 18, 0x0C001E, _hBack));
   _skylineRings.push(buildSkylineRing(115, 14, 0x100026, _hMid));
   _skylineRings.push(buildSkylineRing(88,  11, 0x14002E, _hFront));
 
-  // Clusters intérieurs
+  // Clusters intérieurs — isFreeSpot respecte la zone d'exclusion du restaurant
+  // (et les emplacements déjà pris), sinon la tour peut se poser dessus et
+  // bloquer l'accès à la porte.
   for (let c = 0; c < 13; c++) {
     const cx = safePos(58, 12), cz = safePos(58, 12);
     for (let i = 0; i < 4 + Math.floor(Math.random() * 4); i++) {
       const tx = cx + rr(-9, 9), tz = cz + rr(-9, 9);
       if (Math.sqrt(tx*tx + tz*tz) < 8) continue;
+      if (!isFreeSpot(tx, tz, 6)) continue;
       track(makeTower(tx, tz)); occupiedPositions.push({ x: tx, z: tz });
     }
   }
   for (let i = 0; i < 26; i++) {
-    const tx = safePos(65, 8), tz = safePos(65, 8);
+    let tx, tz, tries = 0;
+    do { tx = safePos(65, 8); tz = safePos(65, 8); tries++; } while (!isFreeSpot(tx, tz, 6) && tries < 20);
+    if (!isFreeSpot(tx, tz, 6)) continue;
     track(makeTower(tx, tz)); occupiedPositions.push({ x: tx, z: tz });
   }
   for (let i = 0; i < 28; i++) {
-    const bx = safePos(65, 8), bz = safePos(65, 8);
+    let bx, bz, tries = 0;
+    do { bx = safePos(65, 8); bz = safePos(65, 8); tries++; } while (!isFreeSpot(bx, bz, 6) && tries < 20);
+    if (!isFreeSpot(bx, bz, 6)) continue;
     track(makeBlock(bx, bz)); occupiedPositions.push({ x: bx, z: bz });
   }
 
@@ -511,17 +726,29 @@ export function load(_scene) {
   buildPerimeterRing(82, 89, 24);
 
   // Lampadaires — posés avant les arbres pour qu'ils soient dans les zones réservées
-  for (let i = 0; i < 30; i++) track(makeNeonPost(rr(-64, 64), rr(-64, 64), i % 4 === 0));
+  for (let i = 0; i < 30; i++) {
+    let px, pz, tries = 0;
+    do { px = rr(-64, 64); pz = rr(-64, 64); tries++; } while (!isFreeSpot(px, pz, 4) && tries < 15);
+    if (!isFreeSpot(px, pz, 4)) continue;
+    track(makeNeonPost(px, pz, i % 4 === 0));
+    occupiedPositions.push({ x: px, z: pz });
+  }
 
-  // Sakura — placement libre, évite les bâtiments et lampadaires
-  for (let i = 0; i < 26; i++) {
+  // Sakura — placement libre, évite les bâtiments, lampadaires et zones réservées
+  for (let i = 0; i < 36; i++) {
     const { x: sx, z: sz } = freeTreePos(55, 6, 1.5);
     const data = makeSakura(sx, sz);
     _sakuraTrees.push(data);
     track(data.group);
   }
   buildPetals(_sakuraTrees);
-  for (let i = 0; i < 7;  i++) track(makeBridge(rr(-56, 56), rr(-56, 56)));
+  for (let i = 0; i < 7; i++) {
+    let bx, bz, tries = 0;
+    do { bx = rr(-56, 56); bz = rr(-56, 56); tries++; } while (!isFreeSpot(bx, bz, 8) && tries < 15);
+    if (!isFreeSpot(bx, bz, 8)) continue;
+    track(makeBridge(bx, bz));
+    occupiedPositions.push({ x: bx, z: bz });
+  }
 
   _droidNPC = makeDroid(-18, -20);
 
@@ -537,11 +764,26 @@ export function load(_scene) {
     const bz = (tallest.minZ + tallest.maxZ) / 2;
     _droidBrotherNPC = makeDroidBrother(bx, tallest.roofY, bz);
   }
+  _director = makeDirector(-1);
+  _restaurantDoorNPC = makeRestaurantBuilding(RESTAURANT_POS.x, RESTAURANT_POS.z);
+
+  let rbx, rbz, rbTries = 0;
+  do { rbx = rr(-64, 64); rbz = rr(-64, 64); rbTries++; } while (!isFreeSpot(rbx, rbz, 8) && rbTries < 20);
+  _redBallNPC = makeRedBall(rbx, rbz, 5);
 }
 
 // ── UNLOAD ────────────────────────────────────────────────────────────────────
 export function unload(_scene) {
   clearAmbientPool();
+  if (_gtaViewActive) {
+    _gtaViewActive = false;
+    resetCamPhi();
+    setPhiRangeOverride(null);
+    setCamDistOverride(null);
+    setPortalsBlocked(false);
+    removeHudSlot('gta');
+    _vortexTime = null;
+  }
   disposeSonar();
   clearTimeout(_priestTimer);
   removePriest(_priestNPC);
@@ -560,15 +802,65 @@ export function unload(_scene) {
   if (_droidNPC)        { disposeGroup(_droidNPC.mesh);        const i = npcs.indexOf(_droidNPC);        if (i >= 0) npcs.splice(i, 1); _droidNPC = null; }
   if (_droidBrotherNPC) { disposeGroup(_droidBrotherNPC.mesh); const i = npcs.indexOf(_droidBrotherNPC); if (i >= 0) npcs.splice(i, 1); _droidBrotherNPC = null; }
   removeVestige(_monolithNPC2); _monolithNPC2 = null;
+  if (_director) { _director.dispose(); _director = null; }
+  if (_restaurantDoorNPC) {
+    disposeGroup(_restaurantDoorNPC.buildingGroup);
+    scene.remove(_restaurantDoorNPC.mesh); // anchor d'interaction, pas de géométrie à disposer
+    const i = npcs.indexOf(_restaurantDoorNPC); if (i >= 0) npcs.splice(i, 1);
+    _restaurantDoorNPC = null;
+  }
+  if (_unregisterRestaurantZone) { _unregisterRestaurantZone(); _unregisterRestaurantZone = null; }
+  if (_redBallNPC) {
+    race.dispose(_redBallNPC);
+    disposeGroup(_redBallNPC.mesh);
+    const i = npcs.indexOf(_redBallNPC); if (i >= 0) npcs.splice(i, 1);
+    _redBallNPC = null;
+  }
+  _restaurantCooldown = 0;
   occupiedPositions.length = 0;
   _takenSpots.length = 0;
   _buildingRoofs.length = 0;
 }
 
 // ── ANIMATE ───────────────────────────────────────────────────────────────────
-export function animateCity(now) {
+export function animateCity(dt, now) {
   if (_droidNPC && _droidNPC.visorMesh)
     _droidNPC.visorMesh.material.color.setHex(Math.sin(now * 2.4) > 0 ? 0x00FFDD : 0x006655);
+  if (_restaurantDoorNPC?.beltGroup) _restaurantDoorNPC.beltGroup.rotation.y = now * 0.6;
+
+  // Sol vortex : vue de dessus OU achat permanent (upgrades.vortexFloor,
+  // togglable depuis le shop pendant qu'on est déjà dans ce level) — vérifié
+  // chaque frame pour réagir tout de suite si acheté/activé en cours de visite.
+  _applyFloorMode(_gtaViewActive || upgrades.vortexFloor === 2);
+  if (_floorIsVortex && _vortexTime) _vortexTime.value = now;
+
+  if (_gtaViewActive) {
+    // Portails coupés en vue de dessus — pas question de sortir de la ville
+    // par un portail classique pendant le décompte (cf CLAUDE.md/portals.js).
+    setPortalsVisible(false);
+    setPortalsBlocked(true);
+
+    _gtaTimer -= dt;
+    const timerEl = document.getElementById('mg-gta-timer');
+    if (timerEl) timerEl.textContent = Math.max(0, _gtaTimer).toFixed(1);
+    if (_gtaTimer <= 0) window._loadLevel(RESTAURANT_INDEX);
+  }
+}
+
+// Déclenchement au contact, comme les vrais portails (portals.js) — pas besoin
+// d'appuyer sur E. L'anchor est déjà posé juste devant le seuil (cf
+// makeRestaurantBuilding) ; le joueur, bloqué par le collider de la façade, ne
+// peut de toute façon pas s'en approcher à moins de ~2.3u, donc un rayon de 3
+// couvre toujours l'approche maximale.
+export function updateRestaurantDoor(dt, playerPos) {
+  if (_restaurantCooldown > 0) { _restaurantCooldown -= dt; return; }
+  if (!_restaurantDoorNPC) return;
+  const dx = playerPos.x - _restaurantDoorNPC.mesh.position.x;
+  const dz = playerPos.z - _restaurantDoorNPC.mesh.position.z;
+  if (Math.sqrt(dx * dx + dz * dz) < 2.0) {
+    _restaurantCooldown = 2;
+    window._loadLevel(RESTAURANT_INDEX);
+  }
 }
 
 export function animatePetals(dt, now) {

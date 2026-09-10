@@ -2,15 +2,18 @@ import * as THREE from 'three';
 import { rr, isFreeSpot, occupiedPositions, scene, terrainMesh_, _dummy, registerExclusionZone } from '../world.js';
 import { dayTime, CYCLE } from '../sky.js';
 import { makeTemple, makeStairway } from '../objects.js';
-import { makeSeaCreature, makeSporeWisp } from '../npc.js';
+import { makeSeaCreature, makeSporeWisp, makeRedBall } from '../npc.js';
 import * as pacte  from '../minigames/pacte.js';
+import * as race   from '../minigames/race.js';
 import { initSpores, disposeSpores, FIELD_CX, FIELD_CZ, FIELD_R } from '../minigames/spores.js';
 import { triggerMonologue, clearAmbientPool } from '../monologue.js';
 import { initSonar, disposeSonar, addSonarTextNodes } from '../minigames/sonar.js';
 import { makeBuriedSphere, removeVestige } from '../vestiges.js';
+import { makeDirector } from '../director.js';
 import { scatterRocks, scatterGrass,
          scatterAmphoras, scatterFilaments,
          scatterSeaweed, scatterBubbles, scatterPlankton } from '../vegetation.js';
+import { MONOLOGUES, VESTIGES, SONAR_NODES, SONAR_FIXED } from '../dialogues.js';
 
 // ── HAUTEUR LOCALE — ville engloutie ─────────────────────────────────────────
 function H4(x, z) {
@@ -51,8 +54,10 @@ let _medusaTentacleMesh = null;
 const _medusaData       = [];
 const _ambientLights    = [];
 let _seaCreatureNPC     = null;
+let _director           = null;
 let _sphereNPC          = null;
 let _sporeWispNPC       = null;
+let _redBallNPC         = null;
 
 // ── HELPERS LOCAUX ────────────────────────────────────────────────────────────
 function putL(obj, x, z, dy) {
@@ -229,25 +234,23 @@ function buildTerrain() {
 
 // ── LOAD ──────────────────────────────────────────────────────────────────────
 export function load(_scene) {
-  triggerMonologue('Profondeur maximale atteinte. Visibilité critique. La créature ne communique pas. Elle me regarde quand même.', 'l4_arrival');
+  triggerMonologue(MONOLOGUES.l4_arrival, 'l4_arrival');
   initSonar({
     heightFn: H4,
     color: 0x00DDFF,
     nodes: [
-      { x:  20, z: -35, text: 'Réseau bioluminescent coordonné. Les organismes synchronisent leurs émissions. Protocole de communication : en cours d\'analyse.', reward: 600 },
-      { x: -30, z:  20, text: 'Pression stabilisée anormalement à cette profondeur. Source de l\'équilibre : inconnue. Capteurs dans les limites.', reward: 600 },
-      { x:  40, z:  30, text: 'Structure immergée d\'origine non-naturelle. Colonisée. Fonction d\'origine : indéterminée. Ajouté au rapport.', reward: 600 },
-      { x: -25, z: -40, text: 'Courant thermique ascendant à +14°C. Organismes concentrés autour de la source. Zone d\'intérêt confirmée.', reward: 600 },
+      { x:  20, z: -35, text: SONAR_FIXED.level4[0], reward: 600 },
+      { x: -30, z:  20, text: SONAR_FIXED.level4[1], reward: 600 },
+      { x:  40, z:  30, text: SONAR_FIXED.level4[2], reward: 600 },
+      { x: -25, z: -40, text: SONAR_FIXED.level4[3], reward: 600 },
     ],
   });
-  addSonarTextNodes([
-    'Pression atmosphérique anormale. Adaptation en cours.',
-    'Les organismes bioluminescents émettent des patterns réguliers. Classification impossible.',
-    'Je transmets. Toujours. Le signal traverse l\'eau sans problème.',
-    'Aucun référentiel architectural ici. Ce monde se construit autrement.',
-    'Les spores ont une forme d\'existence fascinante.',
-  ]);
-  _sphereNPC = makeBuriedSphere(-12, 18, H4, 'Je n\'ai plus aucun espoir. Ce monde est mort.');
+  addSonarTextNodes(SONAR_NODES.level4);
+  _sphereNPC = makeBuriedSphere(-12, 18, H4, VESTIGES.l4_sphere);
+
+  let rbx, rbz;
+  do { rbx = rr(-55, 55); rbz = rr(-55, 55); } while (!isFreeSpot(rbx, rbz, 8));
+  _redBallNPC = makeRedBall(rbx, rbz, 1);
   _origTerrainMat        = terrainMesh_.material;
   terrainMesh_.material  = new THREE.MeshBasicMaterial({ visible: false });
   _terrainMesh           = buildTerrain();
@@ -327,7 +330,8 @@ export function load(_scene) {
   _planktonResult = scatterPlankton(700, H4);
 
   _seaCreatureNPC = makeSeaCreature(-30, -24); // quadrant opposé aux créatures-hôtes
-  _sporeWispNPC   = makeSporeWisp(8, -6);     // sud du champ de spores, premier contact
+  _sporeWispNPC   = makeSporeWisp(8, -6);
+  _director       = makeDirector(2);     // Directeur — Circuit Océan
   initSpores(H4);
 
   // 5 lumières bioluminescentes — les point lights sont coûteuses, on limite
@@ -414,6 +418,20 @@ export function unload(_scene) {
   }
 
   removeVestige(_sphereNPC); _sphereNPC = null;
+
+  if (_redBallNPC) {
+    race.dispose(_redBallNPC);
+    _redBallNPC.mesh.traverse(child => {
+      if (!child.isMesh) return;
+      child.geometry.dispose();
+      if (Array.isArray(child.material)) child.material.forEach(m => m.dispose());
+      else child.material.dispose();
+    });
+    scene.remove(_redBallNPC.mesh);
+    _redBallNPC = null;
+  }
+
+  if (_director) { _director.dispose(); _director = null; }
   occupiedPositions.length = 0;
 }
 

@@ -3,6 +3,7 @@ import { scene, rr, renderer } from '../world.js';
 import { skyMesh, sun, ambLight, hemiLight, sunDisc, sunHalo } from '../sky.js';
 import { getData, addData } from '../idle.js';
 import { triggerMonologue } from '../monologue.js';
+import { MONOLOGUES } from '../dialogues.js';
 
 export function swapTrees() {}
 
@@ -92,7 +93,7 @@ function _endMinigame() {
   const multiplier = getData() * 0.015;
   const earned     = Math.floor(_mgScore * multiplier);
   addData(earned);
-  triggerMonologue(`${_mgScore} échantillons minéraux collectés. Composition géologique ajoutée au rapport.`, 'cave_win_1');
+  triggerMonologue(MONOLOGUES.l8_cave_win(_mgScore), 'cave_win_1');
 
   const fmt = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
   document.getElementById('cave-hud').style.display       = 'none';

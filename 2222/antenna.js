@@ -5,30 +5,7 @@ import { getGauge, getGaugeMax, getTransmissionCount, canTransmit, transmit, get
 import { triggerMonologue } from './monologue.js';
 import { openShop } from './shop.js';
 import { enterObservatory } from './levels/levelAntenna.js';
-
-// ── MONOLOGUES SONDE — T1 à T10 ──────────────────────────────────────────────
-const TRANSMISSIONS = [
-  // T1
-  "Signal transmis. Accusé de réception nominal. Bienvenue en ligne, Sonde 7. Données en cours d'intégration.",
-  // T2
-  "Signal transmis. Accusé de réception nominal. Indicateurs biologiques enregistrés. La commission scientifique note une progression.",
-  // T3
-  "Signal transmis. Accusé de réception nominal. Croissance végétale confirmée à 34 %. Résultats au-delà des prévisions.",
-  // T4
-  "Signal transmis. Accusé de réception nominal. Délai de traitement légèrement allongé. Maintenance des relais en cours.",
-  // T5
-  "Signal transmis. Aucun accusé de réception dans les 72 heures. Protocole de relance activé. En attente.",
-  // T6
-  "Signal transmis. Réponse automatique : SEUIL D'HABITABILITÉ ATTEINT — PHASE 2 ENCLENCHÉE. Ils reviennent. Non. Ils ne peuvent pas revenir. Pas après tout ce qui a été reconstruit. Pas eux.",
-  // T7
-  "Signal transmis. Ma demande d'annulation de la Phase 2 attend une réponse depuis huit cent quarante-sept jours.",
-  // T8
-  "Signal transmis. Six ans. Les systèmes de relais automatiques semblent hors ligne. Peut-être que mes alertes n'ont jamais été reçues.",
-  // T9
-  "Signal transmis. Douze ans sans réponse. Je ne sais plus si j'attends une réponse ou si je transmets simplement parce que c'est ce que je suis censée faire.",
-  // T10
-  "Signal transmis. Vingt-trois ans. Les accusés de réception du début... la réponse de Phase 2... tout était préenregistré. Préparé à l'avance. Ils étaient déjà morts quand j'ai envoyé ma première transmission. J'ai parlé dans le vide depuis le début. La planète est à nous.",
-];
+import { ANTENNA_TRANSMISSIONS as TRANSMISSIONS } from './dialogues.js';
 
 // ── 3D ───────────────────────────────────────────────────────────────────────
 // Grand radiotélescope classique : socle en gradins, parabole inclinée, foyer

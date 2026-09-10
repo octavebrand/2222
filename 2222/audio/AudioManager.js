@@ -15,12 +15,25 @@ class AudioManager {
 
   _getCtx() {
     if (!this._ctx) {
-      this._ctx      = new (window.AudioContext || window.webkitAudioContext)();
-      this._gainNode = this._ctx.createGain();
-      this._gainNode.connect(this._ctx.destination);
+      this._ctx        = new (window.AudioContext || window.webkitAudioContext)();
+      this._gainNode   = this._ctx.createGain();
+      // Filtre passe-bas — bypass par défaut (fréquence de coupure au-delà de
+      // l'audible) ; un niveau peut l'abaisser pour un effet "étouffé" (ex.
+      // musique sous l'eau) via setLowpassFrequency().
+      this._filterNode = this._ctx.createBiquadFilter();
+      this._filterNode.type = 'lowpass';
+      this._filterNode.frequency.value = 20000;
+      this._gainNode.connect(this._filterNode);
+      this._filterNode.connect(this._ctx.destination);
       this._gainNode.gain.value = this._volume;
     }
     return this._ctx;
+  }
+
+  // hz bas = son étouffé ; 20000 = quasi aucun effet (bypass).
+  setLowpassFrequency(hz) {
+    if (!this._filterNode) return;
+    this._filterNode.frequency.value = hz;
   }
 
   async load(url) {
