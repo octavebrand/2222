@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { scene, camera, renderer, lerp } from './world.js';
+import { scene, camera, renderer, lerp, stairHeightAt } from './world.js';
 import { activeHeightFn, activeBoundCX, activeBoundCZ, activeBoundR, activeBoundShape } from './levelManager.js';
 import { beatImpulse } from './beat.js';
 import { addData, upgrades, isShopOpen, isObservatoryOpen, getSpeedBuff, getJumpBuff } from './idle.js';
@@ -280,7 +280,12 @@ const touchEBtn   = document.getElementById('touch-e');
 const touchMenuBtn = document.getElementById('touch-menu');
 touchEBtn?.addEventListener('touchstart', e => {
   e.preventDefault();
+  // Un seul bouton tactile — pas de place pour une 2e touche dédiée au sonar,
+  // donc on reproduit ici l'ancien comportement contextuel E/sonar (desktop et
+  // manette utilisent désormais deux touches séparées, cf. main.js/KeyQ).
+  const nearNPC = document.getElementById('proximity-hint')?.classList.contains('visible');
   window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyE', bubbles: true }));
+  if (!nearNPC) window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyQ', bubbles: true }));
 }, { passive: false });
 touchMenuBtn?.addEventListener('touchstart', e => {
   e.preventDefault();
@@ -318,7 +323,7 @@ let dashTimer    = 0;
 let isDashing    = false;
 let dashDirX     = 0, dashDirZ = -1;
 let shiftWasDown = false;
-let _gpAWas = false, _gpBWas = false, _gpXWas = false, _gpStartWas = false;
+let _gpAWas = false, _gpBWas = false, _gpXWas = false, _gpYWas = false, _gpStartWas = false;
 let _sprintT     = 0;   // 0 = inactif → 1 = pleine vitesse (rampe)
 
 // ── SCALE / LIGHT STATE ───────────────────────────────────────────────────────
@@ -362,9 +367,10 @@ export function movePlayer(dt) {
   const gpLY = gp ? (Math.abs(gp.axes[1]) > 0.15 ? gp.axes[1] : 0) : 0;
   const gpRX = gp ? (Math.abs(gp.axes[2]) > 0.22 ? gp.axes[2] : 0) : 0;
   const gpRY = gp ? (Math.abs(gp.axes[3]) > 0.22 ? gp.axes[3] : 0) : 0;
-  const gpA  = !!(gp?.buttons[0]?.pressed);
-  const gpB  = !!(gp?.buttons[1]?.pressed || gp?.buttons[4]?.pressed);
-  const gpX  = !!(gp?.buttons[2]?.pressed);
+  const gpA  = !!(gp?.buttons[0]?.pressed);                            // Croix — saut
+  const gpB  = !!(gp?.buttons[1]?.pressed);                            // Rond — parler
+  const gpX  = !!(gp?.buttons[2]?.pressed || gp?.buttons[4]?.pressed); // Carré (+L1) — aller vite
+  const gpY  = !!(gp?.buttons[3]?.pressed);                            // Triangle — sonar
   const gpSt = !!(gp?.buttons[9]?.pressed);
 
   let mx = 0, mz = 0;
@@ -397,14 +403,15 @@ export function movePlayer(dt) {
   if (rawLen > 0.02) { tX /= rawLen; tZ /= rawLen; lastMoveX = tX; lastMoveZ = tZ; }
   else               { tX = lastMoveX; tZ = lastMoveZ; }
 
-  if (gpX  && !_gpXWas)  document.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyE', bubbles: true }));
-  if (gpSt && !_gpStartWas) document.dispatchEvent(new KeyboardEvent('keydown', { code: 'Tab', bubbles: true }));
-  _gpXWas = gpX; _gpStartWas = gpSt;
+  if (gpB  && !_gpBWas)     document.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyE', bubbles: true }));
+  if (gpY  && !_gpYWas)     document.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyQ', bubbles: true }));
+  if (gpSt && !_gpStartWas) document.dispatchEvent(new KeyboardEvent('keydown', { code: 'Tab',  bubbles: true }));
+  _gpBWas = gpB; _gpYWas = gpY; _gpStartWas = gpSt;
   _gpAWas = gpA;
 
-  if (isShopOpen)        { spaceWasDown = true; shiftWasDown = true; _gpBWas = gpB; return; }
-  if (isObservatoryOpen) { spaceWasDown = true; shiftWasDown = true; _gpBWas = gpB; return; }
-  if (_gpMenuActive)     { spaceWasDown = true; shiftWasDown = true; _gpBWas = gpB; return; }
+  if (isShopOpen)        { spaceWasDown = true; shiftWasDown = true; _gpXWas = gpX; return; }
+  if (isObservatoryOpen) { spaceWasDown = true; shiftWasDown = true; _gpXWas = gpX; return; }
+  if (_gpMenuActive)     { spaceWasDown = true; shiftWasDown = true; _gpXWas = gpX; return; }
 
   // ── JUMP ────────────────────────────────────────────────────────────────────
   const spaceDown = !!keys['Space'] || (gpA && !_gpMenuActive);
@@ -428,17 +435,17 @@ export function movePlayer(dt) {
   const shiftDown = !!(keys['ShiftLeft'] || keys['ShiftRight']);
 
   if (HOLD_SPRINT) {
-    const sprinting = shiftDown || (gpB && !_gpMenuActive);
+    const sprinting = shiftDown || (gpX && !_gpMenuActive);
     _sprintT = sprinting
       ? Math.min(1, _sprintT + dt / 0.35)
       : Math.max(0, _sprintT - dt / 0.20);
   } else {
     dashCooldown = Math.max(0, dashCooldown - dt);
     if (shiftDown && !shiftWasDown) triggerDash();
-    if (gpB && !_gpBWas && !_gpMenuActive) triggerDash();
+    if (gpX && !_gpXWas && !_gpMenuActive) triggerDash();
   }
   shiftWasDown = shiftDown;
-  _gpBWas = gpB;
+  _gpXWas = gpX;
 
   // ── DÉPLACEMENT HORIZONTAL ──────────────────────────────────────────────────
   if (HOLD_SPRINT) {
@@ -481,7 +488,10 @@ export function movePlayer(dt) {
   }
 
   // ── PHYSIQUE VERTICALE ──────────────────────────────────────────────────────
-  const groundY = activeHeightFn(player.position.x, player.position.z);
+  const stairY  = stairHeightAt(player.position.x, player.position.z);
+  const groundY = stairY !== null
+    ? Math.max(stairY, activeHeightFn(player.position.x, player.position.z))
+    : activeHeightFn(player.position.x, player.position.z);
   if (!isOnGround) {
     if (upgrades.glide && (spaceDown || touchGlide) && velocityY < 0) {
       velocityY = Math.max(velocityY - 4 * dt, -1.2);

@@ -1,0 +1,49 @@
+// Calendrier d'événements — déterministe, sans aucune UI. Deux horloges :
+// - le MOMENT dans la journée vient du soleil VISIBLE (sky.js/dayTime) : c'est
+//   le seul indice donné au joueur, qui peut donc apprendre l'heure d'un
+//   événement en observant le ciel. `getDayPhase()` de worldClock ne
+//   conviendrait pas — worldTime est désynchronisé du soleil (level6
+//   repositionne dayTime à son chargement), l'événement tomberait à une heure
+//   apparente aléatoire.
+// - le JOUR vient de l'horloge globale (worldClock) : invisible, il avance
+//   aussi pendant l'absence, donc le joueur ne peut jamais prédire la date.
+// Les deux n'ont pas la même origine : une fenêtre peut rarement se faire
+// couper par un changement de jour. À revoir si ça se voit en jeu.
+import { dayTime, CYCLE } from './sky.js';
+import { getWorldDay } from './worldClock.js';
+
+function _phase() { return (dayTime % CYCLE) / CYCLE; }
+
+// everyDays / offset : le jour N porte l'événement si (N - offset) % everyDays === 0.
+// Prendre des périodes premières entre elles quand il y aura plusieurs
+// événements — leurs coïncidences resteront rares, donc remarquables.
+//
+// from / to : fenêtre dans la journée, en phase 0..1 (0 = aube, 0.5 = plein
+// jour, 0.75+ = nuit — cf. les keyframes de sky.js). CYCLE vaut 300 s, donc
+// une journée dure 5 min : une fenêtre de 0.22 dure environ 65 s.
+// Une fenêtre à cheval sur minuit (from > to) n'est pas gérée — aucun
+// événement n'en a besoin pour l'instant.
+const EVENTS = {
+  // Tous les matins : everyDays 1 rend `offset` sans effet. L'événement devient
+  // un rythme que le joueur peut apprendre — reste à découvrir qu'il faut être
+  // dans le désert, et à l'aube.
+  // Fenêtre réduite au tiers en passant de tous les 3 jours à tous les jours :
+  // même temps de pluie sur la durée, mais réparti en averses plus courtes.
+  sporeRain: { everyDays: 1, offset: 0, from: 0.00, to: 0.075 },
+};
+
+export function isEventActive(id) {
+  const e = EVENTS[id];
+  if (!e) return false;
+  const phase = _phase();
+  if (phase < e.from || phase >= e.to) return false;
+  return (getWorldDay() - e.offset) % e.everyDays === 0;
+}
+
+// 0 → 1 sur la durée de la fenêtre : permet de faire enfler puis retomber
+// l'intensité au lieu de démarrer et couper net.
+export function getEventProgress(id) {
+  const e = EVENTS[id];
+  if (!e || !isEventActive(id)) return 0;
+  return (_phase() - e.from) / (e.to - e.from);
+}

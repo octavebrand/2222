@@ -72,6 +72,11 @@ const RING_N   = 80;
 // ── BUFF STATE ────────────────────────────────────────────────────────────────
 let _buffType       = null; // 'speed' | 'jump' | 'fog'
 let _buffTimer      = 0;
+
+// ── NODE DE COMPLÉTION — le 9e node, apparaît une fois les 8 autres trouvés ────
+let _completion        = null; // { text, reward } | null
+let _onComplete        = null;
+let _completionSpawned = false;
 let _savedFogNear   = null;
 let _savedFogFar    = null;
 let _fogGlowTex     = null;
@@ -255,7 +260,7 @@ function _buildNode(x, z, y) {
 }
 
 // ── TARGET NODE (plus grand, couleur distincte) ───────────────────────────────
-const TARGET_COLORS = { speed: 0xFFAA22, jump: 0x44AAFF, fog: 0x4499FF };
+const TARGET_COLORS = { speed: 0xFFAA22, jump: 0x44AAFF, fog: 0x4499FF, completion: 0xFFD700 };
 
 function _buildTargetNode(x, z, y, buffType) {
   const color = TARGET_COLORS[buffType] ?? 0xFFFFCC;
@@ -414,6 +419,30 @@ function _clearBuff(removeTarget = true) {
   _refreshBuffHud();
 }
 
+// ── COMPLÉTION — spawn le 9e node une fois les 8 autres (fixes+collectables) trouvés
+function _spawnCompletion() {
+  _completionSpawned = true;
+  const angle = Math.random() * Math.PI * 2;
+  const r     = 15 + Math.random() * 20;
+  const x     = Math.cos(angle) * r;
+  const z     = Math.sin(angle) * r;
+  const y     = _heightFn ? _heightFn(x, z) : 0;
+  const built = _buildTargetNode(x, z, y, 'completion');
+  _nodes.push({
+    ...built, x, z, y,
+    text: _completion.text, reward: _completion.reward,
+    collected: false, pingCooldown: 0,
+    revealed: true, revealTimer: 999,
+    isTarget: true, isCompletion: true,
+  });
+}
+
+function _maybeSpawnCompletion() {
+  if (!_completion || _completionSpawned) return;
+  if (_collected < _total - 1) return;
+  _spawnCompletion();
+}
+
 // ── COLLECT ───────────────────────────────────────────────────────────────────
 function _collect(node, text, reward, isTarget) {
   node.collected = true;
@@ -434,6 +463,9 @@ function _collect(node, text, reward, isTarget) {
     _refreshHud(true);
     _cooldown = Math.max(_cooldown, 4.5);
   }
+
+  if (node.isCompletion) { if (_onComplete) _onComplete(); }
+  else                   { _maybeSpawnCompletion(); }
 
   node.glow.intensity = isTarget ? 5.5 : 3.5;
   let t = 0;
@@ -490,7 +522,10 @@ function _collectTrigger(node) {
 }
 
 // ── API ───────────────────────────────────────────────────────────────────────
-export function initSonar({ nodes, heightFn, color = 0x44FFCC }) {
+// completion : { text, reward } optionnel — un 9e node qui n'apparaît qu'une fois
+// tous les autres (nodes + addSonarTextNodes) trouvés. onComplete : callback
+// appelée à sa collecte (ex : débloquer le portail suivant).
+export function initSonar({ nodes, heightFn, color = 0x44FFCC, completion = null, onComplete = null }) {
   _heightFn  = heightFn;
   _color     = color;
   _cooldown  = 0;
@@ -515,6 +550,14 @@ export function initSonar({ nodes, heightFn, color = 0x44FFCC }) {
       buffType: 'simple',
       isTarget: false,
     });
+  }
+
+  _completion        = completion;
+  _onComplete        = onComplete;
+  _completionSpawned = false;
+  if (_completion) {
+    _total++;
+    if (isSonarCollected(_completion.text)) { _collected++; _completionSpawned = true; }
   }
 
   _loadPingSound();
@@ -740,6 +783,9 @@ export function disposeSonar() {
   _cooldown  = 0;
   _collected = 0;
   _total     = 0;
+  _completion        = null;
+  _onComplete        = null;
+  _completionSpawned = false;
   if (_fogGlowTex) { _fogGlowTex.dispose(); _fogGlowTex = null; }
   _removeHud();
 }

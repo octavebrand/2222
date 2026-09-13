@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { makePortal } from './objects.js';
 import { activeHeightFn } from './levelManager.js';
-import { isLevelUnlocked, getPortalUnlockPrice } from './idle.js';
+import { isLevelUnlocked } from './idle.js';
 
 // Couleur de chaque level de destination (indices 0-7 dans LEVELS[])
 // Indices 4 et 5 inversés par rapport à l'ancienne config (swap level5/level6)
@@ -25,7 +25,7 @@ let _currentLevel       = 0;
 
 // levelAntenna.js restreint le déplacement à un petit rayon autour de (0,-20)
 // (voir bound/boundCenter) — le portail [0] (retour) doit donc apparaître là-bas
-// le temps du niveau 10, sinon il est hors de portée et le joueur reste bloqué.
+// le temps du niveau 9, sinon il est hors de portée et le joueur reste bloqué.
 // Décalé sur le côté, hors du champ de vision par défaut au spawn (caméra
 // tournée vers -Z), entre deux poteaux de la Veillée (rayon 22) et bien dans
 // le rayon jouable réduit (bound=23 dans levelAntenna.js).
@@ -57,7 +57,7 @@ export function setActiveLevel(levelIndex, lastMainLevel = 0) {
     const cfg = cfgs[i];
     if (!p) continue;
 
-    const { x, z } = (i === 0 && levelIndex === 10) ? ANTENNA_PORTAL_POS : { x: p.homeX, z: p.homeZ };
+    const { x, z } = (i === 0 && levelIndex === 9) ? ANTENNA_PORTAL_POS : { x: p.homeX, z: p.homeZ };
     p.x = x;
     p.z = z;
     p.group.position.set(x, activeHeightFn(x, z), z);
@@ -97,44 +97,31 @@ export function refreshPortalLocks(lastMainLevel = 0) {
 function _buildConfigs(level, lastMainLevel) {
   const hidden = { visible: false };
 
-  // Runner (8), cave (9), restaurant des droids (11) : aucun portail —
+  // Runner (7), cave (8), restaurant des droids (10) : aucun portail —
   // accès/retour via NPC (loadLevel direct), pas la chaîne principale.
-  if (level === 8 || level === 9 || level === 11) return [hidden, hidden, hidden];
+  if (level === 7 || level === 8 || level === 10) return [hidden, hidden, hidden];
 
-  // Antenne (10) : un seul portail de retour vers le dernier niveau principal
-  if (level === 10) return [
+  // Antenne (9) : un seul portail de retour vers le dernier niveau principal
+  if (level === 9) return [
     { visible: true, target: lastMainLevel, locked: false, color: LEVEL_COLORS[lastMainLevel] ?? 0xFF8833 },
     hidden, hidden,
   ];
 
-  // Niveaux principaux 0-7 (7 = level Neon)
+  // Niveaux principaux 0-6
   const back    = level > 0
     ? { visible: true, target: level - 1, locked: false, color: LEVEL_COLORS[level - 1] }
     : hidden;
 
-  const forward = level < 7
+  const forward = level < 6
     ? { visible: true, target: level + 1, locked: !isLevelUnlocked(level + 1), color: LEVEL_COLORS[level + 1] }
     : hidden;
 
-  const antenna = { visible: true, target: 10, locked: false, color: ANTENNA_COLOR };
+  const antenna = { visible: true, target: 9, locked: false, color: ANTENNA_COLOR };
 
   return [back, forward, antenna];
 }
 
-// Retourne {target, price} si le joueur est à < 5u d'un portail verrouillé, sinon null
-export function getLockedPortalHint(playerPos) {
-  for (const p of _portals) {
-    if (!p || !p.group.visible || !p.locked || p.target < 0) continue;
-    const dx = playerPos.x - p.x;
-    const dz = playerPos.z - p.z;
-    if (Math.sqrt(dx * dx + dz * dz) < 5) {
-      return { target: p.target, price: getPortalUnlockPrice(p.target) };
-    }
-  }
-  return null;
-}
-
-export function updatePortals(playerPos, currentLevelIndex, onEnter, onTryUnlock, dt) {
+export function updatePortals(playerPos, currentLevelIndex, onEnter, onLockedPortal, dt) {
   _transitionCooldown = Math.max(0, _transitionCooldown - dt);
 
   for (const p of _portals) {
@@ -147,7 +134,7 @@ export function updatePortals(playerPos, currentLevelIndex, onEnter, onTryUnlock
     if (Math.sqrt(dx * dx + dz * dz) < 1.5 && dy >= -0.5 && dy < 3.5) {
       _transitionCooldown = 2;
       if (p.locked) {
-        onTryUnlock(p.target, getPortalUnlockPrice(p.target));
+        onLockedPortal(p.target);
       } else {
         onEnter(p.target);
       }

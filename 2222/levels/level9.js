@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { rr, isFreeSpot, occupiedPositions, scene, terrainMesh_, lerp, camera, renderer, _dummy } from '../world.js';
 import { makeTree, makeMedusa, makeSpiralPlant } from '../objects.js';
-import { npcs, makeRedBall } from '../npc.js';
+import { npcs, makeRedBall, makeMollusk } from '../npc.js';
 import * as race from '../minigames/race.js';
 import { scatterPalms, scatterFerns, scatterFlowers, scatterRocks,
          scatterCorals, scatterAnemones, scatterSeaweed, scatterBubbles, scatterSeagrass,
@@ -131,6 +131,7 @@ let _terrainMesh    = null;
 let _origTerrainMat = null;
 let _director       = null;
 let _redBallNPC     = null;
+let _molluskNPC     = null;
 let _waterMesh       = null;
 let _waterUniforms   = null;
 let _planktonResult  = null;
@@ -429,6 +430,11 @@ export function load(_scene) {
   do { rbx = rr(-BEACH_R + 2, BEACH_R - 2); rbz = rr(-BEACH_R + 2, BEACH_R - 2); }
   while (!inBeachBand(rbx, rbz) || !isFreeSpot(rbx, rbz, 8));
   _redBallNPC = makeRedBall(rbx, rbz, 6);
+
+  let mx, mz;
+  do { mx = rr(-BEACH_R + 2, BEACH_R - 2); mz = rr(-BEACH_R + 2, BEACH_R - 2); }
+  while (!inBeachBand(mx, mz) || !isFreeSpot(mx, mz, 8));
+  _molluskNPC = makeMollusk(mx, mz, inBeachBand);
 }
 
 // ── UNLOAD ────────────────────────────────────────────────────────────────────
@@ -491,6 +497,7 @@ export function unload(_scene) {
     const i = npcs.indexOf(_redBallNPC); if (i >= 0) npcs.splice(i, 1);
     _redBallNPC = null;
   }
+  if (_molluskNPC) { disposeGroup(_molluskNPC.mesh); _molluskNPC = null; }
   occupiedPositions.length = 0;
 }
 

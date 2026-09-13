@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { scene, rr, rp, mat, enableShadows, occupiedPositions } from './world.js';
+import { scene, rr, rp, mat, enableShadows, occupiedPositions, registerStairway } from './world.js';
 
 function putA(obj, x, z, dy, hFn) {
   obj.position.set(x, hFn(x, z) + (dy || 0), z);
@@ -309,9 +309,11 @@ export function makeStairway(x, z, heightFn) {
       g.add(fern);
     }
   }
-  g.rotation.y = Math.random() * Math.PI * 2;
+  const rotY = Math.random() * Math.PI * 2;
+  g.rotation.y = rotY;
   g.rotation.x = rr(-.05, .05);
   putA(g, x, z, 0, heightFn);
+  registerStairway(x, z, rotY, sw, sd, sh, steps, heightFn(x, z));
   return g;
 }
 

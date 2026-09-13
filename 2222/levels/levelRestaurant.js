@@ -674,7 +674,7 @@ export function animate(dt, now) {
       const p  = getPlayer().position;
       const dx = p.x - _exitDoor.mesh.position.x;
       const dz = p.z - _exitDoor.mesh.position.z;
-      if (Math.sqrt(dx * dx + dz * dz) < 2.5) {
+      if (Math.sqrt(dx * dx + dz * dz) < 2) {
         _exitCooldown = 2;
         window._loadLevel(CITY_INDEX);
       }

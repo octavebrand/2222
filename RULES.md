@@ -22,16 +22,16 @@ Le tableau `LEVELS[]` dans `levelManager.js` détermine l'ordre et l'index.
 | Index | Fichier | Univers |
 |---|---|---|
 | 0 | level1.js | Forêt / lobby principal |
-| 1 | level2.js | Espace |
+| 1 | level4.js | Océan / méduses |
 | 2 | level3.js | Île de Madère |
-| 3 | level4.js | Océan / méduses |
-| 4 | level5.js | Ville futuriste |
-| 5 | level6.js | Désert |
+| 3 | level2.js | Espace |
+| 4 | level6.js | Désert |
+| 5 | level5.js | Ville futuriste |
 | 6 | level9.js | Île déserte (volcan, jungle, lagon) |
-| 7 | level7.js | Lobby circuit (accès runner) |
-| 8 | runner/index.js | Mini-jeu de course |
-| 9 | level8.js | Caverne d'Ali Baba |
-| 10 | levelAntenna.js | Antenne (hub narratif) |
+| 7 | runner/index.js | Mini-jeu de course |
+| 8 | level8.js | Caverne d'Ali Baba |
+| 9 | levelAntenna.js | Antenne (hub narratif) |
+| 10 | levelRestaurant.js | Restaurant des droids (accès via level5) |
 
 Les indices dans `LEVELS[]` (`levelManager.js`) ne correspondent pas toujours au numéro dans le nom du fichier — l'ordre a été réarrangé plusieurs fois (swaps level2↔level4, level5↔level6, insertion de level9 à l'index 6) sans renommer les fichiers, pour ne pas casser les slugs audio (`audio/cues/level{N}.js`) qui suivent le nom de fichier, pas l'index.
 
@@ -54,28 +54,35 @@ export function swapTrees() { }  // peut être vide
 
 ---
 
-## Économie (Candies)
+## Économie (Data)
 
-- **Candies** : monnaie unique, affichée en haut à gauche.
-- `addCandies(n)` : **toujours passer par cette fonction**. Elle applique automatiquement `activeMultiplier × (1 + runnerBonus)`.
-- Ne jamais modifier directement `_candies` depuis un niveau.
+- **Data** : monnaie de dépense, affichée en haut à gauche. Alimentée par la **jauge de signal** (`gauge`, 0 → `gaugeMax`), remplie en jeu puis convertie en data via une **transmission**.
+- `addData(n)` / `addDataPassive(n)` (idle.js) : **toujours passer par ces fonctions** pour remplir la jauge, jamais modifier `gauge` directement. Appliquent `activeMultiplier`, le buff spore et l'upgrade d'antenne "Réception" (`antSignalLevel`).
+- `addDataFlat(n)` : ajoute directement à la data dépensable (transmission, boîte cadeau, gains ponctuels de mini-jeu).
+- `spendData(n)` : seul point de dépense, échoue si insuffisant. Ne jamais modifier `data` directement depuis un niveau.
 
-### Sources de candies
+### Jauge de signal et transmission
+- `transmit()` : convertit la jauge pleine en data (bonus antenne "Transmission", `antTxLevel`, +10 %/niveau), incrémente `transmissionCount` (plafond 10, **narratif** — une stèle par transmission dans la Veillée du niveau antenne, pas un prix en data), et fait grandir `gaugeMax` (×1.5 par transmission).
+- Sources de jauge : indices sonar (lore), mini-jeu spores. **Pas les courses** — elles paient en data via `addDataFlat`, sinon le plafond de jauge écrête le gain et toute performance se vaut une fois riche.
 
-| Source | Formule |
-|---|---|
-| Idle (passif) | `BASE_CANDY_RATE × 1.5^candyRateLevel × combo` |
-| Runner (course) | Basé sur tours complétés + near-miss + vitesse |
-| Caverne (collecte) | `score × getCandies() × 0.015` |
+### Boîte cadeau (idle.js)
+- Système de pity : à chaque ouverture du shop principal (throttlé à un tirage / 5 min réelles), une offre peut apparaître — chance = `compteur / 10` (garantie à 10), compteur remis à 0 dès qu'une offre sort.
+- Coût de l'offre : % uniforme 1-100 % de la data au moment du tirage, figé. Une offre non acceptée disparaît à la fermeture du shop.
+- Acceptée → 24h **réelles** d'attente (indépendant du cycle jour/nuit) → ouverture, rendement pondéré ×0.3 à ×5 (espérance ≈ ×1.13).
 
-### Multiplicateurs
-- `activeMultiplier` : multiplié en temps réel, affiché à l'écran.
-- `runnerBonus` : calculé à partir des records de course, plafonné à +200%.
-- Les deux s'appliquent via `addCandies()` — pas besoin de les gérer manuellement.
+### Shop principal
+- Ouvert via l'antenne (level antenne → carte "Shop") ou Tab en jeu. Capacités (sauts, dash, glide), cosmétiques/collectors (fps, wireframe, vortexFloor, cameraZoom), boîte cadeau.
+- Prix remisables par l'upgrade d'antenne "Négociation" (jusqu'à -50 %). La boîte cadeau et les upgrades d'antenne elles-mêmes n'en profitent pas.
 
-### Shop
-- **Tab** : ouvre le shop principal (upgrades idle — sauts, dash, cubes, cosmétiques).
-- Shop runner : accessible via le NPC Directeur en level7 → "Améliorations".
+### Améliorations d'antenne (antenne → carte "Améliorations")
+- **Transmission** (+10 % de data par transmission), **Réception** (+10 % de jauge par niveau), **Négociation** (-5 % sur le shop principal par niveau, plafond -50 %, 10 niveaux max), **Veille** (plafond de récolte hors ligne, +10 %/niveau, 10 niveaux max).
+- Prix : `base × 1.6^niveau`. Réception et Transmission sans plafond ; Négociation et Veille plafonnées à 10 niveaux.
+
+### Récolte hors ligne
+- Au retour (`applyLoad` dans saveManager.js) : 20 % de jauge récupérée par heure d'absence, plafonné par l'upgrade d'antenne "Veille".
+
+### Shop runner
+- Accessible via le NPC Directeur en level7 → "Améliorations". Économie séparée des upgrades ci-dessus, indexée sur `peakData`.
 
 ---
 
@@ -102,9 +109,39 @@ export function swapTrees() { }  // peut être vide
 ### Mini-jeux existants
 
 **Runner** (levels techno — index 7)
-- Course sur circuit, plusieurs tours, near-miss combo.
-- Revenus passifs calculés d'après les records.
-- Accès via NPC Directeur (level 6), pas de portail direct.
+- Course sur circuit, near-miss combo. Un circuit par level à terme, dans l'esprit du level.
+- **Durée = durée du morceau du circuit.** Le chrono est lu sur l'horloge audio (`audioManager.getCurrentTime()`), jamais sur un `dt` accumulé : `dt` est clampé à 50 ms par frame dans main.js et décroche du morceau. Repli sur `duration` du circuit si l'audio ne démarre pas.
+- Accès via NPC Directeur, pas de portail direct. Présent sur level1, level5, level7 et level4 ; prévu au levelAntenna avec tous les circuits découverts.
+
+**Ajouter un circuit** — tout passe par `minigames/runner/circuits.js` (aucun import THREE, pour que director/levelManager/saveManager l'importent à bas coût) :
+1. Une entrée dans `CIRCUITS` : `id`, `name`, `audio` (slug de `audio/cues/`), `par`, `duration` de repli.
+2. Une entrée dans `LEVEL_CIRCUIT` (director.js) : index LEVELS[] → id de circuit.
+3. Un `initTrackN`/`disposeTrackN` + son branchement dans `load()`/`unload()` de runner/index.js.
+Le menu du Directeur, les records et la sauvegarde suivent tout seuls.
+
+**Modes de course** — champ `mode` dans `CIRCUITS` :
+- `'laps'` — score = tours accomplis. Obstacles, near-miss, combo. Circuits Neon et Forêt.
+- `'spores'` — score = spores ramassées, disputées avec les adversaires IA (`oceanSpores.js`). Circuit Océan.
+
+**Course aux spores (circuit Océan)**
+- Même distribution de rareté que le champ du level4 : `pickRandomSporeType()` exporté par `minigames/spores.js`. Ce qui est rare là-bas reste rare ici.
+- La rareté détermine la distance à la trajectoire idéale et la hauteur (`TIER_LAT`/`TIER_Y`) : les légendaires demandent de sortir de la route ou de sauter. **Le placement encode la difficulté, pas des obstacles.**
+- Spawn continu avec plafond (`MAX_ACTIVE`), devant le joueur pour qu'il ait toujours une cible.
+- **Trois tours, pas la durée du morceau** (`endLaps: 3`). Trois minutes à tourner sans que rien ne monte, c'est ce qui rendait le circuit interminable. La durée du morceau reste un garde-fou.
+- Quatre adversaires, **sans PointLight** — un halo additif en `MeshBasicMaterial` à la place. Quatre lumières de plus feraient ramer (cf. CLAUDE.md). Élastique symétrique : ils ralentissent aussi quand ils mènent, pour que le peloton reste autour du joueur et que le contact arrive.
+- **Le contact vole des spores.** Dasher dans un adversaire, ou arriver plus vite que lui, lui en prend ; sinon c'est lui qui prend. C'est ce qui donne enfin un rôle au dash.
+- **Tir du joueur** (`F`/`E`, bouton X manette) : touche un adversaire et lui fait lâcher des spores au sol, rattrapables par tout le monde. Le tir ne vole pas directement, il ouvre une opportunité.
+- Les adversaires ramassent aussi, avec un rayon plus petit que celui du joueur.
+- Un tir de la créature éparpille une part de la récolte derrière le joueur, rattrapable quelques secondes. Il ne coûte pas de vitesse — le score n'est pas en tours.
+- La créature **plane devant le joueur** en calant sa vitesse sur la sienne. En orbite lointaine on ne la voyait jamais et les tirs semblaient venir de nulle part. Visée prédictive + cercle d'impact au sol.
+- Retour visuel obligatoire sur tout transfert de spores : flash de l'adversaire, secousse caméra, flash du HUD. Sans ça le vol est invisible.
+- **Récompense : le classement décide combien de spores on emporte, le joueur décide lesquelles.** Sans ce plafond une course rapporterait bien plus de spores que le champ, qui en donne ~2/minute. Les IA ne gardent rien, c'est purement de la course.
+
+**Score et récompense d'une course**
+- Score natif dans l'unité du mode (tours ou spores) + meilleur tour. Records stockés par circuit dans un blob unique (`runner_records`), lus/écrits via `circuits.js`.
+- **Performance normalisée** = `score natif / par` du circuit, plafonnée à `PERF_CAP`. Seule cette valeur alimente l'économie — elle rend comparables des tracés de longueurs très différentes (Neon 378 u, Océan 538 u, Forêt 1206 u) et borne le gain.
+- Gain = `perf × combo × BASE_DATA_RATE × 1.5^dataRateLevel × (1 + RATE_PER_TX × transmissionCount)`. Indexé sur la progression réelle, **jamais sur la fortune** : un gain proportionnel au stock se réalimente lui-même sans fin.
+- `par` est le seul bouton à tourner pour équilibrer un circuit.
 
 **Caverne** (level drum and bass orientale — index 8)
 - Collecte de gemmes pendant 60 secondes.
@@ -112,12 +149,13 @@ export function swapTrees() { }  // peut être vide
 - Reward : `score × candies × 0.015` — plus t'as de candies, plus la grotte rapporte.
 - Entrée par portail depuis le désert (level 5), sortie automatique vers le désert.
 
-**Sphère Rouge — course-poursuite (`minigames/race.js`, NPC transverse)**
+**Sphère Rouge — NPC transverse (npc.js/makeRedBall)**
 - Sonde de reconnaissance envoyée avant la reviabilisation du monde ; mise hors service depuis, elle erre de niveau en niveau. Clé de compréhension du scénario, disséminée à travers les niveaux.
 - Présente sur level1, level4, level3, level2, level6, level5, level9, level7 (indices LEVELS[] 0,1,2,3,4,5,6,7 — voir levelManager.js). Pas encore sur levelAntenna (plateforme trop petite, bound=23 — race.js clampe ses cibles à ±60 indépendamment du bound actif) ni sur runner/level8 cave/levelRestaurant (arènes de mini-jeu fermées).
-- Dialogue (`E`) → mini-jeu : rester dans le cercle qui se déplace/accélère, sinon échec. Réussite → passage au niveau de difficulté suivant + récompense candies.
-- Réplique affichée par niveau : `SPHERE_ROUGE_LINES[levelIndex]` (dialogues.js) — passer `levelIndex` à `makeRedBall(x, z, levelIndex)`. Actuellement placeholder partout sauf level1 ; la progression narrative (ce qu'elle raconte niveau après niveau) reste à écrire.
+- Mini-jeu de course-poursuite (`minigames/race.js`, dialogue `E` → rester dans le cercle qui se déplace/accélère, sinon échec) : ne se déclenche que sur **level4 et level2** (`RACE_ENABLED_LEVELS = [1, 3]`, npc.js). Sur les autres niveaux elle parle mais ne lance rien. Réussite → passage au niveau de difficulté suivant + récompense candies.
+- Réplique affichée par niveau : `SPHERE_ROUGE_LINES[levelIndex]` (dialogues.js) — passer `levelIndex` à `makeRedBall(x, z, levelIndex)`. Actuellement placeholder partout sauf level1/level4/level3/level2 ; la progression narrative (ce qu'elle raconte niveau après niveau) reste à écrire.
 - `idle.js` : `markSphereLoreSeen(idx)` / `getSphereLoreStage()` trackent quels niveaux ont déjà été "racontés" (persisté dans la sauvegarde), pour gater du contenu futur (ex. révélation finale).
+- **level6 (index 4) fait exception** : un morceau important du lore y est révélé, donc le dialogue linéaire habituel est remplacé par un vrai échange avec prompt (`npc.customOpen`, assigné dans level6.js) plutôt que le comportement par défaut d'`openDialogue()`. Logique de rendu dans `sphereRouge.js` (menu à boutons façon director.js) : affiche le texte de `SPHERE_ROUGE_LINES[4]` (dialogues.js), puis un choix Oui/Non — les deux mènent à la même réplique ("On en reparle."), c'est la question qui compte, pas la réponse du joueur.
 
 **Memory** (level2 — Espace) : séquence à reproduire.
 **Libérer les petits êtres captifs** (level2 — Espace) : interaction/collecte dans le niveau.

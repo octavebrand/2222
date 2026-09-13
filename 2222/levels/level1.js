@@ -10,7 +10,18 @@ import { spawnPriest, removePriest } from '../priest.js';
 import { initSonar, disposeSonar, addSonarTextNodes } from '../minigames/sonar.js';
 import { makeMonolith, makeBuriedSphere, removeVestige } from '../vestiges.js';
 import { makeDirector } from '../director.js';
-import { MONOLOGUES, VESTIGES, SONAR_NODES, SONAR_FIXED } from '../dialogues.js';
+import { MONOLOGUES, VESTIGES, SONAR_NODES, SONAR_FIXED, SONAR_COMPLETION } from '../dialogues.js';
+import { unlockLevel } from '../idle.js';
+import { refreshPortalLocks } from '../portals.js';
+import { getLastMainLevel, currentLevel } from '../levelManager.js';
+import { save } from '../saveManager.js';
+
+// Complétion sonar → débloque le portail vers level4 (LEVELS[1]).
+function _onSonarComplete() {
+  unlockLevel(1);
+  refreshPortalLocks(getLastMainLevel());
+  save(currentLevel);
+}
 
 export const atmosphere = {
   fogColor:     0xFF9977,
@@ -156,6 +167,8 @@ export function load(_scene) {
       { x: 12, z: 42,   text: SONAR_FIXED.level1[2], reward: 600 },
       { x: -20, z: -44, text: SONAR_FIXED.level1[3], reward: 600 },
     ],
+    completion: { text: SONAR_COMPLETION.level1, reward: 600 },
+    onComplete: _onSonarComplete,
   });
   _director = makeDirector(1); // circuit Forêt
 

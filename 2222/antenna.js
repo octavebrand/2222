@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { scene } from './world.js';
 import { npcs } from './npc.js';
-import { getGauge, getGaugeMax, getTransmissionCount, canTransmit, transmit, getSonarCollected } from './idle.js';
+import { getGauge, getGaugeMax, getTransmissionCount, canTransmit, transmit, getSonarCollected,
+         getData, getUpgradePrice, buyUpgrade, upgrades } from './idle.js';
 import { triggerMonologue } from './monologue.js';
 import { openShop } from './shop.js';
 import { enterObservatory } from './levels/levelAntenna.js';
@@ -17,6 +18,7 @@ let _pulse          = 0; // balancement lent de la parabole
 let _time           = 0; // horloge locale — balises
 
 let _dishGroup      = null;
+let _tierGroup      = null; // anneaux de palier — enfant de _dishGroup, reconstruit à chaque achat
 let _beacons        = []; // [{ mat, phase, speed }]
 let _emissionPulses = []; // [{ mesh, from, to, t, speed }] — le signal qui monte vers le foyer
 
@@ -178,11 +180,43 @@ function _makeDish(g) {
     _emissionPulses.push({ mesh: dot, from, to: new THREE.Vector3(0, APEX_H, 0), t: i / PULSES, speed: 0.3 + i * 0.04 });
   }
 
+  // Les anneaux de palier vivent dans le repère de la parabole : ils suivent
+  // l'inclinaison et le balayage, et s'empilent le long de l'axe du foyer.
+  _tierGroup = new THREE.Group();
+  dishGroup.add(_tierGroup);
+
   dishGroup.rotation.x = Math.PI * 0.30; // inclinaison — face concave tournée vers le spawn (+Z)
   dishGroup.position.y = DISH_MOUNT_Y;
 
   g.add(dishGroup);
   _dishGroup = dishGroup;
+}
+
+// ── PALIERS VISUELS ───────────────────────────────────────────────────────────
+// Un anneau lumineux dans le cône de la parabole tous les 5 niveaux cumulés
+// d'améliorations d'antenne : l'argent dépensé se voit sur la structure.
+// Les anneaux s'inscrivent dans le cône des faisceaux (rayon R*0.9 à la base,
+// nul au foyer), donc ils épousent la silhouette au lieu de la déborder.
+const TIER_EVERY = 5;
+const TIER_MAX   = 6;
+
+function _refreshTiers() {
+  if (!_tierGroup) return;
+  _tierGroup.children.forEach(c => c.geometry.dispose());
+  _tierGroup.clear();
+
+  const total = upgrades.antTxLevel + upgrades.antSignalLevel
+              + upgrades.antShopDiscountLevel + upgrades.offlineCapLevel;
+  const tiers = Math.min(TIER_MAX, Math.floor(total / TIER_EVERY));
+
+  for (let i = 1; i <= tiers; i++) {
+    const h    = 1.2 + i * 0.85;
+    const r    = 5.85 * (7.2 - h) / 7.1;
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(r, 0.07, 6, 32), _mat.panel);
+    ring.rotation.x = Math.PI / 2;
+    ring.position.y = h;
+    _tierGroup.add(ring);
+  }
 }
 
 export function makeAntenna(x, z) {
@@ -193,6 +227,7 @@ export function makeAntenna(x, z) {
   _makeBase(_group);
   _makeSupport(_group);
   _makeDish(_group);
+  _refreshTiers();
 
   _group.position.set(x, 0, z);
   scene.add(_group);
@@ -222,6 +257,7 @@ export function removeAntenna() {
   });
   _group          = null;
   _dishGroup      = null;
+  _tierGroup      = null;
   _beacons        = [];
   _emissionPulses = [];
   const i = npcs.indexOf(_npc);
@@ -318,7 +354,7 @@ function _buildOverlay() {
       transition: width .3s ease;
     }
     #antenna-grid {
-      display: grid; grid-template-columns: repeat(2, 136px);
+      display: grid; grid-template-columns: repeat(3, 136px);
       gap: 14px; justify-content: center;
       margin-bottom: 10px;
     }
@@ -404,6 +440,38 @@ function _buildOverlay() {
       margin-top: 18px;
     }
     #antenna-journal-reader-back:hover { color: rgba(170,238,255,0.5); }
+    #antenna-upgrades { display: none; }
+    #antenna-upgrades-list {
+      max-width: 380px; max-height: 300px; overflow-y: auto;
+      margin: 0 auto 18px; text-align: left;
+    }
+    .au-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 12px 14px; margin-bottom: 6px;
+      background: rgba(170,238,255,0.05);
+      border: 1px solid rgba(170,238,255,0.14);
+      border-radius: 4px;
+      cursor: pointer;
+      transition: border-color .2s, background .2s, opacity .2s;
+    }
+    .au-row:hover { border-color: rgba(170,238,255,0.5); background: rgba(170,238,255,0.1); }
+    .au-row--disabled { opacity: 0.4; cursor: default; }
+    .au-row--disabled:hover { border-color: rgba(170,238,255,0.14); background: rgba(170,238,255,0.05); }
+    .au-row--maxed { cursor: default; }
+    .au-main { display: flex; flex-direction: column; gap: 4px; }
+    .au-name   { font-size: 11px; letter-spacing: .08em; color: rgba(170,238,255,0.85); }
+    .au-effect { font-size: 9px;  letter-spacing: .04em; color: rgba(170,238,255,0.45); }
+    .au-price  { font-size: 10px; letter-spacing: .05em; color: rgba(170,238,255,0.6); white-space: nowrap; }
+    #antenna-upgrades-back {
+      font-size: 9px; letter-spacing: .5em;
+      color: rgba(170,238,255,0.2);
+      cursor: pointer;
+      text-transform: uppercase;
+      display: block;
+    }
+    #antenna-upgrades-back:hover { color: rgba(170,238,255,0.5); }
+    body.font-press .au-row  { font-size: 6px !important; }
+    body.font-press #antenna-upgrades-back { font-size: 6px !important; }
     #antenna-close {
       font-size: 9px; letter-spacing: .5em;
       color: rgba(170,238,255,0.2);
@@ -446,16 +514,19 @@ function _buildOverlay() {
       <div id="antenna-grid">
         <div class="a-card" id="antenna-card-tx">
           <svg width="56" height="56" viewBox="0 0 44 44" fill="none">
-            <path d="M22 34 L22 16" stroke="rgba(170,238,255,0.85)" stroke-width="1.5" stroke-linecap="round"/>
-            <path d="M14 20 Q22 8 30 20" stroke="rgba(170,238,255,0.7)" stroke-width="1.3" fill="none" stroke-linecap="round"/>
-            <path d="M10 24 Q22 4 34 24" stroke="rgba(170,238,255,0.4)" stroke-width="1.1" fill="none" stroke-linecap="round"/>
+            <circle cx="22" cy="31" r="2.3" fill="rgba(170,238,255,0.9)"/>
+            <path d="M17.1 26.1 A7 7 0 0 1 26.9 26.1"    stroke="rgba(170,238,255,0.85)" stroke-width="1.5" fill="none" stroke-linecap="round"/>
+            <path d="M12.8 21.8 A13 13 0 0 1 31.2 21.8"  stroke="rgba(170,238,255,0.55)" stroke-width="1.4" fill="none" stroke-linecap="round"/>
+            <path d="M8.6 17.6 A19 19 0 0 1 35.4 17.6"   stroke="rgba(170,238,255,0.3)"  stroke-width="1.3" fill="none" stroke-linecap="round"/>
           </svg>
           <div class="a-card-label" id="antenna-btn-tx">Transmettre</div>
         </div>
         <div class="a-card a-card-shop" id="antenna-card-shop">
-          <svg width="56" height="56" viewBox="0 0 44 44" fill="none">
-            <polygon points="22,7 34,13 34,29 22,35 10,29 10,13" stroke="rgba(255,220,150,0.6)" stroke-width="1.2" fill="none"/>
-            <circle cx="22" cy="21" r="2.4" fill="rgba(255,220,150,0.6)"/>
+          <svg width="52" height="52" viewBox="0 0 44 44" fill="none">
+            <rect x="8"    y="8"    width="12.5" height="12.5" rx="1.5" stroke="rgba(255,220,150,0.55)" stroke-width="1.3"/>
+            <rect x="23.5" y="8"    width="12.5" height="12.5" rx="1.5" stroke="rgba(255,220,150,0.55)" stroke-width="1.3"/>
+            <rect x="8"    y="23.5" width="12.5" height="12.5" rx="1.5" stroke="rgba(255,220,150,0.55)" stroke-width="1.3"/>
+            <rect x="23.5" y="23.5" width="12.5" height="12.5" rx="1.5" stroke="rgba(255,220,150,0.9)" stroke-width="1.3" fill="rgba(255,220,150,0.16)"/>
           </svg>
           <div class="a-card-label">Shop</div>
         </div>
@@ -475,6 +546,18 @@ function _buildOverlay() {
           </svg>
           <div class="a-card-label">Observatoire</div>
         </div>
+        <div class="a-card" id="antenna-card-upgrades">
+          <svg width="54" height="54" viewBox="0 0 44 44" fill="none">
+            <circle cx="22" cy="7.5" r="2.1" fill="rgba(170,238,255,0.95)"/>
+            <path d="M9.5 20.6 L22 9.2"  stroke="rgba(170,238,255,0.55)" stroke-width="1.2" stroke-linecap="round"/>
+            <path d="M34.5 20.6 L22 9.2" stroke="rgba(170,238,255,0.55)" stroke-width="1.2" stroke-linecap="round"/>
+            <ellipse cx="22" cy="22" rx="14" ry="3.1" stroke="rgba(170,238,255,0.85)" stroke-width="1.4"/>
+            <path d="M8 22 Q22 31 36 22" stroke="rgba(170,238,255,0.6)"  stroke-width="1.3" fill="none"/>
+            <path d="M22 26.5 L22 35"    stroke="rgba(170,238,255,0.5)"  stroke-width="1.2" stroke-linecap="round"/>
+            <path d="M15.5 35.5 L28.5 35.5" stroke="rgba(170,238,255,0.5)" stroke-width="1.3" stroke-linecap="round"/>
+          </svg>
+          <div class="a-card-label">Améliorations</div>
+        </div>
       </div>
 
       <div id="antenna-journal">
@@ -485,6 +568,11 @@ function _buildOverlay() {
           <span id="antenna-journal-reader-back">← retour</span>
         </div>
         <span id="antenna-journal-back">← retour</span>
+      </div>
+
+      <div id="antenna-upgrades">
+        <div id="antenna-upgrades-list"></div>
+        <span id="antenna-upgrades-back">← retour</span>
       </div>
 
       <span id="antenna-close">· fermer ·</span>
@@ -510,7 +598,59 @@ function _buildOverlay() {
     _closeOverlay();
     enterObservatory();
   });
+  document.getElementById('antenna-card-upgrades').addEventListener('click', _openUpgrades);
+  document.getElementById('antenna-upgrades-back').addEventListener('click', _closeUpgrades);
   document.getElementById('antenna-close').addEventListener('click', _closeOverlay);
+}
+
+// ── AMÉLIORATIONS ─────────────────────────────────────────────────────────────
+function _formatPrice(n) { return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ' '); }
+
+const ANTENNA_UPGRADES = [
+  { id: 'antTxLevel',           name: 'Transmission', effect: lvl => `+${lvl * 10}% de data par envoi` },
+  { id: 'antSignalLevel',       name: 'Réception',    effect: lvl => `+${lvl * 10}% de signal capté` },
+  { id: 'antShopDiscountLevel', name: 'Négociation',  effect: lvl => `-${Math.min(50, lvl * 5)}% sur le shop` },
+  { id: 'offlineCapLevel',      name: 'Veille',       effect: lvl => `Plafond hors ligne : ${lvl * 10}%` },
+];
+
+function _addUpgradeRow(list, def) {
+  const lvl     = upgrades[def.id];
+  const price   = getUpgradePrice(def.id);
+  const maxed   = !Number.isFinite(price);
+  const afford  = getData() >= price;
+  // Affiche l'effet du niveau qu'on est en train d'acheter, pas celui déjà acquis
+  // — sinon la ligne annonce "+0%" au moment même où on paie pour du "+10%".
+  const effect  = maxed ? def.effect(lvl) : def.effect(lvl + 1);
+  const row = document.createElement('div');
+  row.className = 'au-row' + (maxed ? ' au-row--maxed' : !afford ? ' au-row--disabled' : '');
+  row.innerHTML = `
+    <div class="au-main">
+      <span class="au-name">${def.name}</span>
+      <span class="au-effect">${effect}</span>
+    </div>
+    <span class="au-price">${maxed ? 'max' : _formatPrice(price)}</span>
+  `;
+  if (!maxed && afford) {
+    row.addEventListener('click', () => {
+      if (!buyUpgrade(def.id)) return;
+      _refreshTiers(); // la structure grandit sous les yeux du joueur, menu encore ouvert
+      _openUpgrades();
+    });
+  }
+  list.appendChild(row);
+}
+
+function _openUpgrades() {
+  const list = document.getElementById('antenna-upgrades-list');
+  list.innerHTML = '';
+  ANTENNA_UPGRADES.forEach(def => _addUpgradeRow(list, def));
+  document.getElementById('antenna-grid').style.display     = 'none';
+  document.getElementById('antenna-upgrades').style.display = 'block';
+}
+
+function _closeUpgrades() {
+  document.getElementById('antenna-upgrades').style.display = 'none';
+  document.getElementById('antenna-grid').style.display     = 'grid';
 }
 
 function _addJournalRow(list, tag, tagClass, text) {
@@ -600,7 +740,8 @@ function _refreshOverlay() {
 function _openOverlay() {
   if (_overlayEl?.style.display === 'flex') { _closeOverlay(); return; }
   _buildOverlay();
-  _closeJournal(); // toujours rouvrir sur la grille principale, pas sur le journal
+  _closeJournal();   // toujours rouvrir sur la grille principale, pas sur le journal
+  _closeUpgrades();  // ni sur le panneau d'améliorations
   _refreshOverlay();
   _overlayEl.style.display = 'flex';
 }

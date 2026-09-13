@@ -13,7 +13,18 @@ import { makeDirector } from '../director.js';
 import { scatterRocks, scatterGrass,
          scatterAmphoras, scatterFilaments,
          scatterSeaweed, scatterBubbles, scatterPlankton } from '../vegetation.js';
-import { MONOLOGUES, VESTIGES, SONAR_NODES, SONAR_FIXED } from '../dialogues.js';
+import { MONOLOGUES, VESTIGES, SONAR_NODES, SONAR_FIXED, SONAR_COMPLETION } from '../dialogues.js';
+import { unlockLevel } from '../idle.js';
+import { refreshPortalLocks } from '../portals.js';
+import { getLastMainLevel, currentLevel } from '../levelManager.js';
+import { save } from '../saveManager.js';
+
+// Complétion sonar → débloque le portail vers level3 (LEVELS[2]).
+function _onSonarComplete() {
+  unlockLevel(2);
+  refreshPortalLocks(getLastMainLevel());
+  save(currentLevel);
+}
 
 // ── HAUTEUR LOCALE — ville engloutie ─────────────────────────────────────────
 function H4(x, z) {
@@ -244,6 +255,8 @@ export function load(_scene) {
       { x:  40, z:  30, text: SONAR_FIXED.level4[2], reward: 600 },
       { x: -25, z: -40, text: SONAR_FIXED.level4[3], reward: 600 },
     ],
+    completion: { text: SONAR_COMPLETION.level4, reward: 600 },
+    onComplete: _onSonarComplete,
   });
   addSonarTextNodes(SONAR_NODES.level4);
   _sphereNPC = makeBuriedSphere(-12, 18, H4, VESTIGES.l4_sphere);

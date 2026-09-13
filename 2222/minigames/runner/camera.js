@@ -105,7 +105,7 @@ export function initRaceCamera(camera, theme = 0) {
 // playerPos   : THREE.Vector3 of player world position
 // facingYaw   : player heading angle in radians (world space)
 // vehicleAboveGround : height of player above ground (for camera lift during jumps)
-export function updateRaceCamera(camera, dt, speed, playerPos, facingYaw, vehicleAboveGround = 0) {
+export function updateRaceCamera(camera, dt, speed, playerPos, facingYaw, vehicleAboveGround = 0, shake = 0) {
   const dynMax = 42 + upgrades.runnerSpeed * 4;
   const t = Math.max(0, Math.min(1, (speed - SPEED_MIN) / (dynMax - SPEED_MIN)));
 
@@ -118,9 +118,16 @@ export function updateRaceCamera(camera, dt, speed, playerPos, facingYaw, vehicl
   _targetPos.y += 1.0 + vehicleAboveGround * 0.5;
 
   camera.position.copy(_camPos);
+  if (shake > 0) {
+    const a = shake * shake * 1.1;
+    camera.position.x += (Math.random() - 0.5) * a;
+    camera.position.y += (Math.random() - 0.5) * a;
+    camera.position.z += (Math.random() - 0.5) * a;
+  }
   camera.lookAt(_targetPos);
 
-  const tgtFov = FOV_BASE + t * (FOV_MAX - FOV_BASE);
+  // Le coup de FOV sur un choc se lit mieux que la secousse seule
+  const tgtFov = FOV_BASE + t * (FOV_MAX - FOV_BASE) + shake * 7;
   _currentFov += (tgtFov - _currentFov) * Math.min(dt * 4, 1);
   camera.fov   = _currentFov;
   camera.updateProjectionMatrix();

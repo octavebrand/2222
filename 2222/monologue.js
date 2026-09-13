@@ -103,8 +103,11 @@ function _next() {
   _show(_queue.shift());
 }
 
-// key → already shown (survives level transitions, not page reloads)
+// key → already shown. Persisté dans la save (saveManager.js) pour qu'une voix
+// off lue une fois ne rejoue jamais, même après "Continuer".
 const _seen = new Set();
+export function getSeenMonologues()     { return [..._seen]; }
+export function initSeenMonologues(arr) { _seen.clear(); for (const k of arr ?? []) _seen.add(k); }
 
 export function triggerMonologue(text, key) {
   if (key) {

@@ -358,6 +358,15 @@ function _randomType() {
   for (const t of SPORE_TYPES) { r -= t.weight; if (r <= 0) return t.id; }
   return 0;
 }
+// Utilisés par la course du circuit Océan : même distribution de rareté que le
+// champ, et ajout à l'inventaire sans flash (l'écran de fin de course l'annonce).
+export function pickRandomSporeType() { return _randomType(); }
+export function grantSpore(typeId) {
+  if (!SPORE_TYPES[typeId]) return;
+  _inventory[typeId] = (_inventory[typeId] || 0) + 1;
+  _saveInv();
+}
+
 function _spawnSpore(typeId) {
   const t    = SPORE_TYPES[typeId];
   const x    = rr(-60, 60), z = rr(-60, 60);

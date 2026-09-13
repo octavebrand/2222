@@ -2,73 +2,54 @@ import { renderer, scene, camera, H, rr, isFreeSpot, occupiedPositions } from '.
 import { updateDayNight, clouds, ambLight }      from './sky.js';
 import { movePlayer, applyCamera,
          animatePlayerBob, getPlayer,
-         setGameStarted, setVelocityY,
+         setGameStarted, setVelocityY, gameStarted,
          updateGamepadMenuNav }                  from './player.js';
-import { triggerMonologue, updateMonologue } from './monologue.js';
+import { triggerMonologue, updateMonologue, initSeenMonologues } from './monologue.js';
 import { updateNPCProximity, updateNPCs,
          danceMode,
          openDialogueRaw, closeDialogue }        from './npc.js';
 import { updateStreaks }                          from './streaks.js';
 import { loadLevel, nextLevel, prevLevel, currentLevel, getLastMainLevel } from './levelManager.js';
-import { spawnAllPortals, updatePortals, setActiveLevel as _setActiveLevel,
-         refreshPortalLocks, getLockedPortalHint } from './portals.js';
+import { spawnAllPortals, updatePortals, setActiveLevel as _setActiveLevel } from './portals.js';
 import { updateLevel2 }                                  from './levels/level2.js';
 import { animateBirds, animateMoutons }                  from './levels/level3.js';
 import { animateMedusas, animateFilaments,
          animateOceanFloor }                             from './levels/level4.js';
 import { updateSpores, FARM_POS }                        from './minigames/spores.js';
+import { updateSporeRain }                               from './minigames/sporeRain.js';
 import { animateCity, animatePetals, updateRestaurantDoor } from './levels/level5.js';
 import { animateDesert, updateDesertQuest }              from './levels/level6.js';
 import { animateIsland }                                 from './levels/level9.js';
 import { animateRunner, isRaceOver }                     from './minigames/runner/index.js';
 import { animateCave8 }                                  from './levels/level8.js';
 import { animate as animateAntenna, exitObservatory }   from './levels/levelAntenna.js';
-import { animate as animateNeon }                        from './levels/level7.js';
 import { animate as animateRestaurant }                  from './levels/levelRestaurant.js';
 import { triggerPulse, updateSonar }                     from './minigames/sonar.js';
 import { updateBeat, beatSin }                   from './beat.js';
 import { cueManager }                            from './audio/CueManager.js';
 import { animateVegetation }                     from './vegetation.js';
-import { getData, getMultiplicateur, getMultiplierTimer, getRunnerBonus, updateIdle,
-         upgrades, resetGame, unlockLevel, initUnlockedLevels,
+import { getData, getMultiplicateur, getMultiplierTimer, updateIdle,
+         upgrades, resetGame, initUnlockedLevels,
          getSporeMultiplier, getSporeMultTimer,
          getSpeedBuff, getSpeedBuffTimer,
          getJumpBuff, getJumpBuffTimer,
          markLevelVisited, getVisitedLevels,
-         getGauge, getGaugeMax, getTransmissionCount, isShopOpen, isObservatoryOpen }  from './idle.js';
-import { updateFactories, restoreFactories, resetFactories } from './factories.js';
+         getGauge, getGaugeMax, getTransmissionCount, isShopOpen, isObservatoryOpen, showFlash, addDataFlat }  from './idle.js';
 import { initShop, openShop, closeShop }             from './shop.js';
 import { initRunnerShop, closeRunnerShop, isRunnerShopOpen } from './minigames/runner/shop.js';
 import { hasSave, loadSave, applyLoad, save, deleteSave,
          setExplorationMode, isExplorationMode }       from './saveManager.js';
+import { MISC, MONOLOGUES } from './dialogues.js';
+import { tickWorldClock, resetWorldTime } from './worldClock.js';
 
 window._renderer  = renderer;
 window._loadLevel = loadLevel;
 
-// ── DÉBLOCAGE PORTAILS ────────────────────────────────────────────────────────
-const _LEVEL_NAMES = ['forêt', 'espace', 'madère', 'abysses', 'piscine', 'ville', 'île', 'neon'];
-
-function _onTryUnlock(targetLevel, price) {
-  const name   = _LEVEL_NAMES[targetLevel] ?? `niveau ${targetLevel + 1}`;
-  const fmtPx  = price.toLocaleString('fr-FR');
-  openDialogueRaw('portail',
-    `<em>${name}</em> — ${fmtPx} DATA<br><br>` +
-    `<button onclick="window._portalYes(${targetLevel})">oui</button>` +
-    `&nbsp;&nbsp;<button onclick="window._portalNo()">non</button>`
-  );
+// ── PORTAIL VERROUILLÉ — déblocage narratif (scan sonar de la zone), pas de prix ─
+function _onLockedPortal() {
+  openDialogueRaw('portail', MISC.portalLockedHint);
+  setTimeout(closeDialogue, 2200);
 }
-
-window._portalYes = (targetLevel) => {
-  if (unlockLevel(targetLevel)) {
-    refreshPortalLocks(getLastMainLevel());
-    save(currentLevel);
-    closeDialogue();
-  } else {
-    openDialogueRaw('portail', 'données insuffisantes');
-    setTimeout(closeDialogue, 2200);
-  }
-};
-window._portalNo = () => closeDialogue();
 
 // ── ÉCRAN D'ACCUEIL ───────────────────────────────────────────────────────────
 const introEl   = document.getElementById('intro-screen');
@@ -99,7 +80,7 @@ function _updateLevelDots() {
     if (_pendingMode === 'exploration') {
       clickable = true;
     } else if (_pendingMode === 'new') {
-      clickable = level === 0 || level === 10;
+      clickable = level === 0 || level === 9;
     } else if (_pendingMode === 'continue' && _saved) {
       const visited  = _saved.visitedLevels  ?? _saved.unlockedLevels ?? [0];
       clickable = visited.includes(level) || level === 0;
@@ -157,7 +138,7 @@ function _applyCRT(on) {
 if (_crtMode) _applyCRT(true);
 _updateCRTBtn();
 
-function _startGame(levelIndex, savedLevelCounts = null) {
+function _startGame(levelIndex) {
   introEl.style.display = 'none';
   setGameStarted();
   markLevelVisited(levelIndex);
@@ -193,7 +174,6 @@ function _startGame(levelIndex, savedLevelCounts = null) {
     _NPC_POSITIONS.forEach(p => occupiedPositions.push(p));
     spawnAllPortals(scene, H, rr, isFreeSpot, occupiedPositions);
     _setActiveLevel(currentLevel, getLastMainLevel());  // applique couleurs/locks après spawn
-    if (savedLevelCounts) restoreFactories(savedLevelCounts);
   });
 }
 
@@ -231,23 +211,27 @@ document.querySelectorAll('.level-dot').forEach(dot => {
   dot.addEventListener('click', () => {
     const index = parseInt(dot.dataset.level);
     if (_pendingMode === 'continue') {
-      if (_saved) applyLoad(_saved);
-      _startGame(index, _saved?.levels ?? {});
+      const harvest = _saved ? applyLoad(_saved) : null;
+      _startGame(index);
+      if (harvest?.pct > 0) showFlash(MISC.offlineHarvest(harvest.pct, harvest.capPct), true);
     } else if (_pendingMode === 'exploration') {
       setExplorationMode(true);
       resetGame();
-      resetFactories();
+      resetWorldTime();
+      initSeenMonologues([]);
       _startGame(index);
       _applyExplorationPreset();
     } else {
       deleteSave();
       resetGame();
-      resetFactories();
+      resetWorldTime();
+      initSeenMonologues([]);
       _startGame(index);
       // DEV TEMPORAIRE — à retirer avant mise en prod : évite de reprogresser à chaque test
       upgrades.extraJumps        = 10;
       upgrades.dashCooldownLevel = 10;
       upgrades.glide             = true;
+      addDataFlat(10000);
     }
   });
 });
@@ -273,12 +257,9 @@ window.addEventListener('keydown', e => {
   if (e.code === 'BracketLeft')  prevLevel();
   if (e.code === 'BracketRight') nextLevel();
 
-  if (e.code === 'KeyE') {
-    const nearNPC = document.getElementById('proximity-hint')?.classList.contains('visible');
-    if (!nearNPC) {
-      const p = getPlayer().position;
-      triggerPulse(p.x, p.z);
-    }
+  if (e.code === 'KeyQ' && !e.repeat) {
+    const p = getPlayer().position;
+    triggerPulse(p.x, p.z);
   }
 });
 
@@ -288,8 +269,14 @@ let prevT         = 0;
 let prevDanceMode = false;
 let _prevLevel    = -1;
 let _gpSelectWas  = false;
+let _gaugeFullSince = null; // horloge (s) à laquelle la jauge est passée à 100% — délai avant le hint pour laisser le monologue du node en cours se terminer
 
-setInterval(() => { if (!isExplorationMode()) save(currentLevel); }, 30_000);
+// gameStarted : sans ce garde, une session laissée sur le menu d'accueil
+// écrasait la save avec l'état vide de démarrage.
+function _autoSave() { if (gameStarted && !isExplorationMode()) save(currentLevel); }
+setInterval(_autoSave, 30_000);
+window.addEventListener('beforeunload', _autoSave);
+document.addEventListener('visibilitychange', () => { if (document.hidden) _autoSave(); });
 
 function loop(t) {
   requestAnimationFrame(loop);
@@ -300,13 +287,13 @@ function loop(t) {
   if (currentLevel !== _prevLevel) { _prevLevel = currentLevel; _updateFilter(); }
 
   updateIdle(dt);
+  tickWorldClock(dt);
   updateMonologue(dt);
-  updateFactories(dt, now);
   updateBeat(dt);
   cueManager.update(dt);
 
   updateGamepadMenuNav(dt);
-  if (currentLevel !== 8) movePlayer(dt);
+  if (currentLevel !== 7) movePlayer(dt);
 
   const _gp    = [...(navigator.getGamepads?.() ?? [])].find(g => g?.connected) ?? null;
   const gpSel  = !!(_gp?.buttons[8]?.pressed);
@@ -331,25 +318,24 @@ function loop(t) {
   prevDanceMode = danceMode;
 
   const playerPos = getPlayer().position;
-  updatePortals(playerPos, currentLevel, (levelIndex) => { markLevelVisited(levelIndex); loadLevel(levelIndex); }, _onTryUnlock, dt);
+  updatePortals(playerPos, currentLevel, (levelIndex) => { markLevelVisited(levelIndex); loadLevel(levelIndex); }, _onLockedPortal, dt);
   // Indices 1 et 3 inversés après swap level2/level4 :
   if (currentLevel === 1) { animateMedusas(now); animateFilaments(); animateOceanFloor(now); updateSpores(dt, playerPos); updateSonar(dt, playerPos.x, playerPos.z, playerPos.y); }  // level4.js à l'index 1
   if (currentLevel === 3) { updateLevel2(dt, playerPos); updateSonar(dt, playerPos.x, playerPos.z, playerPos.y); }  // level2.js à l'index 3
   if (currentLevel === 2) { animateBirds(dt); animateMoutons(dt, now); updateSonar(dt, playerPos.x, playerPos.z, playerPos.y); }
   // Indices 4 et 5 inversés après swap level5/level6 :
-  if (currentLevel === 4) { animateDesert(dt); updateDesertQuest(playerPos); updateSonar(dt, playerPos.x, playerPos.z, playerPos.y); }  // level6.js (piscine) à l'index 4
+  if (currentLevel === 4) { animateDesert(dt); updateDesertQuest(playerPos); updateSporeRain(dt, playerPos); updateSonar(dt, playerPos.x, playerPos.z, playerPos.y); }  // level6.js (désert) à l'index 4
   if (currentLevel === 5) { animateCity(dt, now); animatePetals(dt, now); updateSonar(dt, playerPos.x, playerPos.z, playerPos.y); updateRestaurantDoor(dt, playerPos); }          // level5.js (ville) à l'index 5
   updateNPCs(dt, now, playerPos);
   updateNPCProximity();
 
   if (currentLevel === 0) updateSonar(dt, playerPos.x, playerPos.z, playerPos.y);
-  if (currentLevel === 8) { animateRunner(dt, now); if (isRaceOver) loadLevel(getLastMainLevel()); }
-  if (currentLevel === 7) animateNeon(dt);
-  if (currentLevel === 9) animateCave8(getPlayer(), setVelocityY, dt);
-  if (currentLevel === 10) animateAntenna(dt);
-  if (currentLevel === 11) animateRestaurant(dt, now);
+  if (currentLevel === 7) { animateRunner(dt, now); if (isRaceOver) loadLevel(getLastMainLevel()); }
+  if (currentLevel === 8) animateCave8(getPlayer(), setVelocityY, dt);
+  if (currentLevel === 9) animateAntenna(dt);
+  if (currentLevel === 10) animateRestaurant(dt, now);
 
-  if (currentLevel !== 9 && currentLevel !== 10 && currentLevel !== 11) {
+  if (currentLevel !== 8 && currentLevel !== 9 && currentLevel !== 10) {
     updateDayNight(dt);
     ambLight.intensity *= 0.65;
   }
@@ -366,16 +352,17 @@ function loop(t) {
   const _tc = getTransmissionCount();
   document.getElementById('gauge-fill-bar').style.width = `${Math.min(100, (_g / _gm) * 100).toFixed(1)}%`;
   document.getElementById('gauge-label').textContent    = _tc >= 10 ? '✓' : '';
+  if (_g >= _gm) {
+    if (_gaugeFullSince === null) _gaugeFullSince = now;
+    if (now - _gaugeFullSince >= 3 && currentLevel !== 9) triggerMonologue(MONOLOGUES.gauge_full, 'gauge_full');
+  } else {
+    _gaugeFullSince = null;
+  }
   const multi   = getMultiplicateur();
   const mtime   = getMultiplierTimer();
   const multiEl = document.getElementById('multi-display');
   if (multi > 1) { multiEl.textContent = `×${multi}  ·  ${Math.ceil(mtime)}s`; multiEl.style.display = ''; }
   else           { multiEl.style.display = 'none'; }
-  const rb      = getRunnerBonus();
-  const rbEl    = document.getElementById('runner-bonus');
-  if (rb > 0) { rbEl.textContent = `+${Math.round(rb * 100)}%`; rbEl.style.display = ''; }
-  else        { rbEl.style.display = 'none'; }
-
   const _fmtBuff = s => s >= 3600 ? `${Math.floor(s/3600)}h${Math.floor((s%3600)/60)}m`
                       : s >= 60   ? `${Math.floor(s/60)}m${Math.ceil(s%60)}s`
                       :             `${Math.ceil(s)}s`;
@@ -391,7 +378,7 @@ function loop(t) {
 
   updateStreaks(dt);
   document.getElementById('crosshair').style.display = upgrades.fps === 2 ? 'block' : 'none';
-  if (currentLevel !== 8) applyCamera(dt);
+  if (currentLevel !== 7) applyCamera(dt);
   renderer.render(scene, camera);
 }
 

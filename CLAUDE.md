@@ -10,8 +10,9 @@ Album-jeu : chaque morceau = un niveau. Techno/trance → circuits de course (ru
 2222/
   main.js          — boucle principale, clavier, import de tout
   world.js         — renderer, scene, camera, fog, H(), mat(), rr(), rp(), enableShadows(), occupiedPositions, isFreeSpot(), registerExclusionZone(), BOUND=72
-  sky.js           — cycle jour/nuit, sun (DirectionalLight, castShadow=true), CYCLE, dayTime
-  idle.js          — économie candies, upgrades, buyUpgrade(), addCandies(), shop Tab
+  sky.js           — cycle jour/nuit VISUEL (dayTime, lockDayTime/setDayTime = mise en scène par niveau), CYCLE, sun (DirectionalLight, castShadow=true)
+  worldClock.js    — horloge globale (worldTime), jamais figée par lockDayTime, base du futur calendrier déterministe. tickWorldClock() en boucle, restoreWorldTime() avance pendant l'absence (1h réelle = 1 jour de jeu)
+  idle.js          — économie data/gauge, upgrades, buyUpgrade(), addData(), shop Tab
   npc.js           — npcs[], openDialogue(), openDialogueRaw(), closeDialogue(), TALK_DIST=4.5u
   dialogues.js     — TOUT le texte narratif du jeu (voir règle ci-dessous)
   objects.js       — makeTree(), makeColorBall(), makeColumn(), makeTemple(), …
@@ -28,8 +29,9 @@ Album-jeu : chaque morceau = un niveau. Techno/trance → circuits de course (ru
     level7.js      — lobby course, NPC Directeur, décor Mario-kart coloré
   minigames/
     runner/
-      index.js     — boucle de course, physique, near-miss, shield
-      hud.js       — vitesse, laps, combo, shield
+      index.js     — boucle de course, physique, near-miss, shield, chrono (durée du morceau)
+      circuits.js  — catalogue CIRCUITS (par, durée, slug audio) + records. Aucun import THREE
+      hud.js       — chrono, vitesse, laps, combo, shield
       shop.js      — overlay shop runner (ouvert via NPC, Tab pour fermer)
       track.js     — Circuit 0 Neon
       track2.js    — Circuit 1 Forêt
@@ -40,7 +42,7 @@ Album-jeu : chaque morceau = un niveau. Techno/trance → circuits de course (ru
     cues/level{n+1}.js  — time cues par track (optionnels, catch silencieux si absent)
 ```
 
-**Indices LEVELS[] :** 0=level1, 1=level2, …, 6=level7, 7=runner/index.js
+**Indices LEVELS[] :** 0=level1, 1=level4, 2=level3, 3=level2, 4=level6, 5=level5, 6=level9, 7=runner/index.js, 8=level8, 9=levelAntenna, 10=levelRestaurant. `level7.js` existe encore sur le disque mais n'est plus dans `LEVELS[]`. `AUDIO_SLUG[]` (levelManager.js) doit rester aligné index par index sur ce tableau.
 
 ---
 
@@ -97,10 +99,12 @@ Array global dans npc.js. Vidé dans levelManager : `npcs.length = 0`.
 
 ## Économie / Upgrades
 
-- `addCandies(n)` : applique `activeMultiplier × (1 + _runnerBonus)` automatiquement
-- `_runnerBonus` : min(2.0, (record_0 + record_1) × 0.05 × 1.5^bonusPerLapLevel)
-- Consommables (shieldRun, startBoost) : prix = max(plancher, candies × %)
-- `BASE_CANDY_RATE = 5000` × `1.5^candyRateLevel` × combo × speed factor × fractions de tours
+- `addData(n)` remplit la **jauge** ; `addDataFlat(n)` crédite directement la **data**
+- Les courses paient en data (`addDataFlat`), pas en jauge — le plafond de jauge écrêterait le gain
+- Gain de course = `perf × combo × BASE_DATA_RATE × 1.5^dataRateLevel × (1 + 0.35 × transmissionCount)`
+  où `perf = tours / par du circuit`, plafonnée. Jamais indexé sur la fortune
+- Consommables (shieldRun, startBoost) : prix = max(plancher, data × %)
+- Pas de bonus passif post-course — supprimé, ainsi que l'upgrade Bonus Lap
 
 ## NPC Directeur (level7)
 

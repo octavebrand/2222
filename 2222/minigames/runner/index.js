@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { scene, camera, terrainMesh_ } from '../../world.js';
 import { getPlayer } from '../../player.js';
-import { upgrades, addData, getData, getMultiplicateur, setRunnerBonus } from '../../idle.js';
+import { upgrades, addDataFlat, getMultiplicateur, getTransmissionCount } from '../../idle.js';
 import { triggerMonologue } from '../../monologue.js';
 import { MONOLOGUES } from '../../dialogues.js';
 import { setPortalsBlocked, setPortalsVisible } from '../../portals.js';
@@ -10,14 +10,25 @@ import { initTrack,  disposeTrack,  circuitPath,  ROAD_HALF, updateTrackEdges  }
 import { initTrack2, disposeTrack2, circuitPath2, ROAD_HALF2 } from './track2.js';
 import { initTrack4, disposeTrack4, circuitPath4, ROAD_HALF4, updateOceanCreature } from './track4.js';
 import { initRaceCamera, updateRaceCamera, disposeRaceCamera } from './camera.js';
-import { initRaceHUD, updateRaceHUD, disposeRaceHUD, flashHit, flashNearMiss, flashBoost, showRaceResult } from './hud.js';
+import { initRaceHUD, updateRaceHUD, disposeRaceHUD, flashHit, flashNearMiss, flashBoost,
+         flashSteal, flashPickup, showRaceResult } from './hud.js';
 import { initObstacles, updateObstacles, checkCollision, checkBoostMark, disposeObstacles } from './obstacles.js';
+import { getCircuit, submitRecord } from './circuits.js';
+import { initOceanSpores, updateOceanSpores, disposeOceanSpores, scatterSpores,
+         setOpponentCount, getMySpores, getOppCounts, getRank,
+         keepAllowance, showSporeResult, stealFromOpponent, stealFromPlayer,
+         fireShot, updateShots } from './oceanSpores.js';
+import { audioManager } from '../../audio/AudioManager.js';
 
 export const atmosphere = { fogColor: 0x050508, fogNear: 14, fogFar: 48 };
 export function heightFn() { return 0; }
 export function swapTrees() {}
 
-const BASE_DATA_RATE = 5000;
+const BASE_DATA_RATE = 5000;   // gain d'une course pile au niveau du par, sans upgrade
+const RATE_PER_TX    = 0.35;   // +35% de gain par transmission déjà faite (plafonnées à 10)
+const PERF_CAP       = 2.0;    // borne haute de la performance normalisée
+const DUR_GRACE      = 3;      // délai max d'attente du décodage audio avant de retomber sur le repli
+const SHOT_CD        = 1.6;    // recharge du tir (circuit Océan)
 const SPEED_START     = 8;    // plancher absolu — l'upgrade startSpeedLevel s'ajoute par-dessus
 const SPEED_MAX       = 42;   // vitesse de base (sans upgrades)
 const SPEED_K_BOOST   = 0.22;  // accélération avec Z/↑ (asymptotique)
@@ -30,8 +41,10 @@ const SPEED_MIN_BRAKE = SPEED_START;
 const DASH_FORCE    = 26;
 const DASH_FRICTION = 9;
 const DASH_CD       = 0.55;
-const OPP_COLORS    = [0xFF2200, 0x0066FF];
-const OPP_SPEEDS    = [0.84, 0.90];
+const OPP_COLORS    = [0xFF2200, 0x0066FF, 0x00FF99, 0xFFAA00];
+// Nettement sous la vitesse max du joueur : en mode spores il quitte la ligne
+// en permanence, un adversaire à 90% était imbattable.
+const OPP_SPEEDS    = [0.62, 0.68, 0.74, 0.80];
 const JUMP_FORCE    = 8;
 const JUMP_CEIL     = 5.0;   // plafond invisible — évite de s'élever indéfiniment avec multi-sauts
 const GRAVITY_NORM  = -22;
@@ -60,15 +73,28 @@ let _comboCount       = 0;  // near-miss consécutifs sans collision
 let _shieldActive     = false;
 let _lapCount         = 0;
 let _prevLapIdx   = 0;
+let _raceDur      = 0;   // durée de la course = durée du morceau du circuit
+let _durResolved  = false;
+let _audioClock   = false;
+let _raceT        = 0;   // temps de course, aligné sur le morceau
+let _timeLeft     = 0;
+let _lapStartT    = 0;   // _raceT au passage de la ligne, pour le chrono au tour
+let _bestLap      = 0;
+let _sporeMode    = false;
+let _sporeCount   = 0;
+const _vel        = { x: 0, z: 0 };
 let _circuit      = 0;
 let _path         = null;
 let _roadHalf     = ROAD_HALF;
 let _playerLight  = null;
 let _opponents    = [];
-let _oppBumpCd    = 0;
+let _shake        = 0;
+let _shotCd       = 0;
+let _endLaps      = 0;   // > 0 : la course s'arrête à ce nombre de tours
+const _tmpCol     = new THREE.Color();
 
 const _keys = { left: false, right: false, up: false, down: false, shift: false, space: false };
-let _gpAWas = false, _gpBWas = false, _gpStWas = false, _gpDismissWas = false;
+let _gpAWas = false, _gpBWas = false, _gpStWas = false, _gpXWas = false, _gpDismissWas = false;
 let _raceEnded = false;
 
 function _tryDash(dir) {
@@ -90,7 +116,13 @@ function _onKey(e) {
     _keys.space = down;
     if (down && _jumpsLeft > 0) { _vehicleVY = JUMP_FORCE; _onGround = false; _jumpsLeft--; }
   }
+  if ((e.code === 'KeyF' || e.code === 'KeyE') && down) _tryShoot();
   if (e.code === 'Escape' && down) _endRace();
+}
+
+function _tryShoot() {
+  if (!_sporeMode || _shotCd > 0) return;
+  if (fireShot(getPlayer().position, _pYaw)) _shotCd = SHOT_CD;
 }
 
 function _projectOnPath(px, pz) {
@@ -107,46 +139,79 @@ function _projectOnPath(px, pz) {
 
 function _initOpponents() {
   _disposeOpponents();
-  const dynMax   = SPEED_MAX + upgrades.runnerSpeed * 4;
-  const dynStart = SPEED_START + upgrades.startSpeedLevel * 2.5;
+  const dynMax = SPEED_MAX + upgrades.runnerSpeed * 4;
   for (let i = 0; i < OPP_COLORS.length; i++) {
     const col  = OPP_COLORS[i];
     const mesh = new THREE.Mesh(
-      new THREE.SphereGeometry(0.55, 10, 8),
-      new THREE.MeshPhongMaterial({ color: col, emissive: col, emissiveIntensity: 0.35 })
+      new THREE.SphereGeometry(0.8, 12, 10),
+      new THREE.MeshBasicMaterial({ color: col })
     );
-    const light = new THREE.PointLight(col, 1.2, 14);
-    scene.add(mesh); scene.add(light);
+    // Halo additif plutôt qu'un PointLight par adversaire : quatre lumières de
+    // plus feraient ramer (cf. CLAUDE.md), et de loin seul le halo se voit.
+    const halo = new THREE.Mesh(
+      new THREE.SphereGeometry(1.9, 10, 8),
+      new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.26,
+        depthWrite: false, blending: THREE.AdditiveBlending })
+    );
+    mesh.add(halo);
+    scene.add(mesh);
     // dist=0 : même ligne de départ que le joueur ; side = offset latéral pour les espacer
-    _opponents.push({ dist: 0, speed: SPEED_START,
-      baseSpeed: dynMax * OPP_SPEEDS[i], side: i % 2 === 0 ? 2.2 : -2.2, mesh, light });
+    _opponents.push({ dist: 0, speed: SPEED_START, baseSpeed: dynMax * OPP_SPEEDS[i],
+      side: (i - (OPP_COLORS.length - 1) / 2) * 2.6, mesh, halo, col, bumpCd: 0, flash: 0 });
   }
+}
+
+export function flashOpponent(i) {
+  if (_opponents[i]) _opponents[i].flash = 0.35;
 }
 
 function _updateOpponents(dt) {
   if (!_path) return;
-  _oppBumpCd = Math.max(0, _oppBumpCd - dt);
   const player = getPlayer();
-  for (const opp of _opponents) {
-    const gap    = _playerDist - opp.dist;
-    const rb     = Math.tanh(gap / 400) * 0.25;
-    opp.speed   += (opp.baseSpeed * (1 + rb) - opp.speed) * Math.min(1, dt * 0.28);
-    opp.dist    += opp.speed * dt;
+  for (let i = 0; i < _opponents.length; i++) {
+    const opp = _opponents[i];
+    opp.bumpCd = Math.max(0, opp.bumpCd - dt);
+
+    // Élastique symétrique : ils ralentissent aussi quand ils mènent, pour que le
+    // peloton reste autour du joueur. Sans ça il n'y a jamais de contact.
+    const gap  = _playerDist - opp.dist;
+    const rb   = Math.tanh(gap / 180) * 0.45;
+    opp.speed += (opp.baseSpeed * (1 + rb) - opp.speed) * Math.min(1, dt * 0.5);
+    opp.dist  += opp.speed * dt;
+
     const { pos, right } = _path.getAt(opp.dist);
     opp.mesh.position.copy(pos).addScaledVector(right, -opp.side);
-    opp.mesh.position.y += 0.5;
-    opp.light.position.set(opp.mesh.position.x, opp.mesh.position.y + 1.5, opp.mesh.position.z);
-    if (_oppBumpCd <= 0 && opp.mesh.position.distanceTo(player.position) < 3.2) {
-      _speed = Math.max(0, _speed - 4);
-      _oppBumpCd = 0.8;
+    opp.mesh.position.y += 0.6;
+
+    if (opp.flash > 0) {
+      opp.flash -= dt;
+      const t = Math.max(0, opp.flash / 0.35);
+      opp.mesh.material.color.setHex(0xFFFFFF).lerp(_tmpCol.setHex(opp.col), 1 - t);
+      opp.mesh.scale.setScalar(1 + t * 0.7);
+    } else if (opp.mesh.scale.x !== 1) {
+      opp.mesh.material.color.setHex(opp.col);
+      opp.mesh.scale.setScalar(1);
     }
+
+    if (opp.bumpCd > 0 || opp.mesh.position.distanceTo(player.position) > 3.4) continue;
+    opp.bumpCd = 0.8;
+    // Le dash, ou arriver plus vite que lui, gagne le contact. C'est ce qui donne
+    // enfin un rôle au dash et une raison de chasser les adversaires.
+    const iWin = Math.abs(_dashVX) > 8 || _speed > opp.speed + 3;
+    if (_sporeMode) {
+      if (iWin) { if (stealFromOpponent(i, 3) > 0) { flashOpponent(i); flashBoost(); _shake = 0.5; } }
+      else      { if (stealFromPlayer(i, 2)   > 0) { flashSteal(); _shake = 0.7; } }
+    }
+    if (iWin) { opp.speed = Math.max(0, opp.speed - 8); }
+    else      { _speed = Math.max(0, _speed - 6); flashHit(); }
   }
 }
 
 function _disposeOpponents() {
   for (const o of _opponents) {
     o.mesh.geometry.dispose(); o.mesh.material.dispose();
-    scene.remove(o.mesh); scene.remove(o.light);
+    o.halo.geometry.dispose(); o.halo.material.dispose();
+    scene.remove(o.mesh);
   }
   _opponents = [];
 }
@@ -161,23 +226,33 @@ function _getComboMultiplier(n) {
 function _endRace() {
   if (isRaceOver || _raceEnded) return;
   _raceEnded = true;
-  const score   = _playerDist / (_path?.totalLen ?? 1);
-  const key     = `runner_record_${_circuit}`;
-  const prev    = parseFloat(localStorage.getItem(key) || '0');
-  const isNew   = score > prev;
-  if (isNew) localStorage.setItem(key, score.toFixed(4));
-  setRunnerBonus(score);
-  const mult    = _getComboMultiplier(_comboCount);
-  const dynMax      = SPEED_MAX + upgrades.runnerSpeed * 4;
-  const sFactor     = 0.5 + 0.5 * (_speed / dynMax);
-  const upgradeRate = BASE_DATA_RATE * Math.pow(1.5, upgrades.dataRateLevel);
-  const wealthRate  = getData() * 0.008;
-  const dataRate    = Math.max(upgradeRate, wealthRate);
-  const base        = Math.round(score * mult * sFactor * dataRate);
-  addData(base);
-  const displayed = Math.round(base * getMultiplicateur());
+  const laps  = _playerDist / (_path?.totalLen ?? 1);
+  const score = _sporeMode ? getMySpores().length : laps;
+  // Performance normalisée par le par du circuit : rend comparables des circuits
+  // de longueurs et de modes différents, et borne le gain quelle que soit la course.
+  const perf = Math.min(PERF_CAP, score / getCircuit(_circuit).par);
+  const { newScore, newBestLap } = submitRecord(_circuit, score, _bestLap);
+  const mult = _sporeMode ? 1 : _getComboMultiplier(_comboCount);
+  // Indexé sur la progression réelle (upgrade + transmissions), jamais sur la
+  // fortune : un gain proportionnel au stock se réalimente lui-même sans fin.
+  const rate = BASE_DATA_RATE * Math.pow(1.5, upgrades.dataRateLevel)
+                              * (1 + RATE_PER_TX * getTransmissionCount());
+  // Gain direct en data : la course ne passe pas par la jauge de signal, sinon
+  // le plafond de jauge écrête le gain et toute performance se vaut une fois riche.
+  const gain = Math.round(perf * mult * rate * getMultiplicateur());
+  addDataFlat(gain);
   triggerMonologue(MONOLOGUES.runner_perf);
-  showRaceResult(score, isNew, displayed, mult, () => { isRaceOver = true; });
+
+  if (_sporeMode) {
+    const rank = getRank();
+    showSporeResult({
+      mine: getMySpores(), oppCounts: getOppCounts(), rank,
+      keep: keepAllowance(rank, perf), perf, gain, newScore,
+    }, () => { isRaceOver = true; });
+  } else {
+    showRaceResult({ laps, bestLap: _bestLap, perf, newScore, newBestLap, gain, mult },
+                   () => { isRaceOver = true; });
+  }
 }
 
 export function load() {
@@ -191,8 +266,12 @@ export function load() {
   _jumpsLeft = 1 + upgrades.extraJumps;
   _hitCooldown = 0; _nearMissCooldown = 0; _nearMissFlash = 0; _boostFlash = 0; _boostOverclock = 0; _elapsed = 0;
   _comboCount = 0; _shieldActive = upgrades.shieldRuns > 0; _lapCount = 0; _prevLapIdx = 0;
+  _raceDur = getCircuit(_circuit).duration; _durResolved = false; _audioClock = false;
+  _raceT = 0; _timeLeft = _raceDur; _lapStartT = 0; _bestLap = 0;
+  _sporeMode = getCircuit(_circuit).mode === 'spores'; _sporeCount = 0;
+  _endLaps   = getCircuit(_circuit).endLaps ?? 0;
   _keys.left = _keys.right = _keys.up = _keys.down = _keys.shift = _keys.space = false;
-  _raceEnded = false; _gpDismissWas = false; _oppBumpCd = 0;
+  _raceEnded = false; _gpDismissWas = false; _shake = 0; _shotCd = 0;
 
   if (_circuit === 1) {
     setDayTime(0.0 * CYCLE);
@@ -229,6 +308,7 @@ export function load() {
   initRaceCamera(camera, _circuit);
   initRaceHUD();
   _initOpponents();
+  if (_sporeMode) { initOceanSpores(_path, _roadHalf); setOpponentCount(_opponents.length); }
 
   // Lumière joueur : imperceptible en plein jour, éclaire l'environnement proche la nuit/aube
   _playerLight = new THREE.PointLight(0xFFEE88, 2.8, 32);
@@ -249,6 +329,7 @@ export function unload() {
 
   unlockDayTime();
   if (_circuit !== 2) disposeObstacles();
+  disposeOceanSpores();
   if (_circuit === 1) disposeTrack2(); else if (_circuit === 2) disposeTrack4(); else disposeTrack();
   disposeRaceCamera(camera);
   disposeRaceHUD();
@@ -269,6 +350,26 @@ export function animateRunner(dt) {
   }
 
   _elapsed += dt;
+  // L'audio est chargé après load() du niveau : on résout la durée dès que le
+  // morceau tourne, sinon on retombe sur le repli du circuit passé le délai.
+  // isPlaying() est indispensable — sans lui un chargement raté laisserait le
+  // buffer du niveau précédent et on prendrait sa durée.
+  if (!_durResolved) {
+    if (audioManager.isPlaying() && audioManager.getDuration() > 0) {
+      _raceDur = audioManager.getDuration(); _audioClock = true; _durResolved = true;
+    } else if (_elapsed > DUR_GRACE) {
+      _durResolved = true;
+    }
+  }
+  // Le morceau fait foi : dt est clampé à 50ms par frame, donc _elapsed décroche
+  // du temps réel dès qu'une frame traîne ou que l'onglet passe en arrière-plan.
+  _raceT    = _audioClock ? audioManager.getCurrentTime() : _elapsed;
+  _timeLeft = Math.max(0, _raceDur - _raceT);
+  // La durée du morceau reste un garde-fou : un circuit au tour s'arrête avant.
+  if (_timeLeft <= 0) { _endRace(); return; }
+  if (_endLaps > 0 && _lapCount >= _endLaps) { _endRace(); return; }
+  _shotCd = Math.max(0, _shotCd - dt);
+  _shake  = Math.max(0, _shake - dt * 2.5);
   if (_circuit === 0) updateTrackEdges(_elapsed);
 
   const dynMax      = SPEED_MAX + upgrades.runnerSpeed * 4;
@@ -285,6 +386,9 @@ export function animateRunner(dt) {
   _gpAWas = gpA;
   if (gpB && !_gpBWas) { const d = gpLX > 0.15 ? 1 : gpLX < -0.15 ? -1 : (_keys.right ? 1 : _keys.left ? -1 : 0); if (d) _tryDash(d); }
   _gpBWas = gpB;
+  const gpX = !!(gp?.buttons[2]?.pressed);
+  if (gpX && !_gpXWas) _tryShoot();
+  _gpXWas = gpX;
   const gpSt = !!(gp?.buttons[9]?.pressed);
   if (gpSt && !_gpStWas) _endRace();
   _gpStWas = gpSt;
@@ -331,7 +435,12 @@ export function animateRunner(dt) {
 
   // Lap detection
   const lapIdx = Math.floor(_playerDist / _path.totalLen);
-  if (lapIdx > _prevLapIdx) { _lapCount++; _prevLapIdx = lapIdx; }
+  if (lapIdx > _prevLapIdx) {
+    const lapTime = _raceT - _lapStartT;
+    if (_bestLap === 0 || lapTime < _bestLap) _bestLap = lapTime;
+    _lapStartT = _raceT;
+    _lapCount++; _prevLapIdx = lapIdx;
+  }
 
   // Vertical physics (vehicleY = absolute world Y)
   if (!_onGround) {
@@ -351,6 +460,10 @@ export function animateRunner(dt) {
   }
 
   const vehicleAboveGround = _vehicleY - groundY;
+
+  // Vitesse monde du joueur — sert à la visée prédictive de la créature
+  _vel.x = Math.sin(_pYaw) * _speed;
+  _vel.z = Math.cos(_pYaw) * _speed;
 
   // Player world position
   const player = getPlayer();
@@ -378,20 +491,22 @@ export function animateRunner(dt) {
 
   // Collision + near-miss + boost marks
   if (_circuit === 2) {
-    if (_nearMissCooldown > 0) _nearMissCooldown -= dt;
     if (_hitCooldown > 0) {
       _hitCooldown -= dt;
+      updateOceanCreature(dt, player.position, _vel);
     } else {
-      const hit = updateOceanCreature(dt, player.position);
+      const hit = updateOceanCreature(dt, player.position, _vel);
       if (hit) {
         if (_shieldActive) {
           _shieldActive = false;
           upgrades.shieldRuns = Math.max(0, upgrades.shieldRuns - 1);
           _hitCooldown = 1.5; flashNearMiss();
         } else {
+          // Un tir coûte une part de la récolte, pas la vitesse : sur ce circuit
+          // le score est en spores, ralentir ne punirait rien de lisible.
           _hitCooldown = 1.5;
-          _speed = SPEED_START + upgrades.startSpeedLevel * 2.5;
-          _comboCount = 0; flashHit();
+          scatterSpores(player.position, _playerDist);
+          flashHit();
         }
       }
     }
@@ -433,6 +548,24 @@ export function animateRunner(dt) {
   }
 
   _updateOpponents(dt);
-  updateRaceCamera(camera, dt, _speed, player.position, _pYaw, vehicleAboveGround);
-  updateRaceHUD(dt, _speed, _lapCount, _getComboMultiplier(_comboCount), _shieldActive);
+
+  let alt = null;
+  if (_sporeMode) {
+    if (updateOceanSpores(dt, player.position, _playerDist, _opponents) >= 0) {
+      _nearMissFlash = 0.12;
+      flashPickup();
+    }
+    const shotHit = updateShots(dt, _opponents);
+    if (shotHit >= 0) { flashOpponent(shotHit); flashBoost(); _shake = 0.45; }
+    _sporeCount = getMySpores().length;
+    const rank  = getRank();
+    // Sur un circuit au tour, le décompte du morceau n'est qu'un garde-fou :
+    // afficher 3 minutes restantes pour une course d'une minute induit en erreur.
+    alt = { score: _sporeCount, rank,
+            lapText:  `TOUR ${Math.min(_endLaps, _lapCount + 1)} / ${_endLaps}`,
+            timeText: _raceT };
+  }
+
+  updateRaceCamera(camera, dt, _speed, player.position, _pYaw, vehicleAboveGround, _shake);
+  updateRaceHUD(dt, _speed, _lapCount, _getComboMultiplier(_comboCount), _shieldActive, _timeLeft, alt);
 }

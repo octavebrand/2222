@@ -3,13 +3,25 @@ import { scene, rr, isFreeSpot, occupiedPositions, enableShadows } from '../worl
 import { terrainMesh_ } from '../world.js';
 import { setDayTime, CYCLE, dayTime } from '../sky.js';
 import { closeDialogue, npcs, makeRedBall } from '../npc.js';
-import { addData } from '../idle.js';
+import { addData, unlockLevel } from '../idle.js';
+import { refreshPortalLocks } from '../portals.js';
+import { getLastMainLevel, currentLevel } from '../levelManager.js';
+import { save } from '../saveManager.js';
 import { triggerMonologue, clearAmbientPool } from '../monologue.js';
 import { initSonar, disposeSonar, addSonarTextNodes, getSonarRings } from '../minigames/sonar.js';
+import { disposeSporeRain } from '../minigames/sporeRain.js';
 import { makeBuriedSphere, removeVestige } from '../vestiges.js';
 import { makeDirector } from '../director.js';
+import { openSphereRouge6Dialogue } from '../sphereRouge.js';
 import * as race from '../minigames/race.js';
-import { MONOLOGUES, VESTIGES, SONAR_NODES, SONAR_FIXED } from '../dialogues.js';
+import { MONOLOGUES, VESTIGES, SONAR_NODES, SONAR_FIXED, SONAR_COMPLETION } from '../dialogues.js';
+
+// Complétion sonar → débloque le portail vers level5 (LEVELS[5]).
+function _onSonarComplete() {
+  unlockLevel(5);
+  refreshPortalLocks(getLastMainLevel());
+  save(currentLevel);
+}
 
 // ── TERRAIN ───────────────────────────────────────────────────────────────────
 function _rawH(x, z) {
@@ -714,7 +726,7 @@ export function animateDesert(dt) {
 
     if (!_portalUsed && _playerPos && _portalPos) {
       const dx = _playerPos.x - _portalPos.x, dz = _playerPos.z - _portalPos.z;
-      if (dx * dx + dz * dz < 2.5 * 2.5) { _portalUsed = true; window._loadLevel?.(9); }
+      if (dx * dx + dz * dz < 2.5 * 2.5) { _portalUsed = true; window._loadLevel?.(8); }
     }
   }
 }
@@ -730,6 +742,8 @@ export function load() {
       { text: SONAR_FIXED.level6[2], reward: 1600 },
       { text: SONAR_FIXED.level6[3], reward: 1600 },
     ],
+    completion: { text: SONAR_COMPLETION.level6, reward: 1600 },
+    onComplete: _onSonarComplete,
   });
   addSonarTextNodes(SONAR_NODES.level6);
   setDayTime(0.42 * CYCLE);
@@ -753,11 +767,13 @@ export function load() {
   let rbx, rbz;
   do { rbx = rr(-55, 55); rbz = rr(-55, 55); } while (!isFreeSpot(rbx, rbz, 8));
   _redBallNPC = makeRedBall(rbx, rbz, 4);
+  _redBallNPC.customOpen = openSphereRouge6Dialogue; // dialogue à choix — révélation de lore, voir sphereRouge.js
 }
 
 export function unload() {
   clearAmbientPool();
   disposeSonar();
+  disposeSporeRain();
   closeDialogue();
 
   _questPhase        = 'none';

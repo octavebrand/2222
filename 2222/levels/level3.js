@@ -4,14 +4,24 @@ import { makeTree } from '../objects.js';
 import { scatterGrass, scatterFerns, scatterRocks } from '../vegetation.js';
 import { dayTime, CYCLE } from '../sky.js';
 import { npcs, makeRedBall } from '../npc.js';
-import { addData, getData } from '../idle.js';
+import { addData, getData, unlockLevel } from '../idle.js';
+import { refreshPortalLocks } from '../portals.js';
+import { getLastMainLevel, currentLevel } from '../levelManager.js';
+import { save } from '../saveManager.js';
 import { triggerMonologue, clearAmbientPool } from '../monologue.js';
 import { spawnPriest, removePriest } from '../priest.js';
 import { initSonar, disposeSonar, addSonarTextNodes } from '../minigames/sonar.js';
 import { makeMonolith, makeBuriedSphere, removeVestige } from '../vestiges.js';
 import { makeDirector } from '../director.js';
 import * as race from '../minigames/race.js';
-import { DIALOGUES, MONOLOGUES, VESTIGES, SONAR_NODES, SONAR_FIXED } from '../dialogues.js';
+import { DIALOGUES, MONOLOGUES, VESTIGES, SONAR_NODES, SONAR_FIXED, SONAR_COMPLETION } from '../dialogues.js';
+
+// Complétion sonar → débloque le portail vers level2 (LEVELS[3]).
+function _onSonarComplete() {
+  unlockLevel(3);
+  refreshPortalLocks(getLastMainLevel());
+  save(currentLevel);
+}
 
 // ── HAUTEUR LOCALE — île de Madère ────────────────────────────────────────────
 let _p1 = 0, _p2 = 0, _p3 = 0, _p4 = 0;
@@ -346,6 +356,8 @@ export function load(_scene) {
       { x:  45, z:  18, text: SONAR_FIXED.level3[2], reward: 800 },
       { x: -15, z: -50, text: SONAR_FIXED.level3[3], reward: 800 },
     ],
+    completion: { text: SONAR_COMPLETION.level3, reward: 800 },
+    onComplete: _onSonarComplete,
   });
   addSonarTextNodes(SONAR_NODES.level3);
   _monolithNPC = makeMonolith(20, -22, H3, VESTIGES.l3_monolith);
@@ -378,14 +390,14 @@ export function load(_scene) {
   _initSheepIM();
   _spawnFlocks();
 
-  // Vieillard — garde la légende du prêtre
+  // Vieillard — raconte l'histoire des petites créatures qu'il enferma, encore prisonnières plus loin sous l'eau (level4)
   const elderX = 18, elderZ = 12;
   const elderY = H3(elderX, elderZ);
   const elderGroup = new THREE.Group();
 
-  const robeMat = new THREE.MeshPhongMaterial({ color: 0x554433, flatShading: true });
+  const robeMat = new THREE.MeshPhongMaterial({ color: 0x8A4A2E, flatShading: true });
   const skinMat = new THREE.MeshPhongMaterial({ color: 0xDDAA88, flatShading: true });
-  const hairMat = new THREE.MeshPhongMaterial({ color: 0xDDDDCC, flatShading: true });
+  const hairMat = new THREE.MeshPhongMaterial({ color: 0xF2F2E8, flatShading: true });
 
   // Corps — robe large
   const robe = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.38, 1.0, 6), robeMat);
@@ -414,6 +426,7 @@ export function load(_scene) {
 
   elderGroup.position.set(elderX, elderY, elderZ);
   elderGroup.rotation.y = Math.PI * 1.1;
+  elderGroup.scale.setScalar(1.45); // plus grand — à peine visible face aux autres PNJ sinon
   scene.add(elderGroup);
 
   npcs.push({

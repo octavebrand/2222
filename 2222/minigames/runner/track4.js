@@ -2,15 +2,19 @@ import * as THREE from 'three';
 import { scene } from '../../world.js';
 import { buildPath, buildOceanPts } from './path.js';
 
-export const ROAD_W4    = 11;
+export const ROAD_W4    = 19;
 export const ROAD_HALF4 = ROAD_W4 / 2 - 0.7;
 export let   circuitPath4 = null;
 
 const PROJ_COUNT   = 7;
-const PROJ_FALL    = 6;       // u/s chute verticale
-const PROJ_HIT_R   = 3.5;    // rayon de collision
-const FIRE_MIN     = 3.5;
-const FIRE_MAX     = 6.5;
+const PROJ_FALL    = 16;      // u/s chute verticale — ~1.4s de vol, visable
+const PROJ_HIT_R   = 3.0;    // rayon de collision
+const FIRE_MIN     = 2.8;
+const FIRE_MAX     = 4.6;
+const MARK_R       = 3.4;    // rayon du cercle d'impact au sol
+const LEAD_DIST    = 34;     // distance devant le joueur
+const LEAD_Y       = 15;     // hauteur au-dessus de lui
+const LEAD_LERP    = 1.6;    // souplesse du suivi — elle traîne un peu, on la sème en virage
 const ORBIT_R      = 56;
 const ORBIT_CX     =  0;
 const ORBIT_CZ     = -55;
@@ -25,7 +29,9 @@ let _inScene  = false;
 let _creatureGroup = null;
 let _bodyMesh      = null;
 let _projMesh      = null;
+let _markMesh      = null;
 let _creatureAngle = 0;
+let _leadSnap      = true;
 let _fireTimer     = 3;
 const _projData    = [];
 
@@ -260,33 +266,52 @@ function _buildProjectiles() {
   });
   _projMesh = new THREE.InstancedMesh(geo, mat, PROJ_COUNT);
   _projMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  _projMesh.frustumCulled = false;
   scene.add(_projMesh); _objs.push(_projMesh);
+
+  // Cercle d'impact : sans lui un tir qui vient de 20u au-dessus est invisible
+  // depuis la caméra de course, et se faire toucher paraît arbitraire.
+  const markGeo = new THREE.RingGeometry(0.82, 1, 28);
+  markGeo.rotateX(-Math.PI / 2);
+  _markMesh = new THREE.InstancedMesh(markGeo, new THREE.MeshBasicMaterial({
+    color: 0xFF44CC, transparent: true, opacity: 0.85,
+    side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending,
+  }), PROJ_COUNT);
+  _markMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  _markMesh.frustumCulled = false;
+  scene.add(_markMesh); _objs.push(_markMesh);
   _projData.length = 0;
   for (let i = 0; i < PROJ_COUNT; i++) {
-    _projData.push({ active: false, x: 0, y: -500, z: 0, vx: 0, vz: 0 });
+    _projData.push({ active: false, x: 0, y: -500, z: 0, vx: 0, vz: 0, tx: 0, tz: 0 });
     _dummy.position.set(0, -500, 0); _dummy.rotation.set(0, 0, 0); _dummy.scale.setScalar(1);
     _dummy.updateMatrix(); _projMesh.setMatrixAt(i, _dummy.matrix);
   }
   _projMesh.instanceMatrix.needsUpdate = true;
 }
 
-function _fire(playerPos) {
+// Visée prédictive : la créature tire là où le joueur sera à l'impact, pas là où
+// il est. Sans ça un projectile qui met plus d'une seconde à tomber ne touche
+// jamais personne et la menace ne se lit pas.
+function _fire(playerPos, playerVel) {
   const slot = _projData.findIndex(p => !p.active);
   if (slot < 0 || !_creatureGroup) return;
   const p   = _projData[slot];
   const cx  = _creatureGroup.position.x;
   const cy  = _creatureGroup.position.y - 5;
   const cz  = _creatureGroup.position.z;
+  const tFall = Math.max(0.5, (cy - 2.0) / PROJ_FALL);
+  const lead  = 0.85;   // < 1 : on vise un peu court, le joueur peut accélérer pour passer devant
+  const tx  = playerPos.x + playerVel.x * tFall * lead + (Math.random() - 0.5) * 5;
+  const tz  = playerPos.z + playerVel.z * tFall * lead + (Math.random() - 0.5) * 5;
   p.active  = true;
   p.x = cx; p.y = cy; p.z = cz;
-  const tx  = playerPos.x + (Math.random() - 0.5) * 14;
-  const tz  = playerPos.z + (Math.random() - 0.5) * 14;
-  const tFall = Math.max(0.5, (cy - 2.0) / PROJ_FALL);
+  p.tx = tx; p.tz = tz;
   p.vx = (tx - cx) / tFall;
   p.vz = (tz - cz) / tFall;
 }
 
 function _resetState() {
+  _leadSnap      = true;
   _creatureAngle = 0;
   _fireTimer     = 3;
   for (const p of _projData) { p.active = false; p.y = -500; }
@@ -337,17 +362,25 @@ export function disposeTrack4() {
 
 // ── UPDATE (appelé chaque frame par animateRunner) ────────────────────────────
 // Retourne true si un projectile touche le joueur.
-export function updateOceanCreature(dt, playerPos) {
+export function updateOceanCreature(dt, playerPos, playerVel = { x: 0, z: 0 }) {
   if (!_creatureGroup || !_projMesh) return false;
 
-  // Orbite lente
-  _creatureAngle += ORBIT_SPEED * dt;
-  _creatureGroup.position.set(
-    ORBIT_CX + ORBIT_R * Math.cos(_creatureAngle),
-    ORBIT_Y,
-    ORBIT_CZ + ORBIT_R * Math.sin(_creatureAngle)
-  );
-  _creatureGroup.rotation.y = -_creatureAngle + Math.PI;
+  // Elle plane devant le joueur, dans le cadre de la caméra, en calant sa vitesse
+  // sur la sienne. En orbite lointaine on ne la voyait jamais et les tirs
+  // semblaient venir de nulle part.
+  const sp  = Math.hypot(playerVel.x, playerVel.z);
+  const dir = sp > 0.5 ? { x: playerVel.x / sp, z: playerVel.z / sp } : { x: 0, z: 1 };
+  const tx  = playerPos.x + dir.x * LEAD_DIST;
+  const tz  = playerPos.z + dir.z * LEAD_DIST;
+  const ty  = playerPos.y + LEAD_Y;
+  const k   = _leadSnap ? 1 : Math.min(1, dt * LEAD_LERP);
+  _leadSnap = false;
+  _creatureGroup.position.x += (tx - _creatureGroup.position.x) * k;
+  _creatureGroup.position.y += (ty - _creatureGroup.position.y) * k;
+  _creatureGroup.position.z += (tz - _creatureGroup.position.z) * k;
+  _creatureGroup.rotation.y = Math.atan2(-dir.x, -dir.z);
+  _creatureAngle += dt;
+  _creatureGroup.position.y += Math.sin(_creatureAngle * 1.3) * 0.5;
 
   // Pulsation du corps
   if (_bodyMesh) {
@@ -358,16 +391,19 @@ export function updateOceanCreature(dt, playerPos) {
   _fireTimer -= dt;
   if (_fireTimer <= 0) {
     _fireTimer = FIRE_MIN + Math.random() * (FIRE_MAX - FIRE_MIN);
-    _fire(playerPos);
+    _fire(playerPos, playerVel);
   }
 
   // Projectiles
   let hit = false;
+  const startY = _creatureGroup.position.y - 5;
   for (let i = 0; i < PROJ_COUNT; i++) {
     const p = _projData[i];
     if (!p.active) {
-      _dummy.position.set(0, -500, 0); _dummy.scale.setScalar(1); _dummy.rotation.set(0, 0, 0);
-      _dummy.updateMatrix(); _projMesh.setMatrixAt(i, _dummy.matrix);
+      _dummy.position.set(0, -500, 0); _dummy.scale.setScalar(0.0001); _dummy.rotation.set(0, 0, 0);
+      _dummy.updateMatrix();
+      _projMesh.setMatrixAt(i, _dummy.matrix);
+      _markMesh.setMatrixAt(i, _dummy.matrix);
       continue;
     }
     p.x += p.vx * dt;
@@ -380,10 +416,18 @@ export function updateOceanCreature(dt, playerPos) {
 
     _dummy.position.set(p.x, p.y, p.z);
     _dummy.rotation.set(0, 0, 0);
-    _dummy.scale.setScalar(1);
+    _dummy.scale.set(1, 1.8, 1);   // étiré dans l'axe de chute, plus lisible de loin
     _dummy.updateMatrix(); _projMesh.setMatrixAt(i, _dummy.matrix);
+
+    // Le cercle se resserre à mesure que le tir approche du sol
+    const t = Math.max(0, Math.min(1, (p.y - 2.1) / Math.max(1, startY - 2.1)));
+    _dummy.position.set(p.tx, _h(p.tx, p.tz) + 2.15, p.tz);
+    _dummy.rotation.set(0, 0, 0);
+    _dummy.scale.setScalar(MARK_R * (0.45 + 0.55 * t));
+    _dummy.updateMatrix(); _markMesh.setMatrixAt(i, _dummy.matrix);
   }
   _projMesh.instanceMatrix.needsUpdate = true;
+  _markMesh.instanceMatrix.needsUpdate = true;
 
   return hit;
 }

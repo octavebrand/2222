@@ -113,6 +113,10 @@ export function updateNPCProximity() {
 // Sonde de reconnaissance envoyée avant la reviabilisation du monde, hors service
 // depuis — elle erre de niveau en niveau. levelIndex sélectionne sa réplique
 // (SPHERE_ROUGE_LINES, dialogues.js) et marque son fil narratif comme vu.
+// Le mini-jeu de course-poursuite (race.js) ne se déclenche que sur level4 et
+// level2 (indices 1 et 3 dans LEVELS[], levelManager.js) — ailleurs elle ne fait
+// que parler.
+const RACE_ENABLED_LEVELS = [1, 3];
 export function makeRedBall(x, z, levelIndex) {
   const g       = new THREE.Group();
   const ballMat = new THREE.MeshPhongMaterial({
@@ -142,7 +146,10 @@ export function makeRedBall(x, z, levelIndex) {
   };
   race.init(npc);
   npc.gameModule    = race;
-  npc.onDialogueEnd = () => { markSphereLoreSeen(levelIndex); race.start(npc); };
+  npc.onDialogueEnd = () => {
+    markSphereLoreSeen(levelIndex);
+    if (RACE_ENABLED_LEVELS.includes(levelIndex)) race.start(npc);
+  };
   npcs.push(npc);
   return npc;
 }
@@ -341,6 +348,107 @@ export function makeSeaCreature(x, z) {
   pacte.init(npc);
   npc.gameModule  = pacte;
   npc.customOpen  = () => pacte.start(npc, getPlayer().position, { openRaw: openDialogueRaw, close: closeDialogue });
+  npcs.push(npc);
+  return npc;
+}
+
+// ── MOLLUSQUE (plage, level9) ─────────────────────────────────────────────────
+// Déteste les mollusques, ignore qu'il en est un lui-même — toute la blague
+// tient dans le dialogue (DIALOGUES.mollusque). wanderBandFn(x,z) optionnel :
+// restreint sa dérive à une zone (ex. la bande de plage du niveau appelant,
+// npc.js n'a pas accès à la heightFn locale de level9 pour le savoir lui-même).
+export function makeMollusk(x, z, wanderBandFn = null) {
+  const g = new THREE.Group();
+
+  const bodyMat = new THREE.MeshPhongMaterial({ color: 0xE5876A, flatShading: true });
+  const body = new THREE.Mesh(new THREE.SphereGeometry(0.5, 8, 6), bodyMat);
+  body.scale.set(1.6, 0.7, 1.0);
+  body.position.y = 0.35;
+  g.add(body);
+
+  // Coquille — chaîne de sphères qui se resserre en montant, décalée en
+  // spirale (même principe que makeSpiralPlant : primitives simples le long
+  // d'une hélice) mais PLEINE et qui se chevauche, façon bulot/turbo, plutôt
+  // que des anneaux ouverts — beaucoup plus lisible comme vrai coquillage.
+  // Lèvre d'ouverture (tore large) à la base pour vendre le "creux habité".
+  const shellMat = new THREE.MeshPhongMaterial({ color: 0x9C968C, flatShading: true });
+  const shellGroup = new THREE.Group();
+  const SEGS = 24, COILS = 2.3;
+  for (let i = 0; i < SEGS; i++) {
+    const t     = i / SEGS;
+    const ang   = t * Math.PI * 2 * COILS;
+    const rad   = 0.08 + (1 - t) * 0.34;
+    const h     = t * 0.95;
+    const segR  = 0.12 + (1 - t) * 0.20;
+    const seg   = new THREE.Mesh(new THREE.SphereGeometry(segR, 7, 6), shellMat);
+    seg.position.set(Math.cos(ang) * rad, h, Math.sin(ang) * rad - 0.12);
+    seg.scale.set(1, 0.88, 1.15);
+    shellGroup.add(seg);
+  }
+  const lip = new THREE.Mesh(new THREE.TorusGeometry(0.40, 0.09, 6, 14), shellMat);
+  lip.position.set(0.30, 0.05, -0.12);
+  lip.rotation.x = Math.PI / 2;
+  shellGroup.add(lip);
+  shellGroup.position.set(-0.10, 0.35, -0.10);
+  shellGroup.rotation.z = -0.35; // penchée sur le dos, comme portée
+  g.add(shellGroup);
+
+  // Yeux sur tentacules
+  const eyeMat = new THREE.MeshBasicMaterial({ color: 0x111111 });
+  [-0.18, 0.18].forEach(sx => {
+    const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.035, 0.4, 5), bodyMat);
+    stalk.position.set(sx, 0.55, 0.55);
+    stalk.rotation.x = -0.5;
+    g.add(stalk);
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 8), eyeMat);
+    eye.position.set(sx, 0.75, 0.72);
+    g.add(eye);
+  });
+
+  g.scale.setScalar(2.6);
+  g.position.set(x, activeHeightFn(x, z), z);
+  scene.add(g);
+  occupiedPositions.push({ x, z });
+
+  const npc = {
+    mesh: g,
+    name: 'Mollusque',
+    lines: DIALOGUES.mollusque,
+    lineIndex: 0,
+    type: 'wanderer',
+    visible: true,
+    targetX: x, targetZ: z,
+    speed: 0.5,
+    nextDirChange: rr(3, 6),
+    gameModule: {
+      // Dérive lente autour du point de spawn plutôt que sur toute la carte
+      // (rr(-60,60) par défaut du wanderer générique irait dans la jungle/l'eau).
+      pickTarget(npc) {
+        let tx, tz, tries = 0;
+        do {
+          tx = x + rr(-35, 35); tz = z + rr(-35, 35); tries++;
+        } while (wanderBandFn && !wanderBandFn(tx, tz) && tries < 20);
+        npc.targetX       = tx;
+        npc.targetZ       = tz;
+        npc.speed         = rr(0.35, 0.9); // lent — c'est un mollusque, pas un sprinter
+        npc.nextDirChange = rr(4, 8);
+      },
+      // Le wanderer générique fait tourner mesh.rotation.y en continu et pose
+      // le mesh à heightFn+0.8 (calibré pour la sonde rouge, dont l'origine
+      // du mesh est plus basse) — les deux sont corrigés ici juste après :
+      // orientation réelle du déplacement, et pieds au sol (l'origine du
+      // groupe du mollusque EST déjà le niveau du sol).
+      update(npc) {
+        const dx = npc.targetX - npc.mesh.position.x;
+        const dz = npc.targetZ - npc.mesh.position.z;
+        if (Math.abs(dx) > 0.01 || Math.abs(dz) > 0.01) {
+          npc.mesh.rotation.y = Math.atan2(dx, dz);
+        }
+        npc.mesh.position.y = activeHeightFn(npc.mesh.position.x, npc.mesh.position.z);
+      },
+    },
+    raceState: null, pacteState: null,
+  };
   npcs.push(npc);
   return npc;
 }

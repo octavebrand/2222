@@ -4,6 +4,7 @@ import { activeHeightFn } from './levelManager.js';
 import { npcs, openDialogueRaw, closeDialogue } from './npc.js';
 import { openRunnerShop } from './minigames/runner/shop.js';
 import { getVisitedLevels } from './idle.js';
+import { CIRCUITS, getRecord, fmtLapTime, fmtScore } from './minigames/runner/circuits.js';
 
 // ── CATALOGUE CIRCUITS ────────────────────────────────────────────────────────
 const _BTN       = `background:rgba(255,255,255,.05);color:rgba(255,248,235,.85);border:1px solid rgba(255,255,255,.18);padding:9px 20px;cursor:pointer;font:200 17px/1 'Helvetica Neue',sans-serif;letter-spacing:.05em;border-radius:1px;transition:background .2s`;
@@ -12,22 +13,16 @@ const _col = html => `<div style="display:flex;flex-direction:column;gap:9px;ali
 const _btn = (id, s, l) => `<button id="${id}" style="${s}">${l}</button>`;
 const _sub = t => `<div style="font:200 15px/1.8 'Helvetica Neue',sans-serif;color:rgba(255,255,255,.45);letter-spacing:.06em;margin-bottom:14px;">${t}</div>`;
 
-const CIRCUIT_DEFS = [
-  { id: 0, name: 'Circuit Neon'  },
-  { id: 1, name: 'Circuit Forêt' },
-  { id: 2, name: 'Circuit Océan' },
-];
-
 // LEVELS[] index → circuit id  (-1 = pas encore de course pour ce level)
-export const LEVEL_CIRCUIT = [1, -1, -1, 2, -1, -1, -1, 0];
-//                             0   1   2   3   4   5   6   7
-// 0=level1(forêt)=Forêt, 3=level4(océan)=Océan, 7=level7(neon)=Neon
+export const LEVEL_CIRCUIT = [1, -1, -1, 2, -1, 0, -1];
+//                             0   1   2   3   4  5   6
+// 0=LEVELS[0]=level1(forêt)=Forêt, 3=LEVELS[3]=level2/méduses=Océan, 5=LEVELS[5]=level5(ville)=Neon
 
 function _discoveredCircuits() {
   const visited = new Set(getVisitedLevels());
   const ids     = new Set();
   LEVEL_CIRCUIT.forEach((cid, lvl) => { if (cid >= 0 && visited.has(lvl)) ids.add(cid); });
-  return CIRCUIT_DEFS.filter(d => ids.has(d.id));
+  return CIRCUITS.filter(d => ids.has(d.id));
 }
 
 // ── MENU FACTORY ──────────────────────────────────────────────────────────────
@@ -54,7 +49,7 @@ function _makeMenu(circuitId, allDiscovered) {
   function openCircuits() {
     const list = allDiscovered
       ? _discoveredCircuits()
-      : circuitId >= 0 ? [CIRCUIT_DEFS[circuitId]] : [];
+      : circuitId >= 0 ? [CIRCUITS[circuitId]] : [];
 
     if (list.length === 0) {
       openDialogueRaw('DIRECTEUR DE COURSE', `
@@ -73,25 +68,27 @@ function _makeMenu(circuitId, allDiscovered) {
     `, null);
     list.forEach(c => {
       document.getElementById(`c-${c.id}`).addEventListener('click', () => {
-        closeDialogue(); window._runnerCircuit = c.id; window._loadLevel?.(8);
+        closeDialogue(); window._runnerCircuit = c.id; window._loadLevel?.(7);
       });
     });
     document.getElementById('c-back').addEventListener('click', openMain);
   }
 
   function openRecords() {
-    const r0  = parseFloat(localStorage.getItem('runner_record_0') || '0');
-    const r1  = parseFloat(localStorage.getItem('runner_record_1') || '0');
-    const fmt = n => n > 0 ? `${n.toFixed(2)} tours` : '—';
+    const list = _discoveredCircuits();
+    const rows = list.map(c => {
+      const r = getRecord(c.id);
+      // Le meilleur tour n'a de sens que sur un circuit qui se joue aux tours.
+      const lap = c.mode === 'laps'
+        ? `<div style="font-size:.9em;opacity:.7">meilleur tour ${fmtLapTime(r.bestLap)}</div>` : '';
+      return `<div style="margin-top:10px">${c.name}</div>
+        <div style="font-size:1.4em;color:rgba(255,248,235,.9)">${fmtScore(c.id, r.score)}</div>${lap}`;
+    }).join('');
+
     openDialogueRaw('DIRECTEUR DE COURSE', `
-      ${_sub('Tes meilleurs scores.')}
-      <div style="font:200 14px/2.2 'Helvetica Neue',sans-serif;color:rgba(255,248,235,.5);
-        letter-spacing:.05em;margin-bottom:16px;text-align:center;">
-        <div>Circuit Neon</div>
-        <div style="font-size:1.6em;color:rgba(255,248,235,.9)">${fmt(r0)}</div>
-        <div style="margin-top:8px">Circuit Forêt</div>
-        <div style="font-size:1.6em;color:rgba(255,248,235,.9)">${fmt(r1)}</div>
-      </div>
+      ${_sub(rows ? 'Tes meilleurs scores.' : 'Aucun circuit découvert.')}
+      <div style="font:200 14px/1.9 'Helvetica Neue',sans-serif;color:rgba(255,248,235,.5);
+        letter-spacing:.05em;margin-bottom:16px;text-align:center;">${rows}</div>
       ${_col(_btn('r-back', _BTN_GHOST, '← Retour'))}
     `, null);
     document.getElementById('r-back').addEventListener('click', openMain);

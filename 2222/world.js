@@ -75,6 +75,33 @@ export function put(obj, x, z, dy) {
   occupiedPositions.push({ x, z });
 }
 
+// Colliders d'escaliers — permettent au joueur de monter marche par marche.
+// Reset en bloc à chaque changement de niveau (comme occupiedPositions/npcs),
+// pas de cycle add/remove individuel car les escaliers vivent le temps du niveau.
+const _stairColliders = [];
+export function registerStairway(x, z, rotY, sw, sd, sh, steps, baseY) {
+  _stairColliders.push({ x, z, rotY, sw, sd, sh, steps, baseY });
+}
+export function clearStairColliders() { _stairColliders.length = 0; }
+
+// Hauteur de la marche sous (x,z), ou null si le point n'est au-dessus d'aucun escalier.
+export function stairHeightAt(x, z) {
+  let best = null;
+  for (const s of _stairColliders) {
+    const dx = x - s.x, dz = z - s.z;
+    const c  = Math.cos(s.rotY), sn = Math.sin(s.rotY);
+    const lx =  dx * c - dz * sn;
+    const lz =  dx * sn + dz * c;
+    if (Math.abs(lx) > s.sw * .5 + .4) continue;
+    const rel = lz + s.sd * .5;
+    if (rel < -.4 || rel > s.steps * s.sd + .4) continue;
+    const i = Math.min(s.steps - 1, Math.max(0, Math.floor(rel / s.sd)));
+    const h = s.baseY + (i + 1) * s.sh;
+    if (best === null || h > best) best = h;
+  }
+  return best;
+}
+
 export const _dummy = new THREE.Object3D();
 
 export let terrainMesh_ = null;

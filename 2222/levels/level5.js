@@ -11,16 +11,25 @@ import { makeMonolith, removeVestige } from '../vestiges.js';
 import { makeDirector } from '../director.js';
 import { addBoxCollider, clearColliders } from '../collision.js';
 import { lockDayTime, unlockDayTime, CYCLE } from '../sky.js';
-import { setPortalsVisible, setPortalsBlocked } from '../portals.js';
+import { setPortalsVisible, setPortalsBlocked, refreshPortalLocks } from '../portals.js';
 import { createHudSlot, removeHudSlot } from '../minigames/index.js';
-import { upgrades } from '../idle.js';
-import { DIALOGUES, MONOLOGUES, VESTIGES, SONAR_NODES, SONAR_FIXED } from '../dialogues.js';
+import { upgrades, unlockLevel } from '../idle.js';
+import { DIALOGUES, MONOLOGUES, VESTIGES, SONAR_NODES, SONAR_FIXED, SONAR_COMPLETION } from '../dialogues.js';
+import { getLastMainLevel, currentLevel } from '../levelManager.js';
+import { save } from '../saveManager.js';
+
+// Complétion sonar → débloque le portail vers level9 (LEVELS[6]).
+function _onSonarComplete() {
+  unlockLevel(6);
+  refreshPortalLocks(getLastMainLevel());
+  save(currentLevel);
+}
 
 // LEVELS[11] = levels/levelRestaurant.js — un vrai petit bâtiment-vitrine dans
 // la ville (pas un portail générique), échelle humaine pour trancher avec les
 // tours, proche du spawn pour être facile à trouver. Zone réservée avant le
 // placement des tours/blocs pour ne pas être noyée dedans.
-const RESTAURANT_INDEX = 11;
+const RESTAURANT_INDEX = 10;
 const RESTAURANT_POS   = { x: 10, z: -26 };
 
 // "Minijeu" vue de haut — pas un niveau à part : l'Hôte du restaurant appelle
@@ -675,6 +684,8 @@ export function load(_scene) {
       { x:  15, z: -45, text: SONAR_FIXED.level5[2], reward: 1200 },
       { x: -40, z:  12, text: SONAR_FIXED.level5[3], reward: 1200 },
     ],
+    completion: { text: SONAR_COMPLETION.level5, reward: 1200 },
+    onComplete: _onSonarComplete,
   });
   addSonarTextNodes(SONAR_NODES.level5);
   _monolithNPC2 = makeMonolith(-18, 22, H5, VESTIGES.l5_monolith_2);
@@ -764,7 +775,7 @@ export function load(_scene) {
     const bz = (tallest.minZ + tallest.maxZ) / 2;
     _droidBrotherNPC = makeDroidBrother(bx, tallest.roofY, bz);
   }
-  _director = makeDirector(-1);
+  _director = makeDirector(0);
   _restaurantDoorNPC = makeRestaurantBuilding(RESTAURANT_POS.x, RESTAURANT_POS.z);
 
   let rbx, rbz, rbTries = 0;

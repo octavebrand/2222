@@ -1,27 +1,39 @@
 import { getData, getPeakData, upgrades, _restoreFromSave, getUnlockedLevels, getVisitedLevels,
-         getGauge, getGaugeMax, getTransmissionCount, getSonarCollected, getSphereLoreSeen } from './idle.js';
-import { getCubeCountsByLevel } from './factories.js';
+         getGauge, getGaugeMax, getTransmissionCount, getSonarCollected, getSphereLoreSeen,
+         applyOfflineHarvest, getGiftBox, getPendingCosmetics,
+         getGiftOfferCounter, getGiftOfferLastRoll } from './idle.js';
+import { getAllRecords, setAllRecords } from './minigames/runner/circuits.js';
+import { getWorldTime, restoreWorldTime } from './worldClock.js';
+import { getSeenMonologues, initSeenMonologues } from './monologue.js';
 
 const KEY     = 'softbody_save';
-const VERSION = 2;
+const VERSION = 3;
 
 // v1 → v2 : insertion de level9 (île déserte) à l'index 6 dans LEVELS[] —
-// tout indice de niveau persisté >= 6 doit être décalé de +1 pour continuer
-// à pointer vers le bon niveau (lobby 6→7, runner 7→8, caverne 8→9, antenne 9→10).
-function _migrateLevelIndex(n) {
+// tout indice de niveau persisté >= 6 décalé de +1
+// (lobby 6→7, runner 7→8, caverne 8→9, antenne 9→10).
+function _mapV1(n) {
   return (typeof n === 'number' && n >= 6) ? n + 1 : n;
 }
 
-function _migrateV1(data) {
-  data.currentLevel = _migrateLevelIndex(data.currentLevel);
-  if (Array.isArray(data.unlockedLevels)) data.unlockedLevels = data.unlockedLevels.map(_migrateLevelIndex);
-  if (Array.isArray(data.visitedLevels))  data.visitedLevels  = data.visitedLevels.map(_migrateLevelIndex);
-  if (data.levels && typeof data.levels === 'object') {
-    const migrated = {};
-    for (const [k, v] of Object.entries(data.levels)) migrated[_migrateLevelIndex(Number(k))] = v;
-    data.levels = migrated;
+// v2 → v3 : retrait de level7 (lobby course) de LEVELS[] — les index >= 8
+// reculent de 1 (runner 8→7, caverne 9→8, antenne 10→9, restaurant 11→10).
+// L'index 7 lui-même désignait le lobby disparu : on retombe sur le lobby
+// principal plutôt que d'ouvrir le runner au chargement de la partie.
+function _mapV2(n) {
+  if (typeof n !== 'number') return n;
+  if (n === 7) return 0;
+  return n >= 8 ? n - 1 : n;
+}
+
+// Tous les champs qui stockent un index de LEVELS[] doivent suivre le remap.
+// sphereLoreSeen en fait partie (npc.js le remplit avec un levelIndex).
+function _remapLevels(data, map, version) {
+  data.currentLevel = map(data.currentLevel);
+  for (const key of ['unlockedLevels', 'visitedLevels', 'sphereLoreSeen']) {
+    if (Array.isArray(data[key])) data[key] = data[key].map(map);
   }
-  data.version = VERSION;
+  data.version = version;
   return data;
 }
 
@@ -42,12 +54,15 @@ export function save(currentLevel) {
     unlockedLevels: getUnlockedLevels(),
     visitedLevels:  getVisitedLevels(),
     upgrades: { ...upgrades },
-    runner: {
-      record0: parseFloat(localStorage.getItem('runner_record_0') || '0'),
-      record1: parseFloat(localStorage.getItem('runner_record_1') || '0'),
-    },
+    runnerRecords: getAllRecords(),
     currentLevel,
-    levels: getCubeCountsByLevel(),
+    worldTime:  getWorldTime(),
+    lastSeenTs: Date.now(),
+    giftBox:            getGiftBox(),
+    pendingCosmetics:   getPendingCosmetics(),
+    giftOfferCounter:   getGiftOfferCounter(),
+    giftOfferLastRoll:  getGiftOfferLastRoll(),
+    monologuesSeen:     getSeenMonologues(),
     npc:    {},
   };
   localStorage.setItem(KEY, JSON.stringify(payload));
@@ -62,7 +77,9 @@ export function loadSave() {
   if (!raw) return null;
   try {
     let data = JSON.parse(raw);
-    if (data.version === 1) data = _migrateV1(data);
+    // Chaînage : un save v1 passe par v2 avant d'arriver en v3.
+    if (data.version === 1) data = _remapLevels(data, _mapV1, 2);
+    if (data.version === 2) data = _remapLevels(data, _mapV2, 3);
     if (data.version !== VERSION) return null;
     return data;
   } catch {
@@ -72,8 +89,17 @@ export function loadSave() {
 
 export function applyLoad(data) {
   _restoreFromSave(data);
-  if (data.runner?.record0) localStorage.setItem('runner_record_0', String(data.runner.record0));
-  if (data.runner?.record1) localStorage.setItem('runner_record_1', String(data.runner.record1));
+  initSeenMonologues(data.monologuesSeen);
+  restoreWorldTime(data.worldTime, data.lastSeenTs);
+  const elapsedRealSec = data.lastSeenTs ? Math.max(0, (Date.now() - data.lastSeenTs) / 1000) : 0;
+  const harvest = applyOfflineHarvest(elapsedRealSec);
+  if (data.runnerRecords) setAllRecords(data.runnerRecords);
+  else if (data.runner) {
+    // saves antérieurs au blob de records : score en tours, sans meilleur tour
+    setAllRecords({ 0: { laps: data.runner.record0 ?? 0, bestLap: 0 },
+                    1: { laps: data.runner.record1 ?? 0, bestLap: 0 } });
+  }
+  return harvest;
 }
 
 export function deleteSave() {

@@ -1,3 +1,5 @@
+import { clearRecords } from './minigames/runner/circuits.js';
+
 export let data  = 0;
 let _peakData    = 0;
 
@@ -30,22 +32,121 @@ export function canTransmit()          { return _transmissionCount < 10 && gauge
 
 export function transmit() {
   if (!canTransmit()) return 0;
-  addDataFlat(gauge);
+  addDataFlat(Math.round(gauge * (1 + upgrades.antTxLevel * 0.10)));
   gauge = 0;
   _transmissionCount++;
   _gaugeMax = Math.round(2400 * Math.pow(1.5, _transmissionCount));
   return _transmissionCount;
 }
 
-// ── DÉBLOCAGE PORTAILS ────────────────────────────────────────────────────────
-const PORTAL_PRICES = [0, 5_000, 30_000, 150_000, 750_000, 3_000_000, 1_500_000, 2_000_000];
-//                    0  1      2       3         4         5           6=île      7=runner
+// ── BOÎTE CADEAU ──────────────────────────────────────────────────────────────
+// Offre de pity : chaque ouverture du shop (throttlée) tente un tirage dont la
+// chance grandit avec un compteur (0/10 → 0%, 10/10 → garanti), remis à zéro
+// dès qu'une offre sort. Le coût de l'offre est un % uniforme 1-100% de la
+// data au moment du tirage, figé. L'offre disparaît si le shop se ferme sans
+// achat — revenir plus tard retire un nouveau tirage, pas la même offre.
+// Une fois acceptée, la boîte s'ouvre 24h réelles plus tard avec un rendement
+// pondéré (espérance ≈ ×1.13, entre ×0.3 et ×5). Une boîte à la fois.
+const GIFT_OFFER_COOLDOWN_MS = 5 * 60 * 1000;
+const GIFT_OFFER_MAX_COUNTER = 10;
+const GIFT_DELAY_MS    = 24 * 3600 * 1000;
+const GIFT_RARE_CHANCE = 0.05; // tirage rare réservé au futur système de cosmétiques (pas d'effet pour l'instant)
+const GIFT_OUTCOMES = [
+  { mult: 0.3, w: 20 },
+  { mult: 0.6, w: 25 },
+  { mult: 0.9, w: 20 },
+  { mult: 1.2, w: 15 },
+  { mult: 1.8, w: 10 },
+  { mult: 3.0, w: 6  },
+  { mult: 5.0, w: 4  },
+];
+const GIFT_TOTAL_W = GIFT_OUTCOMES.reduce((s, o) => s + o.w, 0);
 
+let _giftBox           = null; // { stake, readyAt } | null
+let _giftOffer         = null; // { pct, amount } | null — non persisté, meurt à la fermeture du shop
+let _giftOfferCounter  = 0;
+let _giftOfferLastRoll = 0;
+let _pendingCosmetics  = 0;
+
+export function getGiftBox()            { return _giftBox; }
+export function isGiftBoxReady()        { return !!_giftBox && Date.now() >= _giftBox.readyAt; }
+export function getGiftBoxRemainingMs() { return _giftBox ? Math.max(0, _giftBox.readyAt - Date.now()) : 0; }
+export function getGiftOffer()          { return _giftOffer; }
+export function clearGiftOffer()        { _giftOffer = null; }
+export function getGiftOfferCounter()   { return _giftOfferCounter; }
+export function getGiftOfferLastRoll()  { return _giftOfferLastRoll; }
+export function getPendingCosmetics()   { return _pendingCosmetics; }
+export function initGiftBoxState(box, pending, offerCounter, offerLastRoll) {
+  _giftBox           = box ?? null;
+  _pendingCosmetics  = pending ?? 0;
+  _giftOfferCounter  = offerCounter ?? 0;
+  _giftOfferLastRoll = offerLastRoll ?? 0;
+}
+
+// Appelé à chaque ouverture du shop — tente un tirage d'offre (no-op si une
+// boîte est déjà en cours, ou si le dernier tirage date de moins de 5 min).
+export function rollGiftOffer() {
+  _giftOffer = null;
+  if (_giftBox) return null;
+  const now = Date.now();
+  if (now - _giftOfferLastRoll < GIFT_OFFER_COOLDOWN_MS) return null;
+  _giftOfferLastRoll = now;
+  const chance = _giftOfferCounter / GIFT_OFFER_MAX_COUNTER;
+  if (Math.random() < chance) {
+    _giftOfferCounter = 0;
+    const pct    = Math.ceil(Math.random() * 100); // uniforme 1-100%
+    const amount = Math.max(1, Math.round(data * pct / 100));
+    _giftOffer = { pct, amount };
+  } else {
+    _giftOfferCounter = Math.min(GIFT_OFFER_MAX_COUNTER, _giftOfferCounter + 1);
+  }
+  return _giftOffer;
+}
+
+export function acceptGiftOffer() {
+  if (!_giftOffer || _giftBox) return false;
+  const stake = _giftOffer.amount;
+  if (stake <= 0 || !spendData(stake)) return false;
+  _giftBox   = { stake, readyAt: Date.now() + GIFT_DELAY_MS };
+  _giftOffer = null;
+  return true;
+}
+
+export function openGiftBox() {
+  if (!isGiftBoxReady()) return null;
+  const stake = _giftBox.stake;
+  _giftBox = null;
+  let r = Math.random() * GIFT_TOTAL_W;
+  let mult = GIFT_OUTCOMES[0].mult;
+  for (const o of GIFT_OUTCOMES) { r -= o.w; if (r <= 0) { mult = o.mult; break; } }
+  const amount = Math.round(stake * mult);
+  addDataFlat(amount);
+  const rare = Math.random() < GIFT_RARE_CHANCE;
+  if (rare) _pendingCosmetics++;
+  return { stake, mult, amount, rare };
+}
+
+// ── RÉCOLTE HORS LIGNE ────────────────────────────────────────────────────────
+// Taux fixe ; le plafond (upgrades.offlineCapLevel, +10%/niveau) limite le %
+// de jauge récupérable par retour, indépendamment de la durée de l'absence.
+const OFFLINE_RATE_PER_HOUR = 0.20;
+
+export function applyOfflineHarvest(elapsedRealSec) {
+  const capPct = Math.min(1, upgrades.offlineCapLevel * 0.10);
+  if (capPct <= 0 || !elapsedRealSec || elapsedRealSec <= 0) return { pct: 0, capPct: Math.round(capPct * 100) };
+  const hours  = elapsedRealSec / 3600;
+  const pct    = Math.min(hours * OFFLINE_RATE_PER_HOUR, capPct);
+  gauge = Math.max(0, Math.min(_gaugeMax, gauge + pct * _gaugeMax));
+  return { pct: Math.round(pct * 100), capPct: Math.round(capPct * 100) };
+}
+
+// ── DÉBLOCAGE PORTAILS ────────────────────────────────────────────────────────
+// Déblocage narratif (complétion du scan sonar de la zone), pas par coût en
+// DATA — l'ancien système à tokens a été abandonné (cf. mémoire portal-progression).
 let _unlockedLevels = new Set([0]);
 let _visitedLevels  = new Set([0]);
 
-export function isLevelUnlocked(_idx)     { return true; }
-export function getPortalUnlockPrice(idx) { return PORTAL_PRICES[idx] ?? Infinity; }
+export function isLevelUnlocked(idx)      { return _unlockedLevels.has(idx); }
 export function getUnlockedLevels()       { return [..._unlockedLevels]; }
 export function initUnlockedLevels(arr)   { _unlockedLevels = new Set(arr ?? [0]); }
 export function getVisitedLevels()        { return [..._visitedLevels]; }
@@ -54,19 +155,17 @@ export function initVisitedLevels(arr)    { _visitedLevels = new Set(arr ?? [0])
 
 export function unlockLevel(idx) {
   if (_unlockedLevels.has(idx)) return true;
-  const price = PORTAL_PRICES[idx] ?? Infinity;
-  if (!spendData(price)) return false;
   _unlockedLevels.add(idx);
   return true;
 }
 
 export function addData(n) {
-  const amount = n * activeMultiplier * _sporeMult * (1 + _runnerBonus);
+  const amount = n * activeMultiplier * _sporeMult * (1 + upgrades.antSignalLevel * 0.10);
   gauge = Math.max(0, Math.min(_gaugeMax, gauge + amount));
 }
 
 export function addDataPassive(n) {
-  const amount = n * Math.sqrt(_sporeMult) * (1 + _runnerBonus);
+  const amount = n * Math.sqrt(_sporeMult) * (1 + upgrades.antSignalLevel * 0.10);
   gauge = Math.max(0, Math.min(_gaugeMax, gauge + amount));
 }
 
@@ -103,10 +202,6 @@ export function setObservatoryOpen(v) { isObservatoryOpen = v; }
 export const upgrades = {
   extraJumps:         0,
   dashCooldownLevel:  0,
-  jumpCubes:          0,
-  dashCubes:          0,
-  jumpCubeLevel:      0,
-  dashCubeLevel:      0,
   glide:              false,
   cameraZoom:         0,
   cameraZoomActive:   0,
@@ -116,20 +211,17 @@ export const upgrades = {
   runnerSpeed:        0,
   lateralSpeed:       0,
   dataRateLevel:      0,
-  bonusPerLapLevel:   0,
   shieldRuns:         0,
   vortexFloor:        0, // 0 = pas acheté, 1 = acheté/off, 2 = acheté/on (cf wireframe)
+  offlineCapLevel:        0, // plafond de récolte hors ligne, +10%/niveau jusqu'à 10 (100%)
+  antTxLevel:             0, // +10% de data par transmission, par niveau
+  antShopDiscountLevel:   0, // -5% sur les prix du shop principal, par niveau, jusqu'à 10 (-50%)
+  antSignalLevel:         0, // +10% sur tout gain de jauge (addData/addDataPassive), par niveau
 };
 
 const BASE_PRICES = {
   glide: 2500,
 };
-
-// ── BONUS MULTIPLICATEUR DES CIRCUITS ────────────────────────────────────────
-const BONUS_PER_LAP          = 0.05;
-const BONUS_DURATION_PER_LAP = 120;
-let _runnerBonus      = 0;
-let _runnerBonusTimer = 0;
 
 export function resetGame() {
   data = 0;
@@ -141,19 +233,21 @@ export function resetGame() {
   _sphereLoreSeen = new Set();
   _unlockedLevels = new Set([0]);
   _visitedLevels  = new Set([0]);
+  _giftBox = null;
+  _giftOffer = null;
+  _giftOfferCounter = 0;
+  _giftOfferLastRoll = 0;
+  _pendingCosmetics = 0;
   Object.assign(upgrades, {
     extraJumps: 0, dashCooldownLevel: 0,
-    jumpCubes: 0, dashCubes: 0,
-    jumpCubeLevel: 0, dashCubeLevel: 0,
     glide: false, cameraZoom: 0, cameraZoomActive: 0,
     fps: 0, wireframe: 0,
     startSpeedLevel: 0, runnerSpeed: 0, lateralSpeed: 0,
-    dataRateLevel: 0, bonusPerLapLevel: 0, shieldRuns: 0,
-    vortexFloor: 0,
+    dataRateLevel: 0, shieldRuns: 0,
+    vortexFloor: 0, offlineCapLevel: 0,
+    antTxLevel: 0, antShopDiscountLevel: 0, antSignalLevel: 0,
   });
-  localStorage.removeItem('runner_record_0');
-  localStorage.removeItem('runner_record_1');
-  refreshRunnerPassive();
+  clearRecords();
 }
 
 export function _restoreFromSave(save) {
@@ -167,6 +261,7 @@ export function _restoreFromSave(save) {
   if (save.sonarCollected)            initSonarCollected(save.sonarCollected);
   if (save.sphereLoreSeen)            initSphereLoreSeen(save.sphereLoreSeen);
   if (save.transmissionCount != null) _transmissionCount = save.transmissionCount;
+  initGiftBoxState(save.giftBox, save.pendingCosmetics, save.giftOfferCounter, save.giftOfferLastRoll);
   if (save.upgrades) {
     // compat: ancien nom candyRateLevel → dataRateLevel
     if (save.upgrades.candyRateLevel != null && save.upgrades.dataRateLevel == null)
@@ -175,21 +270,7 @@ export function _restoreFromSave(save) {
   }
   initUnlockedLevels(save.unlockedLevels ?? [0]);
   initVisitedLevels(save.visitedLevels ?? save.unlockedLevels ?? [0]);
-  refreshRunnerPassive();
 }
-
-export function refreshRunnerPassive() {
-  _runnerBonus = 0; _runnerBonusTimer = 0;
-}
-
-export function setRunnerBonus(score) {
-  const lapMult = Math.pow(1.5, upgrades.bonusPerLapLevel);
-  _runnerBonus      = Math.min(2.0, score * BONUS_PER_LAP * lapMult);
-  _runnerBonusTimer = score * BONUS_DURATION_PER_LAP * (1 + 0.5 * upgrades.bonusPerLapLevel);
-}
-
-export function getRunnerBonus()      { return _runnerBonus; }
-export function getRunnerBonusTimer() { return _runnerBonusTimer; }
 
 // ── SPORE BUFFS ───────────────────────────────────────────────────────────────
 let _sporeMult = 1, _sporeMultTimer = 0;
@@ -205,43 +286,54 @@ export function getSpeedBuffTimer()      { return _speedBuffTimer; }
 export function getJumpBuff()            { return _jumpBuff ? 1 : 0; }
 export function getJumpBuffTimer()       { return _jumpBuffTimer; }
 
-export function getUpgradePrice(id, levelOverride = {}) {
+// Items du shop principal (Tab/antenne) remisables par "Négociation" (antShopDiscountLevel).
+// Les items de l'antenne elle-même, du shop runner et la boîte cadeau n'en font pas partie.
+const SHOP_DISCOUNTABLE = new Set(['extraJumps', 'dashCooldown', 'glide', 'cameraZoom', 'fps', 'wireframe', 'vortexFloor']);
+
+function _rawUpgradePrice(id) {
   if (id === 'extraJumps')       return Math.round(50  * Math.pow(4,    upgrades.extraJumps));
   if (id === 'dashCooldown')     return Math.round(50  * Math.pow(4,    upgrades.dashCooldownLevel));
-  if (id === 'jumpCube')         return Math.round(500  * Math.pow(1.15, levelOverride.jump ?? upgrades.jumpCubes)  * Math.pow(3, upgrades.jumpCubeLevel));
-  if (id === 'dashCube')         return Math.round(800  * Math.pow(1.15, levelOverride.dash ?? upgrades.dashCubes)  * Math.pow(3, upgrades.dashCubeLevel));
-  if (id === 'upgradeJumpCube')  return Math.round(800  * Math.pow(4,    upgrades.jumpCubeLevel));
-  if (id === 'upgradeDashCube')  return Math.round(700  * Math.pow(4,    upgrades.dashCubeLevel));
   if (id === 'startSpeedLevel')  return Math.round(Math.max(200, _peakData * 0.287 * Math.pow(1.149, upgrades.startSpeedLevel)));
   if (id === 'runnerSpeed')      return Math.round(Math.max(200, _peakData * 0.287 * Math.pow(1.149, upgrades.runnerSpeed)));
   if (id === 'lateralSpeed')     return Math.round(Math.max(200, _peakData * 0.287 * Math.pow(1.149, upgrades.lateralSpeed)));
   if (id === 'dataRateLevel')    return Math.round(5000  * Math.pow(4, upgrades.dataRateLevel));
-  if (id === 'bonusPerLapLevel') return Math.round(4000  * Math.pow(4, upgrades.bonusPerLapLevel));
   if (id === 'shieldRun')    return Math.max(2000,  Math.floor(_peakData * 0.08));
   if (id === 'fps')        return 10000000;
   if (id === 'wireframe')  return 30000000;
   if (id === 'vortexFloor') return 1000000;
   if (id === 'cameraZoom') return upgrades.cameraZoom >= 3 ? Infinity : Math.round(2500000 * Math.pow(10, upgrades.cameraZoom));
+  if (id === 'offlineCapLevel')      return upgrades.offlineCapLevel >= 10      ? Infinity : Math.round(3000 * Math.pow(1.6, upgrades.offlineCapLevel));
+  if (id === 'antTxLevel')           return Math.round(5000 * Math.pow(1.6, upgrades.antTxLevel));
+  if (id === 'antShopDiscountLevel') return upgrades.antShopDiscountLevel >= 10 ? Infinity : Math.round(3000 * Math.pow(1.6, upgrades.antShopDiscountLevel));
+  if (id === 'antSignalLevel')       return Math.round(4000 * Math.pow(1.6, upgrades.antSignalLevel));
 
   return BASE_PRICES[id] ?? Infinity;
 }
 
-export function buyUpgrade(id, levelOverride = {}) {
-  const price = getUpgradePrice(id, levelOverride);
+export function getUpgradePrice(id) {
+  const price = _rawUpgradePrice(id);
+  if (SHOP_DISCOUNTABLE.has(id) && Number.isFinite(price)) {
+    const discount = Math.min(0.5, upgrades.antShopDiscountLevel * 0.05);
+    return Math.round(price * (1 - discount));
+  }
+  return price;
+}
+
+export function buyUpgrade(id) {
+  const price = getUpgradePrice(id);
   if (!spendData(price)) return false;
   if (id === 'extraJumps')      { upgrades.extraJumps++; }
   if (id === 'dashCooldown')    { upgrades.dashCooldownLevel++; }
-  if (id === 'jumpCube')        { upgrades.jumpCubes++; }
-  if (id === 'dashCube')        { upgrades.dashCubes++; }
-  if (id === 'upgradeJumpCube') { upgrades.jumpCubeLevel++; }
-  if (id === 'upgradeDashCube') { upgrades.dashCubeLevel++; }
   if (id === 'glide')           { upgrades.glide = true; }
   if (id === 'startSpeedLevel')  { upgrades.startSpeedLevel++; }
   if (id === 'runnerSpeed')      { upgrades.runnerSpeed++; }
   if (id === 'lateralSpeed')     { upgrades.lateralSpeed++; }
   if (id === 'dataRateLevel')    { upgrades.dataRateLevel++; }
-  if (id === 'bonusPerLapLevel') { upgrades.bonusPerLapLevel++; }
   if (id === 'shieldRun')        { upgrades.shieldRuns++; }
+  if (id === 'offlineCapLevel' && upgrades.offlineCapLevel < 10) { upgrades.offlineCapLevel++; }
+  if (id === 'antTxLevel')           { upgrades.antTxLevel++; }
+  if (id === 'antShopDiscountLevel' && upgrades.antShopDiscountLevel < 10) { upgrades.antShopDiscountLevel++; }
+  if (id === 'antSignalLevel')       { upgrades.antSignalLevel++; }
   if (id === 'cameraZoom' && upgrades.cameraZoom < 3) { upgrades.cameraZoom++; upgrades.cameraZoomActive = upgrades.cameraZoom; }
   if (id === 'fps')       { upgrades.fps = 2; }
   if (id === 'wireframe')  { upgrades.wireframe  = 2; }
@@ -278,5 +370,4 @@ export function updateIdle(dt) {
   if (_sporeMultTimer   > 0) { _sporeMultTimer   -= dt; if (_sporeMultTimer   <= 0) _sporeMult = 1; }
   if (_speedBuffTimer   > 0) { _speedBuffTimer   -= dt; if (_speedBuffTimer   <= 0) _speedBuff = 1; }
   if (_jumpBuffTimer    > 0) { _jumpBuffTimer    -= dt; if (_jumpBuffTimer    <= 0) _jumpBuff  = false; }
-  if (_runnerBonusTimer > 0) { _runnerBonusTimer -= dt; if (_runnerBonusTimer <= 0) { _runnerBonusTimer = 0; _runnerBonus = 0; } }
 }

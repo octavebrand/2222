@@ -92,6 +92,8 @@ class AudioManager {
 
   isPlaying() { return this._playing; }
 
+  getDuration() { return this._buffer?.duration ?? 0; }
+
   setVolume(v) {
     this._volume = Math.max(0, Math.min(1, v));
     if (this._gainNode) this._gainNode.gain.value = this._volume;

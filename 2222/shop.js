@@ -1,9 +1,11 @@
 import { getData, getUpgradePrice, upgrades,
-         buyUpgrade, setShopOpen } from './idle.js';
-import { spawnFactory, getCubeCountsByLevel, getSynergyMultiplier, getSynergyLevelCount } from './factories.js';
-import { currentLevel } from './levelManager.js';
+         buyUpgrade, setShopOpen, showFlash,
+         getGiftBox, isGiftBoxReady, getGiftBoxRemainingMs,
+         getGiftOffer, rollGiftOffer, clearGiftOffer,
+         acceptGiftOffer, openGiftBox } from './idle.js';
 import { setWireframe } from './world.js';
 import { currentAtmosphere } from './world.js';
+import { MISC } from './dialogues.js';
 
 const shopEl     = document.getElementById('shop');
 const shopGridEl = document.getElementById('shop-grid');
@@ -21,20 +23,10 @@ function formatPrice(n) { return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ' ')
 
 function refreshShop() {
   const c  = getData();
-  const lc = (getCubeCountsByLevel()[currentLevel] ?? { jump: 0, dash: 0 });
-
-  // Synergie
-  const synEl = document.getElementById('synergy-display');
-  if (synEl) {
-    const n = getSynergyLevelCount();
-    const m = getSynergyMultiplier();
-    synEl.textContent  = n >= 2 ? `synergie ×${m.toFixed(1)}  ·  ${n} niveaux` : '';
-    synEl.style.display = n >= 2 ? '' : 'none';
-  }
 
   document.querySelectorAll('.shop-item[data-buy]').forEach(item => {
     const id    = item.dataset.buy;
-    const price = getUpgradePrice(id, lc);
+    const price = getUpgradePrice(id);
     const priceEl = item.querySelector('[data-price]');
     if (priceEl) priceEl.textContent = formatPrice(price);
 
@@ -46,10 +38,6 @@ function refreshShop() {
       const el = document.getElementById('dash-level-svg');
       if (el) el.textContent = ROMAN[upgrades.dashCooldownLevel] ?? String(upgrades.dashCooldownLevel + 1);
     }
-    document.getElementById('badge-jumpCube').textContent        = upgrades.jumpCubes     || '';
-    document.getElementById('badge-dashCube').textContent        = upgrades.dashCubes     || '';
-    document.getElementById('badge-upgradeJumpCube').textContent = upgrades.jumpCubeLevel || '';
-    document.getElementById('badge-upgradeDashCube').textContent = upgrades.dashCubeLevel || '';
 
     if (id === 'cameraZoom') {
       const badge = document.getElementById('badge-cameraZoom');
@@ -80,23 +68,48 @@ function refreshShop() {
       if (priceEl) priceEl.textContent = upgrades.vortexFloor > 0 ? '∞' : formatPrice(getUpgradePrice('vortexFloor'));
     }
 
+    let giftDisabled = false;
+    if (id === 'giftBox') {
+      const badge = document.getElementById('badge-giftBox');
+      const box   = getGiftBox();
+      if (box) {
+        if (isGiftBoxReady()) {
+          if (badge)   badge.textContent   = 'prête';
+          if (priceEl) priceEl.textContent = 'ouvrir';
+        } else {
+          const ms = getGiftBoxRemainingMs();
+          const h  = Math.floor(ms / 3_600_000);
+          const m  = Math.floor((ms % 3_600_000) / 60_000);
+          if (badge)   badge.textContent   = `${h}h${String(m).padStart(2, '0')}`;
+          if (priceEl) priceEl.textContent = 'en cours';
+          giftDisabled = true;
+        }
+      } else {
+        const offer = getGiftOffer();
+        if (offer) {
+          if (badge)   badge.textContent   = `${offer.pct}%`;
+          if (priceEl) priceEl.textContent = formatPrice(offer.amount);
+        } else {
+          if (badge)   badge.textContent   = '';
+          if (priceEl) priceEl.textContent = '—';
+          giftDisabled = true;
+        }
+      }
+    }
+
     const already      = (id === 'glide' && upgrades.glide);
     const isCamZoom    = (id === 'cameraZoom');
     const isFPS        = (id === 'fps');
     const isWireframe  = (id === 'wireframe');
     const isVortex     = (id === 'vortexFloor');
-    const jumpCapped   = id === 'jumpCube' && upgrades.jumpCubes >= (upgrades.jumpCubeLevel + 1) * 5;
-    const dashCapped   = id === 'dashCube' && upgrades.dashCubes >= (upgrades.dashCubeLevel + 1) * 5;
-    const locked  = (id === 'upgradeJumpCube' && upgrades.jumpCubes === 0)
-                 || (id === 'upgradeDashCube'  && upgrades.dashCubes  === 0)
-                 || jumpCapped || dashCapped;
+    const isGiftBox    = (id === 'giftBox');
     item.classList.toggle('shop-item--bought', already);
     const camDisabled  = isCamZoom   && upgrades.cameraZoom === 0 && c < price;
     const fpsDisabled  = isFPS       && upgrades.fps         === 0 && c < price;
     const wireDisabled = isWireframe && upgrades.wireframe   === 0 && c < price;
     const vortexDisabled = isVortex  && upgrades.vortexFloor === 0 && c < price;
     item.classList.toggle('shop-item--disabled', !already && (
-      isCamZoom ? camDisabled : isFPS ? fpsDisabled : isWireframe ? wireDisabled : isVortex ? vortexDisabled : (locked || c < price)
+      isCamZoom ? camDisabled : isFPS ? fpsDisabled : isWireframe ? wireDisabled : isVortex ? vortexDisabled : isGiftBox ? giftDisabled : (c < price)
     ));
   });
 }
@@ -109,6 +122,7 @@ export function closeShop() {
   shopEl.style.display     = 'none';
   shopGridEl.style.display = 'grid';
   setShopOpen(false);
+  clearGiftOffer(); // une offre non acceptée ne survit pas à la fermeture du shop
   const cb = _onClose;
   _onClose = null;
   if (cb) cb();
@@ -118,23 +132,19 @@ export function openShop(onClose = null) {
   _onClose = onClose;
   shopEl.style.display = 'block';
   setShopOpen(true);
+  rollGiftOffer();
   refreshShop();
   const closeLabel = document.getElementById('shop-close');
   if (closeLabel) closeLabel.textContent = onClose ? '← retour' : '· fermer (Tab) ·';
 }
 
 export function initShop() {
-  // Items du shop principal (handlers séparés pour cameraZoom, fps, wireframe, vortexFloor)
-  document.querySelectorAll('.shop-item[data-buy]:not([data-buy="cameraZoom"]):not([data-buy="fps"]):not([data-buy="wireframe"]):not([data-buy="vortexFloor"])').forEach(item => {
+  // Items du shop principal (handlers séparés pour cameraZoom, fps, wireframe, vortexFloor, giftBox)
+  document.querySelectorAll('.shop-item[data-buy]:not([data-buy="cameraZoom"]):not([data-buy="fps"]):not([data-buy="wireframe"]):not([data-buy="vortexFloor"]):not([data-buy="giftBox"])').forEach(item => {
     item.addEventListener('click', () => {
       const id = item.dataset.buy;
       if (item.classList.contains('shop-item--disabled') || item.classList.contains('shop-item--bought')) return;
-      const lc2 = getCubeCountsByLevel()[currentLevel] ?? { jump: 0, dash: 0 };
-      if (buyUpgrade(id, lc2)) {
-        if (id === 'jumpCube') spawnFactory('jump', currentLevel);
-        if (id === 'dashCube') spawnFactory('dash', currentLevel);
-        refreshShop();
-      }
+      if (buyUpgrade(id)) refreshShop();
     });
   });
 
@@ -186,6 +196,19 @@ export function initShop() {
       if (!buyUpgrade('vortexFloor')) return;
     } else {
       upgrades.vortexFloor = upgrades.vortexFloor === 2 ? 1 : 2;
+    }
+    refreshShop();
+  });
+
+  // Boîte cadeau : offre de pity à l'ouverture du shop → accepter → attente 24h → ouvrir
+  const giftItem = document.querySelector('.shop-item[data-buy="giftBox"]');
+  giftItem.addEventListener('click', () => {
+    if (giftItem.classList.contains('shop-item--disabled')) return;
+    if (getGiftBox()) {
+      const result = openGiftBox();
+      if (result) showFlash(MISC.giftBoxOpened(result.mult, formatPrice(result.amount)), true);
+    } else if (getGiftOffer()) {
+      acceptGiftOffer();
     }
     refreshShop();
   });
