@@ -5,8 +5,10 @@ import { getGauge, getGaugeMax, getTransmissionCount, canTransmit, transmit, get
          getData, getUpgradePrice, buyUpgrade, upgrades } from './idle.js';
 import { triggerMonologue } from './monologue.js';
 import { openShop } from './shop.js';
-import { enterObservatory } from './levels/levelAntenna.js';
-import { ANTENNA_TRANSMISSIONS as TRANSMISSIONS } from './dialogues.js';
+import { enterVeillee, isVeilleeMode, TOWER_DEFS, tryBuyTower, getSignal, towerLabel,
+         getVeilleeRank, waveCount, routeCount, hasSeenEnemy, ENEMY_DEFS } from './minigames/veillee/index.js';
+import { ANTENNA_TRANSMISSIONS as TRANSMISSIONS, VEILLEE } from './dialogues.js';
+import { playHoverClick, playValidateClick } from './audio/sfx.js';
 
 // ── 3D ───────────────────────────────────────────────────────────────────────
 // Grand radiotélescope classique : socle en gradins, parabole inclinée, foyer
@@ -242,7 +244,9 @@ export function makeAntenna(x, z) {
     gameModule: null, raceState: null, fogState: null, pacteState: null,
   };
   _npc.onDialogueEnd = () => {};
-  _npc.customOpen    = _openOverlay;
+  // En mode Observatoire (nom joueur ; code interne "Veillée"), l'antenne ouvre son propre second menu (Tourelles, etc.)
+  // plutôt que le menu normal — cf isVeilleeMode() dans minigames/veillee/.
+  _npc.customOpen    = () => { isVeilleeMode() ? _openVeilleeOverlay() : _openOverlay(); };
   npcs.push(_npc);
   return _npc;
 }
@@ -265,10 +269,6 @@ export function removeAntenna() {
   _npc = null;
   _closeOverlay();
 }
-
-// Masque temporairement la structure — utilisé par l'observatoire (levelAntenna.js)
-// pour ne laisser que le ciel/les planètes pendant le mode planétarium.
-export function setAntennaVisible(v) { if (_group) _group.visible = v; }
 
 // Rotation lente de la parabole, balises et signal montant vers le foyer — appelée depuis levelAntenna.js
 export function animateAntenna(dt) {
@@ -537,7 +537,7 @@ function _buildOverlay() {
           </svg>
           <div class="a-card-label">Journal</div>
         </div>
-        <div class="a-card" id="antenna-card-observatory">
+        <div class="a-card" id="antenna-card-tower">
           <svg width="52" height="52" viewBox="0 0 44 44" fill="none">
             <circle cx="20" cy="20" r="9" stroke="rgba(170,238,255,0.75)" stroke-width="1.3"/>
             <ellipse cx="20" cy="20" rx="15" ry="4.2" stroke="rgba(170,238,255,0.4)" stroke-width="1.1" transform="rotate(-18 20 20)"/>
@@ -594,13 +594,31 @@ function _buildOverlay() {
   });
   document.getElementById('antenna-journal-back').addEventListener('click', _closeJournal);
   document.getElementById('antenna-journal-reader-back').addEventListener('click', _closeJournalReader);
-  document.getElementById('antenna-card-observatory').addEventListener('click', () => {
+  document.getElementById('antenna-card-tower').addEventListener('click', () => {
     _closeOverlay();
-    enterObservatory();
+    _openRankSelect(); // choisir un rang avant d'armer la partie
   });
   document.getElementById('antenna-card-upgrades').addEventListener('click', _openUpgrades);
   document.getElementById('antenna-upgrades-back').addEventListener('click', _closeUpgrades);
   document.getElementById('antenna-close').addEventListener('click', _closeOverlay);
+
+  // Hover sur cartes / lignes journal / lignes améliorations / liens retour —
+  // un seul listener délégué : les listes internes sont réécrites via
+  // innerHTML mais #antenna-overlay lui-même survit à tout le cycle de vie.
+  let lastHoverEl = null;
+  const HOVER_SEL = '.a-card:not(.a-card--disabled), .aj-row, ' +
+    '.au-row:not(.au-row--disabled):not(.au-row--maxed), ' +
+    '#antenna-journal-back, #antenna-journal-reader-back, #antenna-upgrades-back, ' +
+    '#antenna-close';
+  _overlayEl.addEventListener('mouseover', e => {
+    const el = e.target.closest(HOVER_SEL);
+    if (el && el !== lastHoverEl) playHoverClick();
+    lastHoverEl = el;
+  });
+  _overlayEl.addEventListener('mouseleave', () => { lastHoverEl = null; });
+  _overlayEl.addEventListener('click', e => {
+    if (e.target.closest(HOVER_SEL)) playValidateClick();
+  });
 }
 
 // ── AMÉLIORATIONS ─────────────────────────────────────────────────────────────
@@ -651,6 +669,307 @@ function _openUpgrades() {
 function _closeUpgrades() {
   document.getElementById('antenna-upgrades').style.display = 'none';
   document.getElementById('antenna-grid').style.display     = 'grid';
+}
+
+// ── TOURELLES — achat, à poser ensuite sur un nœud de la plaza (touche E) ─────
+// Les tourelles se paient en SIGNAL, la monnaie interne à la partie — jamais en
+// data : un joueur fortuné ne doit pas pouvoir acheter sa victoire.
+function _addTowerRow(list, def) {
+  const afford = getSignal() >= def.price;
+  const row = document.createElement('div');
+  row.className = 'au-row' + (!afford ? ' au-row--disabled' : '');
+  row.innerHTML = `
+    <div class="au-main">
+      <span class="au-name">${towerLabel(def)}</span>
+      <span class="au-effect">${VEILLEE.towerRole[def.id]}</span>
+    </div>
+    <span class="au-price">${_formatPrice(def.price)}</span>
+  `;
+  if (afford) {
+    row.addEventListener('click', () => {
+      if (!tryBuyTower(def)) return;
+      _closeVeilleeOverlay();
+    });
+  }
+  list.appendChild(row);
+}
+
+function _openTowers() {
+  const list = document.getElementById('veillee-towers-list');
+  list.innerHTML = '';
+  TOWER_DEFS.forEach(def => _addTowerRow(list, def));
+  document.getElementById('veillee-grid').style.display    = 'none';
+  document.getElementById('veillee-towers').style.display  = 'block';
+}
+
+function _closeTowers() {
+  document.getElementById('veillee-towers').style.display = 'none';
+  document.getElementById('veillee-grid').style.display    = 'grid';
+}
+
+// ── CASE ENNEMIS — pour le novice : chaque type resté opaque tant qu'il n'a
+// jamais été vu en vague réelle (cf defs.js/markEnemySeen, index.js au spawn).
+// L'icône reprend la forme et la couleur réelles (cf defs.js/ENEMY_DEFS), en
+// silhouette 2D — pas un aperçu 3D, mais assez pour associer forme et danger.
+const _ENEMY_ICON_SHAPES = {
+  tetra:   '<polygon points="22,6 38,34 6,34"/>',
+  dodeca:  '<polygon points="22,4 38,13 38,31 22,40 6,31 6,13"/>',
+  sphere:  '<circle cx="22" cy="22" r="18"/>',
+  icosa:   '<polygon points="14,4 30,4 40,14 40,30 30,40 14,40 4,30 4,14"/>',
+  octa:    '<polygon points="22,4 40,22 22,40 4,22"/>',
+  diamond: '<polygon points="22,11 40,22 22,33 4,22"/>',
+};
+const _ENEMY_LOCK_ICON =
+  '<svg width="40" height="40" viewBox="0 0 44 44" fill="none" stroke="rgba(170,238,255,0.25)" stroke-width="1.2">' +
+  '<circle cx="22" cy="22" r="16" stroke-dasharray="3 3"/></svg>';
+
+function _enemyIcon(def) {
+  const hex = '#' + def.color.toString(16).padStart(6, '0');
+  const shape = _ENEMY_ICON_SHAPES[def.shape] ?? _ENEMY_ICON_SHAPES.sphere;
+  return `<svg width="40" height="40" viewBox="0 0 44 44" fill="${hex}" fill-opacity="0.82" stroke="${hex}" stroke-width="1">${shape}</svg>`;
+}
+
+function _addEnemyRow(list, type, def) {
+  const seen = hasSeenEnemy(type);
+  const row = document.createElement('div');
+  row.className = 'au-row au-row--maxed' + (!seen ? ' au-row--disabled' : '');
+  row.innerHTML = `
+    <div class="au-main au-main--row">
+      ${seen ? _enemyIcon(def) : _ENEMY_LOCK_ICON}
+      <div class="au-icon-wrap">
+        <span class="au-name">${seen ? VEILLEE.enemyLabel[type] : VEILLEE.enemyLocked}</span>
+        <span class="au-effect">${seen ? VEILLEE.enemyDesc[type] : VEILLEE.enemyLockedSub}</span>
+      </div>
+    </div>
+  `;
+  list.appendChild(row);
+}
+
+function _openEnemies() {
+  const list = document.getElementById('veillee-enemies-list');
+  list.innerHTML = '';
+  Object.entries(ENEMY_DEFS).forEach(([type, def]) => _addEnemyRow(list, type, def));
+  document.getElementById('veillee-grid').style.display    = 'none';
+  document.getElementById('veillee-enemies').style.display = 'block';
+}
+
+function _closeEnemies() {
+  document.getElementById('veillee-enemies').style.display = 'none';
+  document.getElementById('veillee-grid').style.display    = 'grid';
+}
+
+// ── MENU VEILLÉE — second menu antenne, affiché à la place du menu normal
+// tant que le mode Observatoire est actif (cf isVeilleeMode(), minigames/veillee/).
+// C'est ici, et pas dans le menu normal, que vivent les items propres à la
+// défense de l'antenne — Tourelles et Ennemis pour l'instant.
+let _veilleeOverlayEl = null;
+
+function _buildVeilleeOverlay() {
+  if (_veilleeOverlayEl) return;
+  const style = document.createElement('style');
+  style.textContent = `
+    #veillee-overlay {
+      position: fixed; inset: 0; display: none; z-index: 50;
+      background: rgba(0,0,0,0.72); backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      align-items: center; justify-content: center;
+      font-family: 'Courier New', monospace; color: rgba(170,238,255,0.88);
+    }
+    #veillee-panel { text-align: center; }
+    #veillee-title { font-size: 15px; letter-spacing: .3em; text-transform: uppercase; margin-bottom: 4px; }
+    #veillee-sub   { font-size: 9px; letter-spacing: .15em; color: rgba(170,238,255,0.35); margin-bottom: 26px; }
+    #veillee-grid  { display: grid; grid-template-columns: repeat(2, 140px); gap: 10px; margin: 0 auto 8px; }
+    #veillee-towers, #veillee-enemies { display: none; }
+    #veillee-towers-list, #veillee-enemies-list {
+      max-width: 380px; max-height: 320px; overflow-y: auto;
+      margin: 0 auto 18px; text-align: left;
+    }
+    /* Rangées « Ennemis » : icône + texte côte à côte, plutôt que le texte
+       seul empilé de .au-main par défaut (tourelles, améliorations). */
+    .au-main--row  { flex-direction: row !important; align-items: center; gap: 12px; }
+    .au-icon-wrap  { display: flex; flex-direction: column; gap: 4px; text-align: left; }
+    #veillee-towers-back, #veillee-enemies-back, #veillee-close {
+      font-size: 9px; letter-spacing: .5em; color: rgba(170,238,255,0.2);
+      cursor: pointer; text-transform: uppercase; display: block;
+    }
+    #veillee-towers-back:hover, #veillee-enemies-back:hover, #veillee-close:hover { color: rgba(170,238,255,0.5); }
+    #veillee-close { margin-top: 28px; }
+    body.font-press #veillee-title { font-size: 9px !important; letter-spacing: .4em !important; }
+    body.font-press #veillee-sub   { font-size: 6px !important; }
+    body.font-press .a-card-label  { font-size: 6px !important; }
+    body.font-press .au-row        { font-size: 6px !important; }
+    body.font-press #veillee-towers-back, body.font-press #veillee-enemies-back,
+    body.font-press #veillee-close { font-size: 6px !important; }
+  `;
+  document.head.appendChild(style);
+
+  _veilleeOverlayEl = document.createElement('div');
+  _veilleeOverlayEl.id = 'veillee-overlay';
+  _veilleeOverlayEl.innerHTML = `
+    <div id="veillee-panel">
+      <div id="veillee-title">Observatoire</div>
+      <div id="veillee-sub"></div>
+
+      <div id="veillee-grid">
+        <div class="a-card" id="veillee-card-towers">
+          <svg width="52" height="52" viewBox="0 0 44 44" fill="none">
+            <path d="M22 6 L22 30" stroke="rgba(170,238,255,0.75)" stroke-width="1.3"/>
+            <path d="M14 14 L30 14" stroke="rgba(170,238,255,0.55)" stroke-width="1.2"/>
+            <path d="M17 20 L27 20" stroke="rgba(170,238,255,0.4)" stroke-width="1.1"/>
+            <path d="M14 34 L30 34 L27 30 L17 30 Z" stroke="rgba(170,238,255,0.7)" stroke-width="1.2"/>
+          </svg>
+          <div class="a-card-label">Tourelles</div>
+        </div>
+        <div class="a-card" id="veillee-card-enemies">
+          <svg width="52" height="52" viewBox="0 0 44 44" fill="none">
+            <polygon points="22,9 34,30 10,30" stroke="rgba(170,238,255,0.75)" stroke-width="1.3"/>
+            <circle cx="22" cy="24" r="2.6" fill="rgba(170,238,255,0.6)"/>
+            <path d="M22 9 L22 4" stroke="rgba(170,238,255,0.4)" stroke-width="1.1"/>
+          </svg>
+          <div class="a-card-label">Ennemis</div>
+        </div>
+      </div>
+
+      <div id="veillee-towers">
+        <div id="veillee-towers-list"></div>
+        <span id="veillee-towers-back">← retour</span>
+      </div>
+
+      <div id="veillee-enemies">
+        <div id="veillee-enemies-list"></div>
+        <span id="veillee-enemies-back">← retour</span>
+      </div>
+
+      <span id="veillee-close">· fermer ·</span>
+    </div>
+  `;
+  document.body.appendChild(_veilleeOverlayEl);
+
+  document.getElementById('veillee-card-towers').addEventListener('click', _openTowers);
+  document.getElementById('veillee-towers-back').addEventListener('click', _closeTowers);
+  document.getElementById('veillee-card-enemies').addEventListener('click', _openEnemies);
+  document.getElementById('veillee-enemies-back').addEventListener('click', _closeEnemies);
+  document.getElementById('veillee-close').addEventListener('click', _closeVeilleeOverlay);
+
+  let lastHoverEl = null;
+  const HOVER_SEL = '.a-card:not(.a-card--disabled), ' +
+    '.au-row:not(.au-row--disabled):not(.au-row--maxed), ' +
+    '#veillee-towers-back, #veillee-enemies-back, #veillee-close';
+  _veilleeOverlayEl.addEventListener('mouseover', e => {
+    const el = e.target.closest(HOVER_SEL);
+    if (el && el !== lastHoverEl) playHoverClick();
+    lastHoverEl = el;
+  });
+  _veilleeOverlayEl.addEventListener('mouseleave', () => { lastHoverEl = null; });
+  _veilleeOverlayEl.addEventListener('click', e => {
+    if (e.target.closest(HOVER_SEL)) playValidateClick();
+  });
+}
+
+function _openVeilleeOverlay() {
+  if (_veilleeOverlayEl?.style.display === 'flex') { _closeVeilleeOverlay(); return; }
+  _buildVeilleeOverlay();
+  document.getElementById('veillee-sub').textContent = VEILLEE.menuSubtitle(getSignal());
+  _closeTowers();  // toujours rouvrir sur la grille, pas sur un panneau resté ouvert
+  _closeEnemies();
+  _veilleeOverlayEl.style.display = 'flex';
+}
+
+function _closeVeilleeOverlay() {
+  if (_veilleeOverlayEl) _veilleeOverlayEl.style.display = 'none';
+}
+
+// ── SÉLECTION DE RANG — s'intercale entre le clic sur la carte Observatoire du
+// menu normal et enterVeillee() : rejouer un rang déjà tenu (entraînement,
+// aucun effet sur la progression — cf index.js/_endParty) ou attaquer le
+// suivant, jamais tenté. Réutilise .au-row (déjà chargée par _buildOverlay).
+let _rankSelectEl = null;
+
+function _buildRankSelectOverlay() {
+  if (_rankSelectEl) return;
+  const style = document.createElement('style');
+  style.textContent = `
+    #veillee-rank-overlay {
+      position: fixed; inset: 0; display: none; z-index: 50;
+      background: rgba(0,0,0,0.72); backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      align-items: center; justify-content: center;
+      font-family: 'Courier New', monospace; color: rgba(170,238,255,0.88);
+    }
+    #veillee-rank-panel { text-align: center; }
+    #veillee-rank-title { font-size: 15px; letter-spacing: .3em; text-transform: uppercase; margin-bottom: 4px; }
+    #veillee-rank-sub   { font-size: 9px; letter-spacing: .15em; color: rgba(170,238,255,0.35); margin-bottom: 22px; }
+    #veillee-rank-list  { width: 340px; max-height: 340px; overflow-y: auto; margin: 0 auto 18px; text-align: left; }
+    .vr-row--next .au-name { color: rgba(255,217,138,0.9); }
+    .vr-tag { font-size: 8px; letter-spacing: .1em; text-transform: uppercase; white-space: nowrap; }
+    .vr-tag--replay { color: rgba(170,238,255,0.4); }
+    .vr-tag--next   { color: rgba(255,217,138,0.75); }
+    #veillee-rank-close {
+      font-size: 9px; letter-spacing: .5em; color: rgba(170,238,255,0.2);
+      cursor: pointer; text-transform: uppercase; display: block;
+    }
+    #veillee-rank-close:hover { color: rgba(170,238,255,0.5); }
+    body.font-press #veillee-rank-title { font-size: 9px !important; letter-spacing: .4em !important; }
+    body.font-press #veillee-rank-sub   { font-size: 6px !important; }
+    body.font-press #veillee-rank-close { font-size: 6px !important; }
+  `;
+  document.head.appendChild(style);
+
+  _rankSelectEl = document.createElement('div');
+  _rankSelectEl.id = 'veillee-rank-overlay';
+  _rankSelectEl.innerHTML = `
+    <div id="veillee-rank-panel">
+      <div id="veillee-rank-title">${VEILLEE.menuTitle}</div>
+      <div id="veillee-rank-sub">${VEILLEE.rankMenuSub}</div>
+      <div id="veillee-rank-list"></div>
+      <span id="veillee-rank-close">· fermer ·</span>
+    </div>
+  `;
+  document.body.appendChild(_rankSelectEl);
+
+  document.getElementById('veillee-rank-close').addEventListener('click', _closeRankSelect);
+
+  let lastHoverEl = null;
+  const HOVER_SEL = '.au-row:not(.au-row--disabled), #veillee-rank-close';
+  _rankSelectEl.addEventListener('mouseover', e => {
+    const el = e.target.closest(HOVER_SEL);
+    if (el && el !== lastHoverEl) playHoverClick();
+    lastHoverEl = el;
+  });
+  _rankSelectEl.addEventListener('mouseleave', () => { lastHoverEl = null; });
+  _rankSelectEl.addEventListener('click', e => {
+    if (e.target.closest(HOVER_SEL)) playValidateClick();
+  });
+}
+
+function _addRankRow(list, rank, isNext) {
+  const row = document.createElement('div');
+  row.className = 'au-row' + (isNext ? ' vr-row--next' : '');
+  row.innerHTML = `
+    <div class="au-main">
+      <span class="au-name">${VEILLEE.rankLabel(rank)}</span>
+      <span class="au-effect">${VEILLEE.rankPreview(waveCount(rank), routeCount(rank))}</span>
+    </div>
+    <span class="vr-tag ${isNext ? 'vr-tag--next' : 'vr-tag--replay'}">${isNext ? VEILLEE.rankNext : VEILLEE.rankReplay}</span>
+  `;
+  row.addEventListener('click', () => {
+    _closeRankSelect();
+    enterVeillee(rank); // arme le rappel "espace pour commencer" dans le monde
+  });
+  list.appendChild(row);
+}
+
+function _openRankSelect() {
+  _buildRankSelectOverlay();
+  const list = document.getElementById('veillee-rank-list');
+  list.innerHTML = '';
+  const frontier = getVeilleeRank();
+  for (let r = 1; r <= frontier; r++) _addRankRow(list, r, r === frontier);
+  _rankSelectEl.style.display = 'flex';
+}
+
+function _closeRankSelect() {
+  if (_rankSelectEl) _rankSelectEl.style.display = 'none';
 }
 
 function _addJournalRow(list, tag, tagClass, text) {
@@ -711,7 +1030,7 @@ function _refreshOverlay() {
   const gm  = getGaugeMax();
   const pct = Math.min(100, (g / gm) * 100);
 
-  // Jauge — portée par la Veillée dans le monde (une stèle par transmission envoyée),
+  // Jauge — portée par l'Observatoire dans le monde (une stèle par transmission envoyée),
   // le menu n'a donc plus besoin de dupliquer le compte "x/10".
   document.getElementById('antenna-gauge-pct').textContent  = `${pct.toFixed(0)}%`;
   document.getElementById('antenna-gauge-fill').style.width = `${pct.toFixed(1)}%`;
@@ -748,6 +1067,13 @@ function _openOverlay() {
 
 function _closeOverlay() {
   if (_overlayEl) _overlayEl.style.display = 'none';
+}
+
+// Utilisé par levelAntenna.js pour mettre la vague en pause pendant qu'on
+// consulte le menu (cf CLAUDE.md — pas de simulation qui tourne dans le dos).
+export function isAntennaOverlayOpen() {
+  return _overlayEl?.style.display === 'flex' || _veilleeOverlayEl?.style.display === 'flex' ||
+         _rankSelectEl?.style.display === 'flex';
 }
 
 function _doTransmit() {

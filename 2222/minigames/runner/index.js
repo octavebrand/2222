@@ -14,6 +14,7 @@ import { initRaceHUD, updateRaceHUD, disposeRaceHUD, flashHit, flashNearMiss, fl
          flashSteal, flashPickup, showRaceResult } from './hud.js';
 import { initObstacles, updateObstacles, checkCollision, checkBoostMark, disposeObstacles } from './obstacles.js';
 import { getCircuit, submitRecord } from './circuits.js';
+import { initChargers, updateChargers, disposeChargers } from './boost.js';
 import { initOceanSpores, updateOceanSpores, disposeOceanSpores, scatterSpores,
          setOpponentCount, getMySpores, getOppCounts, getRank,
          keepAllowance, showSporeResult, stealFromOpponent, stealFromPlayer,
@@ -29,6 +30,10 @@ const RATE_PER_TX    = 0.35;   // +35% de gain par transmission déjà faite (pl
 const PERF_CAP       = 2.0;    // borne haute de la performance normalisée
 const DUR_GRACE      = 3;      // délai max d'attente du décodage audio avant de retomber sur le repli
 const SHOT_CD        = 1.6;    // recharge du tir (circuit Océan)
+const PROJ_SLOW      = 0.40;   // vitesse conservée après un tir encaissé
+const CHARGE_PER_PAD = 0.20;   // 5 chargeurs pour une jauge pleine
+const BOOST_TIME     = 2.6;    // durée du boost déclenché
+const BOOST_OVER     = 1.28;   // plafond de vitesse pendant le boost
 const SPEED_START     = 8;    // plancher absolu — l'upgrade startSpeedLevel s'ajoute par-dessus
 const SPEED_MAX       = 42;   // vitesse de base (sans upgrades)
 const SPEED_K_BOOST   = 0.22;  // accélération avec Z/↑ (asymptotique)
@@ -91,10 +96,13 @@ let _opponents    = [];
 let _shake        = 0;
 let _shotCd       = 0;
 let _endLaps      = 0;   // > 0 : la course s'arrête à ce nombre de tours
+let _leading      = false;
+let _boostGauge   = 0;   // 0 → 1, pleine = boost disponible
+let _boostTime    = 0;   // temps de boost restant
 const _tmpCol     = new THREE.Color();
 
 const _keys = { left: false, right: false, up: false, down: false, shift: false, space: false };
-let _gpAWas = false, _gpBWas = false, _gpStWas = false, _gpXWas = false, _gpDismissWas = false;
+let _gpAWas = false, _gpBWas = false, _gpStWas = false, _gpXWas = false, _gpRTWas = false, _gpDismissWas = false;
 let _raceEnded = false;
 
 function _tryDash(dir) {
@@ -116,8 +124,20 @@ function _onKey(e) {
     _keys.space = down;
     if (down && _jumpsLeft > 0) { _vehicleVY = JUMP_FORCE; _onGround = false; _jumpsLeft--; }
   }
-  if ((e.code === 'KeyF' || e.code === 'KeyE') && down) _tryShoot();
+  // On teste e.key (le caractère réellement produit) avant e.code : sur clavier
+  // français Apple, '=' est sur la touche physique Slash et Equal produit '-'.
+  // Se fier au seul code physique marchait sur AZERTY PC et pas sur Mac.
+  if ((e.key === 'ù' || e.code === 'Quote' || e.code === 'KeyF') && down) _tryShoot();
+  if ((e.key === '='  || e.code === 'Equal' || e.code === 'Slash' || e.code === 'KeyX') && down) _tryBoost();
   if (e.code === 'Escape' && down) _endRace();
+}
+
+function _tryBoost() {
+  if (_boostGauge < 1 || _boostTime > 0) return;
+  _boostGauge = 0;
+  _boostTime  = BOOST_TIME;
+  flashBoost();
+  _shake = 0.6;
 }
 
 function _tryShoot() {
@@ -175,7 +195,7 @@ function _updateOpponents(dt) {
     // Élastique symétrique : ils ralentissent aussi quand ils mènent, pour que le
     // peloton reste autour du joueur. Sans ça il n'y a jamais de contact.
     const gap  = _playerDist - opp.dist;
-    const rb   = Math.tanh(gap / 180) * 0.45;
+    const rb   = Math.tanh(gap / 150) * 0.60;
     opp.speed += (opp.baseSpeed * (1 + rb) - opp.speed) * Math.min(1, dt * 0.5);
     opp.dist  += opp.speed * dt;
 
@@ -197,9 +217,11 @@ function _updateOpponents(dt) {
     opp.bumpCd = 0.8;
     // Le dash, ou arriver plus vite que lui, gagne le contact. C'est ce qui donne
     // enfin un rôle au dash et une raison de chasser les adversaires.
-    const iWin = Math.abs(_dashVX) > 8 || _speed > opp.speed + 3;
+    // Le boost gagne toujours le contact : c'est ce qui en fait un outil de vol
+    // et pas juste un accélérateur, sur un circuit où le score est en spores.
+    const iWin = _boostTime > 0 || Math.abs(_dashVX) > 8 || _speed > opp.speed + 3;
     if (_sporeMode) {
-      if (iWin) { if (stealFromOpponent(i, 3) > 0) { flashOpponent(i); flashBoost(); _shake = 0.5; } }
+      if (iWin) { if (stealFromOpponent(i, _boostTime > 0 ? 5 : 3) > 0) { flashOpponent(i); flashBoost(); _shake = 0.5; } }
       else      { if (stealFromPlayer(i, 2)   > 0) { flashSteal(); _shake = 0.7; } }
     }
     if (iWin) { opp.speed = Math.max(0, opp.speed - 8); }
@@ -269,7 +291,8 @@ export function load() {
   _raceDur = getCircuit(_circuit).duration; _durResolved = false; _audioClock = false;
   _raceT = 0; _timeLeft = _raceDur; _lapStartT = 0; _bestLap = 0;
   _sporeMode = getCircuit(_circuit).mode === 'spores'; _sporeCount = 0;
-  _endLaps   = getCircuit(_circuit).endLaps ?? 0;
+  _endLaps   = getCircuit(_circuit).endLaps ?? 0; _leading = false;
+  _boostGauge = 0; _boostTime = 0;
   _keys.left = _keys.right = _keys.up = _keys.down = _keys.shift = _keys.space = false;
   _raceEnded = false; _gpDismissWas = false; _shake = 0; _shotCd = 0;
 
@@ -309,6 +332,7 @@ export function load() {
   initRaceHUD();
   _initOpponents();
   if (_sporeMode) { initOceanSpores(_path, _roadHalf); setOpponentCount(_opponents.length); }
+  if (_circuit === 2) initChargers(_path, _roadHalf);
 
   // Lumière joueur : imperceptible en plein jour, éclaire l'environnement proche la nuit/aube
   _playerLight = new THREE.PointLight(0xFFEE88, 2.8, 32);
@@ -330,6 +354,7 @@ export function unload() {
   unlockDayTime();
   if (_circuit !== 2) disposeObstacles();
   disposeOceanSpores();
+  disposeChargers();
   if (_circuit === 1) disposeTrack2(); else if (_circuit === 2) disposeTrack4(); else disposeTrack();
   disposeRaceCamera(camera);
   disposeRaceHUD();
@@ -374,8 +399,12 @@ export function animateRunner(dt) {
 
   const dynMax      = SPEED_MAX + upgrades.runnerSpeed * 4;
   const overclockMax = dynMax * 1.10;
-  const effectiveMax = _boostOverclock > 0 ? overclockMax : dynMax;
+  _boostTime = Math.max(0, _boostTime - dt);
+  const effectiveMax = _boostTime > 0 ? dynMax * BOOST_OVER
+                     : _boostOverclock > 0 ? overclockMax : dynMax;
   _boostOverclock = Math.max(0, _boostOverclock - dt);
+  // Le boost pousse tout seul : on ne veut pas avoir à garder l'accélérateur
+  if (_boostTime > 0) _speed = Math.min(effectiveMax, _speed + 34 * dt);
 
   const gp    = [...(navigator.getGamepads?.() ?? [])].find(g => g?.connected) ?? null;
   const gpLX  = gp ? (Math.abs(gp.axes[0]) > 0.15 ? gp.axes[0] : 0) : 0;
@@ -389,6 +418,9 @@ export function animateRunner(dt) {
   const gpX = !!(gp?.buttons[2]?.pressed);
   if (gpX && !_gpXWas) _tryShoot();
   _gpXWas = gpX;
+  const gpRT = !!(gp?.buttons[7]?.pressed);
+  if (gpRT && !_gpRTWas) _tryBoost();
+  _gpRTWas = gpRT;
   const gpSt = !!(gp?.buttons[9]?.pressed);
   if (gpSt && !_gpStWas) _endRace();
   _gpStWas = gpSt;
@@ -493,20 +525,23 @@ export function animateRunner(dt) {
   if (_circuit === 2) {
     if (_hitCooldown > 0) {
       _hitCooldown -= dt;
-      updateOceanCreature(dt, player.position, _vel);
+      updateOceanCreature(dt, player.position, _vel, _leading, _playerDist);
     } else {
-      const hit = updateOceanCreature(dt, player.position, _vel);
+      const hit = updateOceanCreature(dt, player.position, _vel, _leading, _playerDist);
       if (hit) {
         if (_shieldActive) {
           _shieldActive = false;
           upgrades.shieldRuns = Math.max(0, upgrades.shieldRuns - 1);
           _hitCooldown = 1.5; flashNearMiss();
         } else {
-          // Un tir coûte une part de la récolte, pas la vitesse : sur ce circuit
-          // le score est en spores, ralentir ne punirait rien de lisible.
+          // Le tir coûte une part de la récolte ET la vitesse : sans le coup de
+          // frein, se faire toucher ne se sentait pas manette en main.
           _hitCooldown = 1.5;
+          _speed = Math.max(SPEED_START, _speed * PROJ_SLOW);
+          _dashVX = 0;
           scatterSpores(player.position, _playerDist);
           flashHit();
+          _shake = 1.0;
         }
       }
     }
@@ -543,11 +578,19 @@ export function animateRunner(dt) {
       _boostOverclock = 2.0;
       _speed          = Math.min(overclockMax, _speed + 5);
       _boostFlash     = 0.22;
+      // Les plots des circuits aux tours alimentent la même jauge : une seule
+      // mécanique de boost dans tout le jeu, pas deux systèmes concurrents.
+      _boostGauge     = Math.min(1, _boostGauge + CHARGE_PER_PAD);
       flashBoost();
     }
   }
 
   _updateOpponents(dt);
+
+  if (updateChargers(dt, _px, _pz)) {
+    _boostGauge = Math.min(1, _boostGauge + CHARGE_PER_PAD);
+    flashPickup();
+  }
 
   let alt = null;
   if (_sporeMode) {
@@ -559,6 +602,7 @@ export function animateRunner(dt) {
     if (shotHit >= 0) { flashOpponent(shotHit); flashBoost(); _shake = 0.45; }
     _sporeCount = getMySpores().length;
     const rank  = getRank();
+    _leading    = rank === 1;
     // Sur un circuit au tour, le décompte du morceau n'est qu'un garde-fou :
     // afficher 3 minutes restantes pour une course d'une minute induit en erreur.
     alt = { score: _sporeCount, rank,
@@ -567,5 +611,6 @@ export function animateRunner(dt) {
   }
 
   updateRaceCamera(camera, dt, _speed, player.position, _pYaw, vehicleAboveGround, _shake);
-  updateRaceHUD(dt, _speed, _lapCount, _getComboMultiplier(_comboCount), _shieldActive, _timeLeft, alt);
+  updateRaceHUD(dt, _speed, _lapCount, _getComboMultiplier(_comboCount), _shieldActive, _timeLeft, alt,
+                _boostGauge, _boostTime > 0);
 }

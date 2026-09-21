@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { scene, renderer, rr, rp, mat, enableShadows, occupiedPositions, terrainMesh_ } from '../world.js';
-import { npcs, openDialogueRaw, closeDialogue } from '../npc.js';
+import { npcs, openDialogueRaw, closeDialogue, scheduleAutoClose } from '../npc.js';
 import { makePortal } from '../objects.js';
 import { triggerMonologue, clearAmbientPool } from '../monologue.js';
 import { sun, ambLight, hemiLight, sunDisc, sunHalo, clouds, skyMat } from '../sky.js';
@@ -463,7 +463,7 @@ const waiterModule = {
             ${WAITER_SHOUT}
           </div>
         `, null);
-        setTimeout(closeDialogue, 2200);
+        scheduleAutoClose(2200);
       }
     } else {
       npc.scoldCooldown -= dt;

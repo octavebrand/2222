@@ -3,6 +3,7 @@ import { getData, getPeakData, upgrades, _restoreFromSave, getUnlockedLevels, ge
          applyOfflineHarvest, getGiftBox, getPendingCosmetics,
          getGiftOfferCounter, getGiftOfferLastRoll } from './idle.js';
 import { getAllRecords, setAllRecords } from './minigames/runner/circuits.js';
+import { getVeilleeRank, setVeilleeRank, getSeenEnemies, setSeenEnemies } from './minigames/veillee/defs.js';
 import { getWorldTime, restoreWorldTime } from './worldClock.js';
 import { getSeenMonologues, initSeenMonologues } from './monologue.js';
 
@@ -55,6 +56,8 @@ export function save(currentLevel) {
     visitedLevels:  getVisitedLevels(),
     upgrades: { ...upgrades },
     runnerRecords: getAllRecords(),
+    veilleeRank:   getVeilleeRank(),
+    veilleeSeenEnemies: getSeenEnemies(),
     currentLevel,
     worldTime:  getWorldTime(),
     lastSeenTs: Date.now(),
@@ -93,6 +96,12 @@ export function applyLoad(data) {
   restoreWorldTime(data.worldTime, data.lastSeenTs);
   const elapsedRealSec = data.lastSeenTs ? Math.max(0, (Date.now() - data.lastSeenTs) / 1000) : 0;
   const harvest = applyOfflineHarvest(elapsedRealSec);
+  if (data.veilleeRank) setVeilleeRank(data.veilleeRank);
+  // ⚠️ TEMPORAIRE — force le rang 12 pour tester les trois zones (Antenne/
+  // Matrice/Éclipse) sans avoir à les gagner une par une. À retirer une fois
+  // les zones validées : demander le retrait, ou juste effacer cette ligne.
+  setVeilleeRank(12);
+  if (data.veilleeSeenEnemies) setSeenEnemies(data.veilleeSeenEnemies);
   if (data.runnerRecords) setAllRecords(data.runnerRecords);
   else if (data.runner) {
     // saves antérieurs au blob de records : score en tours, sans meilleur tour

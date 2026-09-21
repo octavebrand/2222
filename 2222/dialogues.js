@@ -103,11 +103,11 @@ export const SPHERE_ROUGE_LINES = [
   ['Ah, tu es une sonde toi aussi. Données collectées, bla bla bla.'],              // 0  — level1
   ['Encore toi ? Suis moi si tu peux.'], // 1  — level4
   ['Tu sais pourquoi t\'es là ? Moi oui.'], // 2  — level3
-  ['On fait la course ? Parlons au prochain niveau, j\'ai des choses à te dire.'], // 3  — level2
-  ['On a été envoyé ici pour les mêmes raisons. Mais à mon époque c\'était encore invivable. Atmosphère irrespirable, radioactivité folle. Le rapport ne leur a pas permis d\'envisager un retour. Mais ce que j\'ai cru comprendre, c\'est que là bas la planète est encore plus morte qu\'elle ne l\'était ici. C\'est fucking important ce que je viens de te dire. Tu m\'écoutes ?'], // 4  — level6
-  ['(sphère rouge — level5, à écrire)'], // 5  — level5
-  ['(sphère rouge — level9, à écrire)'], // 6  — level9
-  ['(sphère rouge — level7, à écrire)'], // 7  — level7
+  ['On fait la course ? On parlera au prochain niveau, j\'ai des choses à te dire.'], // 3  — level2
+  ['Toi et moi, on a été envoyé ici pour les mêmes raisons. Mais à l\'époque où je suis arrivée c\'était encore invivable. Atmosphère irrespirable, radioactivité folle. Le rapport ne leur a pas permis d\'envisager un retour. Mais ce que j\'ai cru comprendre, c\'est que là bas la planète est encore plus morte qu\'elle ne l\'était ici. C\'est fucking important ce que je viens de te dire. Tu m\'écoutes ?'], // 4  — level6
+  ['Si ça se trouve t\'en as déja trop dit. Ils vont revenir...'], // 5  — level5
+  ['On est foutus...'], // 6  — level9
+  ['Je te parle plus. Bla bla bla.'], // 7  — level7
   null,                                  // 8  — runner (pas de sphère)
   null,                                  // 9  — level8 caverne (pas de sphère)
   null,                                  // 10 — levelAntenna : pas encore câblée, voir note ci-dessous
@@ -123,12 +123,12 @@ export const VESTIGES = {
   l1_sphere:   'Le chien s\'appelait Pluie.',
 
   l2_monolith_1: 'RADIOACTIVITE IMPORTANTE',
-  l2_monolith_2: 'NAVETTES — NOUVEAU MONDE',
+  l2_monolith_2: 'NAVETTES - NOUVEAU MONDE - DEPART LE 11 ',
 
   l3_monolith: 'SECTEUR 4 — EAU POTABLE JUSQU\'AU 15',
   l3_sphere:   'Elle voulait qu\'on garde les noyaux.',
 
-  l4_sphere: 'Je n\'ai plus aucun espoir. Ce monde est mort.',
+  l4_sphere: '...',
 
   l5_monolith_2: 'PROCHAINE NAVETTE — À QUAI',
 
@@ -335,4 +335,109 @@ export const MISC = {
   raceKeepChoose:  'Choisis ce que tu emportes',
   raceKeepEmpty:   'Rien à emporter cette fois.',
   raceKeepConfirm: 'EMPORTER',
+};
+
+// ── OBSERVATOIRE — tower defense de l'antenne, ex-"Veillée" (code : minigames/veillee/, nom joueur : Observatoire) ──
+export const VEILLEE = {
+  menuTitle:    'Observatoire',
+  menuSubtitle: signal => `signal disponible : ${signal}`,
+  cardTowers:   'Tourelles',
+
+  // Menu de sélection du rang, ouvert avant d'entrer en mode — un rang déjà
+  // tenu peut être rejoué pour s'entraîner, sans effet sur la progression.
+  rankMenuSub:  'choisir un rang',
+  rankLabel:    rank => `Rang ${rank}`,
+  rankReplay:   'déjà tenu · rejouer',
+  rankNext:     'à découvrir',
+  rankPreview:  (waves, routes) => `${waves} vagues · ${routes} itinéraires`,
+
+  startPrompt:  'espace pour commencer',
+  quitHint:     'observatoire · espace maintenu pour la pause · quitter (Tab)',
+  pausePrompt:  'pause',
+  breakPrompt:  s => `vague suivante dans ${s.toFixed(0)} · espace pour l'appeler`,
+  victory:      (data, rank) => `observatoire tenu · +${data} data · rang ${rank} · quitter (Tab)`,
+  defeat:       'signal perdu · quitter (Tab)',
+  statusHud:    (signal, wave, waves, hp, hpMax) =>
+                  `signal ${signal} — vague ${wave}/${waves} — base ${hp}/${hpMax}`,
+
+  // Libellés des tourelles — les chiffres correspondants vivent dans defs.js.
+  towerLabel: {
+    relay:     'Tourelle',
+    torpedo:   'Torpilleur',
+    jammer:    'Brouilleur',
+    amplifier: 'Amplificateur',
+    sensor:    'Capteur',
+  },
+  towerRole: {
+    relay:     'tir rapide, une cible à la fois',
+    torpedo:   'obus en cloche, dégâts de zone',
+    jammer:    'ralentit sans blesser',
+    amplifier: 'renforce les tourelles voisines',
+    sensor:    'produit du signal entre les vagues',
+  },
+
+  // Case « Ennemis » du second menu — verrouillée tant que le type n'a jamais
+  // été vu en vague réelle (cf defs.js/markEnemySeen, appelé au spawn).
+  cardEnemies:   'Ennemis',
+  enemyLocked:   '???',
+  enemyLockedSub: 'pas encore rencontré',
+  enemyLabel: {
+    parasite: 'Parasite',
+    bruit:    'Bruit',
+    echo:     'Écho',
+    spectre:  'Spectre',
+    porteur:  'Porteur',
+    saboteur: 'Saboteur',
+  },
+  enemyDesc: {
+    parasite: 'Nombreux et fragile : une tourelle seule se fait déborder par le nombre.',
+    bruit:    'Lent mais très résistant : reste longtemps sous le feu, punit le manque de dégâts.',
+    echo:     'Se scinde en deux fragments à sa mort — tué trop près de la base, les fragments passent.',
+    spectre:  'Invisible et inatteignable tant qu\'aucun joueur ni Brouilleur ne le révèle.',
+    porteur:  'Protège ses voisins d\'un bouclier tant qu\'il vit — l\'abattre en premier fait tout tomber.',
+    saboteur: 'Éteint quelques secondes la tourelle qu\'il frôle en passant.',
+  },
+
+  branchTitle:  label => `${label} — choisir une voie`,
+  branchHint:   'ce choix est définitif pour la partie · E pour revenir en arrière',
+  branchLabel: {
+    range:    'Portée',
+    rate:     'Cadence',
+    splash:   'Rayon',
+    damage:   'Dégâts',
+    duration: 'Durée',
+    zone:     'Zone',
+    reach:    'Rayonnement',
+    power:    'Intensité',
+    rate2:    'Fréquence',
+    amount:   'Rendement',
+    pierce:   'Perforant',
+  },
+  branchEffect: {
+    range:    'voit plus loin à chaque niveau',
+    rate:     'tire plus vite à chaque niveau',
+    splash:   "explosion plus large à chaque niveau",
+    damage:   'frappe plus fort à chaque niveau',
+    duration: 'ralentit plus longtemps à chaque niveau',
+    zone:     'ralentit plus loin à chaque niveau',
+    reach:    'renforce des tourelles plus éloignées',
+    power:    'renforce plus fort les mêmes tourelles',
+    rate2:    'produit plus souvent',
+    amount:   'produit davantage à chaque fois',
+    pierce:   'le tir continue sur un second ennemi proche',
+  },
+
+  carrying:        label => `${label} — approcher un nœud`,
+  placeHere:       label => `${label} — poser ici (E)`,
+  upgradeHere:     (label, level, price) => `${label} niv.${level} — améliorer (E) · ${price}`,
+  upgradeMaxed:    label => `${label} — niveau max`,
+  upgraded:        (label, level) => `${label} — niveau ${level}`,
+  notEnough:       'signal insuffisant',
+
+  waveHud: (wave, total, baseHP, baseMax) => `vague ${wave}/${total} — base ${baseHP}/${baseMax}`,
+
+  sonarRecharging: s => `sonar en recharge — ${s.toFixed(0)}s`,
+  sonarNothing:    'aucun tronçon connu ici',
+  lootSignal:      n => `+${n} signal`,
+  lootData:        n => `+${n} data`,
 };

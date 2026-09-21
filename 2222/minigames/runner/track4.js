@@ -8,9 +8,10 @@ export let   circuitPath4 = null;
 
 const PROJ_COUNT   = 7;
 const PROJ_FALL    = 16;      // u/s chute verticale — ~1.4s de vol, visable
-const PROJ_HIT_R   = 3.0;    // rayon de collision
-const FIRE_MIN     = 2.8;
-const FIRE_MAX     = 4.6;
+const PROJ_HIT_R   = 3.6;    // rayon de collision
+const FIRE_MIN     = 3.2;
+const FIRE_MAX     = 5.0;
+const FIRE_LEAD_K  = 0.45;   // cadence quand le joueur mène — mener doit coûter
 const MARK_R       = 3.4;    // rayon du cercle d'impact au sol
 const LEAD_DIST    = 34;     // distance devant le joueur
 const LEAD_Y       = 15;     // hauteur au-dessus de lui
@@ -30,6 +31,8 @@ let _creatureGroup = null;
 let _bodyMesh      = null;
 let _projMesh      = null;
 let _markMesh      = null;
+let _projGlow      = null;
+let _projTrail     = null;
 let _creatureAngle = 0;
 let _leadSnap      = true;
 let _fireTimer     = 3;
@@ -259,15 +262,30 @@ function _buildCreature() {
 
 // ── PROJECTILES ───────────────────────────────────────────────────────────────
 function _buildProjectiles() {
-  const geo = new THREE.SphereGeometry(0.7, 8, 6);
-  const mat = new THREE.MeshPhongMaterial({
-    color: 0x440066, emissive: 0xBB00EE, emissiveIntensity: 1.6,
-    transparent: true, opacity: 0.92,
-  });
+  const geo = new THREE.SphereGeometry(1.05, 10, 8);
+  const mat = new THREE.MeshBasicMaterial({ color: 0xFF66FF });
   _projMesh = new THREE.InstancedMesh(geo, mat, PROJ_COUNT);
   _projMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   _projMesh.frustumCulled = false;
   scene.add(_projMesh); _objs.push(_projMesh);
+
+  _projGlow = new THREE.InstancedMesh(
+    new THREE.SphereGeometry(2.4, 10, 8),
+    new THREE.MeshBasicMaterial({ color: 0xEE00FF, transparent: true, opacity: 0.3,
+      depthWrite: false, blending: THREE.AdditiveBlending }), PROJ_COUNT);
+  _projGlow.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  _projGlow.frustumCulled = false;
+  scene.add(_projGlow); _objs.push(_projGlow);
+
+  // Traînée verticale : relie visuellement le tir à la créature et à son point
+  // de chute, ce qui rend la menace lisible d'un coup d'œil.
+  _projTrail = new THREE.InstancedMesh(
+    new THREE.CylinderGeometry(0.22, 0.05, 1, 6),
+    new THREE.MeshBasicMaterial({ color: 0xFF88FF, transparent: true, opacity: 0.42,
+      depthWrite: false, blending: THREE.AdditiveBlending }), PROJ_COUNT);
+  _projTrail.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  _projTrail.frustumCulled = false;
+  scene.add(_projTrail); _objs.push(_projTrail);
 
   // Cercle d'impact : sans lui un tir qui vient de 20u au-dessus est invisible
   // depuis la caméra de course, et se faire toucher paraît arbitraire.
@@ -292,7 +310,7 @@ function _buildProjectiles() {
 // Visée prédictive : la créature tire là où le joueur sera à l'impact, pas là où
 // il est. Sans ça un projectile qui met plus d'une seconde à tomber ne touche
 // jamais personne et la menace ne se lit pas.
-function _fire(playerPos, playerVel) {
+function _fire(playerPos, playerVel, playerDist) {
   const slot = _projData.findIndex(p => !p.active);
   if (slot < 0 || !_creatureGroup) return;
   const p   = _projData[slot];
@@ -300,9 +318,28 @@ function _fire(playerPos, playerVel) {
   const cy  = _creatureGroup.position.y - 5;
   const cz  = _creatureGroup.position.z;
   const tFall = Math.max(0.5, (cy - 2.0) / PROJ_FALL);
-  const lead  = 0.85;   // < 1 : on vise un peu court, le joueur peut accélérer pour passer devant
-  const tx  = playerPos.x + playerVel.x * tFall * lead + (Math.random() - 0.5) * 5;
-  const tz  = playerPos.z + playerVel.z * tFall * lead + (Math.random() - 0.5) * 5;
+  const sp    = Math.hypot(playerVel.x, playerVel.z);
+
+  // Prédiction le long du tracé, pas en ligne droite. Extrapoler la vitesse tout
+  // droit sur 0.6s envoie la visée hors piste dans chaque virage : c'est ce qui
+  // faisait rater la créature en permanence. On suppose que le joueur garde son
+  // écart latéral au centre de la piste, ce qui est vrai la plupart du temps.
+  let tx, tz;
+  if (circuitPath4 && playerDist != null) {
+    const a = circuitPath4.getAt(playerDist);
+    // getAt renvoie des vecteurs mutualisés : on extrait avant le second appel.
+    const ax = a.pos.x, az = a.pos.z, arx = a.right.x, arz = a.right.z;
+    const lat = (playerPos.x - ax) * arx + (playerPos.z - az) * arz;
+    const b = circuitPath4.getAt(playerDist + sp * tFall);
+    tx = b.pos.x + b.right.x * lat;
+    tz = b.pos.z + b.right.z * lat;
+  } else {
+    tx = playerPos.x + playerVel.x * tFall;
+    tz = playerPos.z + playerVel.z * tFall;
+  }
+  tx += (Math.random() - 0.5) * 2.5;
+  tz += (Math.random() - 0.5) * 2.5;
+
   p.active  = true;
   p.x = cx; p.y = cy; p.z = cz;
   p.tx = tx; p.tz = tz;
@@ -362,7 +399,7 @@ export function disposeTrack4() {
 
 // ── UPDATE (appelé chaque frame par animateRunner) ────────────────────────────
 // Retourne true si un projectile touche le joueur.
-export function updateOceanCreature(dt, playerPos, playerVel = { x: 0, z: 0 }) {
+export function updateOceanCreature(dt, playerPos, playerVel = { x: 0, z: 0 }, leading = false, playerDist = null) {
   if (!_creatureGroup || !_projMesh) return false;
 
   // Elle plane devant le joueur, dans le cadre de la caméra, en calant sa vitesse
@@ -384,14 +421,17 @@ export function updateOceanCreature(dt, playerPos, playerVel = { x: 0, z: 0 }) {
 
   // Pulsation du corps
   if (_bodyMesh) {
-    _bodyMesh.material.emissiveIntensity = 1.0 + 0.5 * Math.sin(Date.now() * 0.0025);
+    const pulse = leading ? 0.0045 : 0.0025;
+    _bodyMesh.material.emissiveIntensity = (leading ? 2.0 : 1.0) + 0.5 * Math.sin(Date.now() * pulse);
+    _bodyMesh.material.emissive.setHex(leading ? 0xCC0044 : 0x5500AA);
   }
 
   // Tir
   _fireTimer -= dt;
   if (_fireTimer <= 0) {
-    _fireTimer = FIRE_MIN + Math.random() * (FIRE_MAX - FIRE_MIN);
-    _fire(playerPos, playerVel);
+    const k = leading ? FIRE_LEAD_K : 1;
+    _fireTimer = (FIRE_MIN + Math.random() * (FIRE_MAX - FIRE_MIN)) * k;
+    _fire(playerPos, playerVel, playerDist);
   }
 
   // Projectiles
@@ -404,6 +444,8 @@ export function updateOceanCreature(dt, playerPos, playerVel = { x: 0, z: 0 }) {
       _dummy.updateMatrix();
       _projMesh.setMatrixAt(i, _dummy.matrix);
       _markMesh.setMatrixAt(i, _dummy.matrix);
+      _projGlow.setMatrixAt(i, _dummy.matrix);
+      _projTrail.setMatrixAt(i, _dummy.matrix);
       continue;
     }
     p.x += p.vx * dt;
@@ -414,20 +456,33 @@ export function updateOceanCreature(dt, playerPos, playerVel = { x: 0, z: 0 }) {
     const dx = p.x - playerPos.x, dy = p.y - playerPos.y, dz = p.z - playerPos.z;
     if (dx*dx + dy*dy + dz*dz < PROJ_HIT_R * PROJ_HIT_R) { p.active = false; hit = true; }
 
+    const t = Math.max(0, Math.min(1, (p.y - 2.1) / Math.max(1, startY - 2.1)));
+
     _dummy.position.set(p.x, p.y, p.z);
     _dummy.rotation.set(0, 0, 0);
-    _dummy.scale.set(1, 1.8, 1);   // étiré dans l'axe de chute, plus lisible de loin
+    _dummy.scale.set(1, 1.5, 1);   // étiré dans l'axe de chute
     _dummy.updateMatrix(); _projMesh.setMatrixAt(i, _dummy.matrix);
 
-    // Le cercle se resserre à mesure que le tir approche du sol
-    const t = Math.max(0, Math.min(1, (p.y - 2.1) / Math.max(1, startY - 2.1)));
+    _dummy.scale.setScalar(0.6 + (1 - t) * 0.5);   // le halo enfle en approchant
+    _dummy.updateMatrix(); _projGlow.setMatrixAt(i, _dummy.matrix);
+
+    // Traînée : du tir jusqu'au point de chute, longueur = distance restante
+    const fall = Math.max(0.5, p.y - (_h(p.tx, p.tz) + 2.1));
+    _dummy.position.set(p.x, p.y - fall * 0.5, p.z);
+    _dummy.scale.set(1, fall, 1);
+    _dummy.updateMatrix(); _projTrail.setMatrixAt(i, _dummy.matrix);
+
+    // Le cercle se resserre et s'allume à mesure que le tir approche du sol
     _dummy.position.set(p.tx, _h(p.tx, p.tz) + 2.15, p.tz);
     _dummy.rotation.set(0, 0, 0);
-    _dummy.scale.setScalar(MARK_R * (0.45 + 0.55 * t));
+    _dummy.scale.setScalar(MARK_R * (0.5 + 0.9 * t));
     _dummy.updateMatrix(); _markMesh.setMatrixAt(i, _dummy.matrix);
   }
-  _projMesh.instanceMatrix.needsUpdate = true;
-  _markMesh.instanceMatrix.needsUpdate = true;
+  _markMesh.material.opacity = 0.55 + 0.45 * Math.abs(Math.sin(Date.now() * 0.012));
+  _projMesh.instanceMatrix.needsUpdate  = true;
+  _markMesh.instanceMatrix.needsUpdate  = true;
+  _projGlow.instanceMatrix.needsUpdate  = true;
+  _projTrail.instanceMatrix.needsUpdate = true;
 
   return hit;
 }

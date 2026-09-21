@@ -5,6 +5,21 @@ import { npcs }       from '../npc.js';
 import { getData, addData, showFlash, setShopOpen,
          activateDataMult, activateSpeedBuff, activateJumpBuff } from '../idle.js';
 import { fmtNumber } from './index.js';
+import { playHoverClick, playValidateClick } from '../audio/sfx.js';
+
+// Hover sur les boutons de la table de ferme — panel.innerHTML est réécrit à
+// chaque _renderTable(), mais le conteneur #farm-table survit, donc un seul
+// listener délégué suffit pour tout le cycle de vie du panneau.
+let _lastHoverFtsBtn = null;
+document.getElementById('farm-table')?.addEventListener('mouseover', e => {
+  const btn = e.target.closest('.fts-btn:not(:disabled)');
+  if (btn && btn !== _lastHoverFtsBtn) playHoverClick();
+  _lastHoverFtsBtn = btn;
+});
+document.getElementById('farm-table')?.addEventListener('mouseleave', () => { _lastHoverFtsBtn = null; });
+document.getElementById('farm-table')?.addEventListener('click', e => {
+  if (e.target.closest('.fts-btn:not(:disabled)')) playValidateClick();
+});
 
 // ── 12 TYPES DE SPORES ────────────────────────────────────────────────────────
 // 4 communs · 2 peu communs · 2 rares · 2 très rares · 2 légendaires

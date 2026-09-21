@@ -4,9 +4,10 @@ import { activeHeightFn } from './levelManager.js';
 import { getPlayer } from './player.js';
 import * as race  from './minigames/race.js';
 import * as pacte from './minigames/pacte.js';
-import { isShopOpen, isObservatoryOpen, markSphereLoreSeen } from './idle.js';
+import { isShopOpen, markSphereLoreSeen } from './idle.js';
 import { closeShop }  from './shop.js';
 import { DIALOGUES, SPHERE_ROUGE_LINES } from './dialogues.js';
+import { playHoverClick, playValidateClick } from './audio/sfx.js';
 
 // ── DIALOGUE UI ───────────────────────────────────────────────────────────────
 const dialogueEl     = document.getElementById('dialogue');
@@ -15,10 +16,24 @@ const dialogueTextEl = document.getElementById('dialogue-text');
 const proximityHint  = document.getElementById('proximity-hint');
 document.getElementById('dialogue-close').addEventListener('click', closeDialogue);
 
+// Hover sur les boutons de menus (Directeur, pacte, sphère rouge) — un seul
+// point de branchement puisque tous passent par openDialogueRaw().
+let _lastHoverBtn = null;
+dialogueTextEl.addEventListener('mouseover', e => {
+  const btn = e.target.closest('button');
+  if (btn && btn !== _lastHoverBtn) playHoverClick();
+  _lastHoverBtn = btn;
+});
+dialogueTextEl.addEventListener('mouseleave', () => { _lastHoverBtn = null; });
+dialogueTextEl.addEventListener('click', e => {
+  if (e.target.closest('button')) playValidateClick();
+});
+
 let dialogueOpen           = false;
 let nearbyNPC              = null;
 let _dialogueCloseCallback = null;
 let _typewriterIv          = null;   // intervalle courant — stopé si closeDialogue() est appelé manuellement
+let _autoCloseTo           = null;   // fermeture différée — sinon un E manuel laisse un timer orphelin qui coupe le dialogue suivant
 let _dialogueOpenTime      = 0;
 export const npcs = [];
 
@@ -30,6 +45,7 @@ export function setLevelCallbacks(_next, _prev) { }
 
 export function openDialogue(npc) {
   if (dialogueOpen) return;
+  _cancelAutoClose();
   dialogueOpen = true;
   _dialogueOpenTime = performance.now();
   dialogueNameEl.textContent = npc.name;
@@ -44,10 +60,7 @@ export function openDialogue(npc) {
     if (i >= txt.length) {
       clearInterval(_typewriterIv);
       _typewriterIv = null;
-      setTimeout(() => {
-        closeDialogue();
-        if (npc.onDialogueEnd) npc.onDialogueEnd();
-      }, 3000);
+      scheduleAutoClose(3000, npc.onDialogueEnd);
     }
   }, 38);
 }
@@ -56,7 +69,9 @@ export function openDialogue(npc) {
 export function openDialogueRaw(name, html, onClose) {
   dialogueNameEl.textContent = name;
   dialogueTextEl.innerHTML   = html;
+  _lastHoverBtn              = null;
   _dialogueCloseCallback     = onClose ?? null;
+  _cancelAutoClose();
   _dialogueOpenTime = performance.now();
   if (!dialogueOpen) {
     dialogueOpen = true;
@@ -65,7 +80,23 @@ export function openDialogueRaw(name, html, onClose) {
   }
 }
 
+function _cancelAutoClose() {
+  if (_autoCloseTo) { clearTimeout(_autoCloseTo); _autoCloseTo = null; }
+}
+
+// Ferme le dialogue courant après `ms`. Annulé par toute ouverture/fermeture
+// intermédiaire, donc ne peut jamais couper un dialogue ouvert plus tard.
+export function scheduleAutoClose(ms, onEnd) {
+  _cancelAutoClose();
+  _autoCloseTo = setTimeout(() => {
+    _autoCloseTo = null;
+    closeDialogue();
+    if (onEnd) onEnd();
+  }, ms);
+}
+
 export function closeDialogue() {
+  _cancelAutoClose();
   if (_typewriterIv) { clearInterval(_typewriterIv); _typewriterIv = null; }
   dialogueEl.classList.remove('visible');
   dialogueOpen = false;
@@ -77,7 +108,6 @@ export function closeDialogue() {
 window.addEventListener('keydown', e => {
   if (e.code === 'KeyE' && !e.repeat) {
     if (isShopOpen) { closeShop(); return; }
-    if (isObservatoryOpen) return; // géré par son propre listener (levelAntenna.js)
     if (dialogueOpen) {
       if (performance.now() - _dialogueOpenTime > 250) closeDialogue();
       return;
@@ -90,7 +120,6 @@ window.addEventListener('keydown', e => {
 });
 
 export function updateNPCProximity() {
-  if (isObservatoryOpen) { nearbyNPC = null; proximityHint.classList.remove('visible'); return; }
   const player    = getPlayer();
   const TALK_DIST = 4.5;
   nearbyNPC = null;

@@ -247,5 +247,3 @@ export function updateDayNight(dt) {
   hemiLight.groundColor.copy(ambCol);
   hemiLight.intensity = ambInt * .5;
 }
-
-if (typeof window !== 'undefined') { window.__TEST_setDayTime = setDayTime; } // TEMP TEST HOOK

@@ -6,9 +6,8 @@ import { scene } from '../../world.js';
 import { SPORE_TYPES, pickRandomSporeType, grantSpore } from '../spores.js';
 import { MISC } from '../../dialogues.js';
 
-const MAX_ACTIVE    = 20;
-const SPAWN_MIN     = 55;    // fenêtre de spawn devant le joueur, en unités de path
-const SPAWN_MAX     = 230;
+const MAX_ACTIVE    = 13;
+const MIN_SPAWN_GAP = 28;    // distance minimale à tout concurrent au moment de réapparaître
 const PICK_R        = 2.6;
 const PICK_VERT     = 2.8;
 const AI_PICK_R     = 2.0;   // < PICK_R : les adversaires suivent une ligne, le joueur vise
@@ -137,6 +136,30 @@ function _syncInstances() {
   if (_halo.instanceColor) _halo.instanceColor.needsUpdate = true;
 }
 
+// Distance curviligne la plus courte entre deux points du circuit fermé.
+function _gapTo(d, racerDist) {
+  const L    = _path.totalLen;
+  const here = ((racerDist % L) + L) % L;
+  const g    = ((d - here) % L + L) % L;
+  return Math.min(g, L - g);
+}
+
+// Réapparition n'importe où sur le tracé, jamais calée devant le joueur : spawner
+// devant lui donnait toute la récolte fraîche à celui qui mène, et mener suffisait
+// alors à tout rafler. On évite juste de faire apparaître une spore sur le nez
+// d'un concurrent.
+function _respawnDist(playerDist, opponents) {
+  const L = _path.totalLen;
+  for (let tries = 0; tries < 8; tries++) {
+    const d = Math.random() * L;
+    if (_gapTo(d, playerDist) < MIN_SPAWN_GAP) continue;
+    let ok = true;
+    for (const o of opponents) if (_gapTo(d, o.dist) < MIN_SPAWN_GAP) { ok = false; break; }
+    if (ok) return d;
+  }
+  return Math.random() * L;
+}
+
 // Renvoie le typeId ramassé par le joueur cette frame, ou -1.
 export function updateOceanSpores(dt, playerPos, playerDist, opponents) {
   if (!_mesh || !_path) return -1;
@@ -147,7 +170,7 @@ export function updateOceanSpores(dt, playerPos, playerDist, opponents) {
   for (const s of _pool) {
     if (!s.active) {
       s.respawn -= dt;
-      if (s.respawn <= 0) _placeSpore(s, playerDist + SPAWN_MIN + Math.random() * (SPAWN_MAX - SPAWN_MIN), pickRandomSporeType());
+      if (s.respawn <= 0) _placeSpore(s, _respawnDist(playerDist, opponents), pickRandomSporeType());
       continue;
     }
 

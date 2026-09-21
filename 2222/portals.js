@@ -36,6 +36,15 @@ export function setPortalsVisible(v) {
   for (const p of _portals) { if (p) p.group.visible = v; }
 }
 
+// Masque UNIQUEMENT le portail de retour de l'antenne (index 0), sans toucher
+// aux deux autres emplacements — inutilisés au niveau 9 de toute façon, mais un
+// setPortalsVisible(true) sur toute la liste les aurait réaffichés par erreur en
+// sortant de l'Observatoire.
+export function setReturnPortalVisible(v) {
+  const p = _portals[0];
+  if (p) p.group.visible = v;
+}
+
 export function spawnAllPortals(_scene, _H, rr, isFreeSpot, occupiedPositions) {
   for (let i = 0; i < 3; i++) {
     let x, z;

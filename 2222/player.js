@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { scene, camera, renderer, lerp, stairHeightAt } from './world.js';
 import { activeHeightFn, activeBoundCX, activeBoundCZ, activeBoundR, activeBoundShape } from './levelManager.js';
 import { beatImpulse } from './beat.js';
-import { addData, upgrades, isShopOpen, isObservatoryOpen, getSpeedBuff, getJumpBuff } from './idle.js';
+import { addData, upgrades, isShopOpen, getSpeedBuff, getJumpBuff } from './idle.js';
 import { getSonarSpeedMult, getSonarJumpMult } from './minigames/sonar.js';
 import { resolvePosition } from './collision.js';
 
@@ -65,6 +65,10 @@ export function setPhiRangeOverride(range) { phiRangeOverride = range; }
 let camDistOverride = null;
 export function setCamDistOverride(v) { camDistOverride = v; }
 export function setCamPhi(v) { camPhi = v; }
+// Permet à un appelant de rendre au joueur l'angle qu'il avait choisi après une
+// surcharge temporaire (cf. la vue d'ensemble de la Veillée), plutôt que de le
+// replaquer à la valeur par défaut.
+export function getCamPhi() { return camPhi; }
 // Contrairement à setPhiRangeOverride(null)/setCamDistOverride(null), qui ne
 // font qu'arrêter de CONTRAINDRE camPhi, celui-ci a besoin d'être remis
 // explicitement à sa valeur par défaut : sinon il reste bloqué là où
@@ -77,56 +81,11 @@ const _lookT   = new THREE.Vector3();
 camera.position.copy(camPos);
 camera.lookAt(camLook);
 
-// ── OBSERVATOIRE — dérive libre à travers le champ de planètes ────────────────
-// La souris influence le cap plutôt que de le fixer directement (interpolation
-// lente vers camTheta/camPhi) : on est emmené, on ne pilote pas franchement —
-// l'effet "Futuroscope" plutôt qu'un simple regard libre immobile.
-const _obsPos     = new THREE.Vector3();
-const _obsCenter  = new THREE.Vector3();
-const _obsDir     = new THREE.Vector3();
-const _obsLook    = new THREE.Vector3();
-let _obsHeadTheta = 0, _obsHeadPhi = 0;
-const DRIFT_SPEED = 3.2;
-const DRIFT_MAX_R = 280;
-
-export function resetObservatoryCamera(cx, cy, cz) {
-  _obsPos.set(player.position.x, player.position.y + 2, player.position.z);
-  _obsCenter.set(cx, cy, cz);
-  _obsHeadTheta = camTheta;
-  _obsHeadPhi   = camPhi;
-}
-
-function _updateObservatoryDrift(dt) {
-  const k = Math.min(1, dt * 0.6);
-  _obsHeadTheta += (camTheta - _obsHeadTheta) * k;
-  _obsHeadPhi   += (camPhi   - _obsHeadPhi)   * k;
-
-  _obsDir.set(
-    -Math.sin(_obsHeadTheta) * Math.cos(_obsHeadPhi),
-    Math.sin(_obsHeadPhi),
-    -Math.cos(_obsHeadTheta) * Math.cos(_obsHeadPhi)
-  );
-  _obsPos.addScaledVector(_obsDir, DRIFT_SPEED * dt);
-
-  // Ne jamais dériver hors de la zone où vivent les planètes
-  const fromCenter = _obsPos.clone().sub(_obsCenter);
-  if (fromCenter.length() > DRIFT_MAX_R) {
-    fromCenter.setLength(DRIFT_MAX_R);
-    _obsPos.copy(_obsCenter).add(fromCenter);
-  }
-
-  camera.position.copy(_obsPos);
-  _obsLook.copy(_obsPos).add(_obsDir);
-  camera.lookAt(_obsLook);
-}
-
 export function applyCamera(dt = 0.016) {
   const isFPS = upgrades.fps === 2;
-  outerForm.visible = !isFPS && !isObservatoryOpen;
-  innerForm.visible = !isFPS && !isObservatoryOpen;
+  outerForm.visible = !isFPS;
+  innerForm.visible = !isFPS;
   camera.up.set(0, 1, 0);
-
-  if (isObservatoryOpen) { _updateObservatoryDrift(dt); return; }
 
   const px = player.position.x, py = player.position.y, pz = player.position.z;
 
@@ -174,7 +133,7 @@ let mX = 0, mY = 0;
 renderer.domElement.addEventListener('mousedown', e => { mDown = true; mX = e.clientX; mY = e.clientY; });
 window.addEventListener('mousemove', e => {
   if (!mDown) return;
-  const _wideLook = upgrades.fps === 2 || isObservatoryOpen;
+  const _wideLook = upgrades.fps === 2;
   const [phiMin, phiMax] = phiRangeOverride ?? (_wideLook ? [-1.2, 1.2] : [-.05, .65]);
   camTheta -= (e.clientX - mX) * .004;
   camPhi = Math.max(phiMin, Math.min(phiMax, camPhi - (e.clientY - mY) * .003));
@@ -250,7 +209,7 @@ renderer.domElement.addEventListener('touchmove', e => {
       }
       if (!swipeDashed) {
         // Glissement lent → caméra
-        const _wideLook = upgrades.fps === 2 || isObservatoryOpen;
+        const _wideLook = upgrades.fps === 2;
         const [phiMin, phiMax] = phiRangeOverride ?? (_wideLook ? [-1.2, 1.2] : [-.05, .65]);
         camTheta -= (t.clientX - camTX) * .004;
         camPhi = Math.max(phiMin, Math.min(phiMax, camPhi - (t.clientY - camTY) * .003));
@@ -310,6 +269,12 @@ let spaceWasDown = false;
 let jumpBlocked     = false;
 let _onJumpBlocked  = null;
 export function setJumpBlocked(v) { jumpBlocked = v; }
+
+// Gel complet du personnage, comme quand le shop est ouvert. Utilisé par la
+// pause de la Veillée : sans ça les ennemis s'arrêtent mais le joueur continue
+// de marcher, et le temps de trajet — sa vraie ressource — devient gratuit.
+let _frozen = false;
+export function setPlayerFrozen(v) { _frozen = v; }
 export function setOnJumpBlocked(fn) { _onJumpBlocked = fn; }
 
 // ── DASH / SPRINT ─────────────────────────────────────────────────────────────
@@ -389,7 +354,7 @@ export function movePlayer(dt) {
 
   // Stick droit → caméra
   if (gpRX || gpRY) {
-    const _wideLook = upgrades.fps === 2 || isObservatoryOpen;
+    const _wideLook = upgrades.fps === 2;
     camTheta -= gpRX * 2.5 * dt;
     camPhi = Math.max(_wideLook ? -1.2 : -.05, Math.min(_wideLook ? 1.2 : .65, camPhi - gpRY * 1.5 * dt));
   }
@@ -409,8 +374,7 @@ export function movePlayer(dt) {
   _gpBWas = gpB; _gpYWas = gpY; _gpStartWas = gpSt;
   _gpAWas = gpA;
 
-  if (isShopOpen)        { spaceWasDown = true; shiftWasDown = true; _gpXWas = gpX; return; }
-  if (isObservatoryOpen) { spaceWasDown = true; shiftWasDown = true; _gpXWas = gpX; return; }
+  if (isShopOpen || _frozen) { spaceWasDown = true; shiftWasDown = true; _gpXWas = gpX; return; }
   if (_gpMenuActive)     { spaceWasDown = true; shiftWasDown = true; _gpXWas = gpX; return; }
 
   // ── JUMP ────────────────────────────────────────────────────────────────────

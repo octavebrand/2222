@@ -193,11 +193,6 @@ export function getMultiplierTimer() { return multiplierTimer; }
 export let isShopOpen = false;
 export function setShopOpen(v) { isShopOpen = v; }
 
-// ── OBSERVATOIRE (levelAntenna.js) — même rôle qu'isShopOpen : bloque le
-// déplacement et force la caméra en vue libre pendant le mode planétarium.
-export let isObservatoryOpen = false;
-export function setObservatoryOpen(v) { isObservatoryOpen = v; }
-
 // ── UPGRADES ──────────────────────────────────────────────────────────────────
 export const upgrades = {
   extraJumps:         0,

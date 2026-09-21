@@ -1,4 +1,5 @@
 import { getData, getUpgradePrice, upgrades, buyUpgrade } from '../../idle.js';
+import { playHoverClick, playValidateClick } from '../../audio/sfx.js';
 
 const ROMAN = ['I','II','III','IV','V','VI','VII','VIII','IX','X'];
 function fmt(n) { return n === Infinity ? '∞' : String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ' '); }
@@ -97,12 +98,13 @@ function _buildGrid() {
 
     item.addEventListener('mouseenter', () => {
       if (!item.classList.contains('rshop-item--disabled')) item.style.background = 'rgba(255,255,255,0.06)';
+      playHoverClick();
     });
     item.addEventListener('mouseleave', () => { item.style.background = ''; });
 
     item.addEventListener('click', () => {
       if (item.classList.contains('rshop-item--disabled')) return;
-      if (buyUpgrade(id)) _refresh();
+      if (buyUpgrade(id)) { playValidateClick(); _refresh(); }
     });
 
     grid.appendChild(item);

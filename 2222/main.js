@@ -7,7 +7,7 @@ import { movePlayer, applyCamera,
 import { triggerMonologue, updateMonologue, initSeenMonologues } from './monologue.js';
 import { updateNPCProximity, updateNPCs,
          danceMode,
-         openDialogueRaw, closeDialogue }        from './npc.js';
+         openDialogueRaw, closeDialogue, scheduleAutoClose } from './npc.js';
 import { updateStreaks }                          from './streaks.js';
 import { loadLevel, nextLevel, prevLevel, currentLevel, getLastMainLevel } from './levelManager.js';
 import { spawnAllPortals, updatePortals, setActiveLevel as _setActiveLevel } from './portals.js';
@@ -22,11 +22,13 @@ import { animateDesert, updateDesertQuest }              from './levels/level6.j
 import { animateIsland }                                 from './levels/level9.js';
 import { animateRunner, isRaceOver }                     from './minigames/runner/index.js';
 import { animateCave8 }                                  from './levels/level8.js';
-import { animate as animateAntenna, exitObservatory }   from './levels/levelAntenna.js';
+import { animate as animateAntenna }   from './levels/levelAntenna.js';
+import { exitVeillee }                 from './minigames/veillee/index.js';
 import { animate as animateRestaurant }                  from './levels/levelRestaurant.js';
 import { triggerPulse, updateSonar }                     from './minigames/sonar.js';
 import { updateBeat, beatSin }                   from './beat.js';
 import { cueManager }                            from './audio/CueManager.js';
+import { playHoverClick, playValidateClick, playConfirmClick } from './audio/sfx.js';
 import { animateVegetation }                     from './vegetation.js';
 import { getData, getMultiplicateur, getMultiplierTimer, updateIdle,
          upgrades, resetGame, initUnlockedLevels,
@@ -34,7 +36,7 @@ import { getData, getMultiplicateur, getMultiplierTimer, updateIdle,
          getSpeedBuff, getSpeedBuffTimer,
          getJumpBuff, getJumpBuffTimer,
          markLevelVisited, getVisitedLevels,
-         getGauge, getGaugeMax, getTransmissionCount, isShopOpen, isObservatoryOpen, showFlash, addDataFlat }  from './idle.js';
+         getGauge, getGaugeMax, getTransmissionCount, isShopOpen, showFlash, addDataFlat }  from './idle.js';
 import { initShop, openShop, closeShop }             from './shop.js';
 import { initRunnerShop, closeRunnerShop, isRunnerShopOpen } from './minigames/runner/shop.js';
 import { hasSave, loadSave, applyLoad, save, deleteSave,
@@ -48,7 +50,7 @@ window._loadLevel = loadLevel;
 // ── PORTAIL VERROUILLÉ — déblocage narratif (scan sonar de la zone), pas de prix ─
 function _onLockedPortal() {
   openDialogueRaw('portail', MISC.portalLockedHint);
-  setTimeout(closeDialogue, 2200);
+  scheduleAutoClose(2200);
 }
 
 // ── ÉCRAN D'ACCUEIL ───────────────────────────────────────────────────────────
@@ -56,6 +58,20 @@ const introEl   = document.getElementById('intro-screen');
 const menuView  = document.getElementById('menu-view');
 const levelView = document.getElementById('level-view');
 const settingsView   = document.getElementById('settings-view');
+
+// Hover sur les boutons du menu principal / sélection de niveau / paramètres —
+// un seul point de branchement, les trois vues vivent sous #intro-screen.
+let _lastHoverMenuEl = null;
+introEl.addEventListener('mouseover', e => {
+  const el = e.target.closest('button, .level-dot');
+  if (el && el !== _lastHoverMenuEl) playHoverClick();
+  _lastHoverMenuEl = el;
+});
+introEl.addEventListener('mouseleave', () => { _lastHoverMenuEl = null; });
+introEl.addEventListener('click', e => {
+  // .level-dot exclu : son propre listener joue playConfirmClick() dans _startGame().
+  if (e.target.closest('button')) playValidateClick();
+});
 const btnContinue    = document.getElementById('btn-continue');
 const btnNewGame     = document.getElementById('btn-new-game');
 const btnExploration = document.getElementById('btn-exploration');
@@ -139,6 +155,7 @@ if (_crtMode) _applyCRT(true);
 _updateCRTBtn();
 
 function _startGame(levelIndex) {
+  playConfirmClick();
   introEl.style.display = 'none';
   setGameStarted();
   markLevelVisited(levelIndex);
@@ -251,7 +268,7 @@ window.addEventListener('keydown', e => {
     e.preventDefault();
     if (isRunnerShopOpen()) closeRunnerShop();
     if (isShopOpen) closeShop();
-    if (isObservatoryOpen) exitObservatory();
+    exitVeillee(); // no-op si aucune partie en cours (cf minigames/veillee/)
   }
 
   if (e.code === 'BracketLeft')  prevLevel();

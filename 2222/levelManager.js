@@ -113,7 +113,7 @@ export async function loadLevel(index) {
       'level9',        // 6 — level9  île déserte
       getCircuit(window._runnerCircuit ?? 0).audio,  // 7 — runner
       null,            // 8 — level8  caverne d'Ali Baba
-      null,            // 9 — antenne (pas de musique)
+      'levelAntenna',  // 9 — antenne
       null,            // 10 — restaurant des droids (pas de musique pour l'instant)
     ];
     audioManager.stop();

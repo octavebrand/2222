@@ -132,7 +132,7 @@ function _makeBoostGradTex(colorHex) {
   const [r, g, b] = [Math.round(c.r*255), Math.round(c.g*255), Math.round(c.b*255)];
   const grd = ctx.createLinearGradient(0, 0, 0, 64);
   grd.addColorStop(0, `rgba(${r},${g},${b},0)`);    // canvas top → sol → transparent
-  grd.addColorStop(1, `rgba(${r},${g},${b},0.3)`); // canvas bas → plafond → 30%
+  grd.addColorStop(1, `rgba(${r},${g},${b},0.20)`); // canvas bas → plafond → 20%
   ctx.fillStyle = grd;
   ctx.fillRect(0, 0, 2, 64);
   return new THREE.CanvasTexture(cv);
@@ -187,7 +187,7 @@ function _initBoostMarks(theme, path) {
   scene.add(_boostIM);
 
   const emanColor = theme === 0 ? 0x00FFCC : 0xFFAA22;
-  const emanGeo   = _makeEmanationGeo(2.0);
+  const emanGeo   = _makeEmanationGeo(1.1);
   const emanMat   = new THREE.MeshBasicMaterial({
     map:         _makeBoostGradTex(emanColor),
     transparent: true,

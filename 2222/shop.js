@@ -6,16 +6,26 @@ import { getData, getUpgradePrice, upgrades,
 import { setWireframe } from './world.js';
 import { currentAtmosphere } from './world.js';
 import { MISC } from './dialogues.js';
+import { playHoverClick, playValidateClick } from './audio/sfx.js';
 
 const shopEl     = document.getElementById('shop');
 const shopGridEl = document.getElementById('shop-grid');
 const shopDescEl = document.getElementById('shop-desc');
 
+let _lastHoverItem = null;
 shopGridEl.addEventListener('mouseover', e => {
   const item = e.target.closest('.shop-item[data-desc]');
   shopDescEl.textContent = item?.dataset.desc ?? '';
+
+  const hovered = e.target.closest('.shop-item');
+  if (hovered && hovered !== _lastHoverItem) playHoverClick();
+  _lastHoverItem = hovered;
 });
-shopGridEl.addEventListener('mouseleave', () => { shopDescEl.textContent = ''; });
+shopGridEl.addEventListener('mouseleave', () => { shopDescEl.textContent = ''; _lastHoverItem = null; });
+shopEl.addEventListener('click', e => {
+  const item = e.target.closest('.shop-item:not(.shop-item--disabled):not(.shop-item--bought), #shop-close');
+  if (item) playValidateClick();
+});
 
 const ROMAN = ['I','II','III','IV','V','VI','VII','VIII','IX','X'];
 

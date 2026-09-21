@@ -14,7 +14,7 @@
 export const CIRCUITS = [
   { id: 0, name: 'Circuit Neon',  audio: 'neon-circuit',   mode: 'laps',   par: 20, duration: 280 },
   { id: 1, name: 'Circuit Forêt', audio: 'forest-circuit', mode: 'laps',   par: 5,  duration: 215 },
-  { id: 2, name: 'Circuit Océan', audio: 'ocean',          mode: 'spores', par: 30, duration: 190, endLaps: 3 },
+  { id: 2, name: 'Circuit Océan', audio: 'ocean',          mode: 'spores', par: 45, duration: 260, endLaps: 5 },
 ];
 
 export function getCircuit(id) { return CIRCUITS[id] ?? CIRCUITS[0]; }

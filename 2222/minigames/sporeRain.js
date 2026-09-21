@@ -13,17 +13,28 @@ import { showFlash } from '../idle.js';
 import { SPORE_TYPES, pickRandomSporeType, grantSpore } from './spores.js';
 import { isEventActive, getEventProgress } from '../calendar.js';
 
-const SPAWN_R = 13;   // rayon autour du joueur — l'averse l'accompagne, sinon elle tomberait hors de vue
-const SPAWN_H = 18;   // hauteur d'apparition au-dessus du terrain
+const SPAWN_R = 26;   // rayon autour du joueur — l'averse l'accompagne, sinon elle tomberait
+                      // hors de vue. Doubler ce rayon quadruple la surface arrosée : c'est le
+                      // levier de difficulté, il faut courir bien plus pour ramasser autant.
+const SPAWN_H = 11;   // hauteur d'apparition — basse volontairement : plus la chute est
+                      // longue, plus le joueur en mouvement a distancé les spores quand elles arrivent
 const FALL_MIN = 5.5, FALL_MAX = 8.5;
 const CATCH_R = 2.6;  // distance HORIZONTALE, comme le champ du level4 (1.5) — un
                       // test 3D rendait la prise beaucoup plus dure qu'elle n'en a l'air :
                       // une spore à hauteur de poitrine mangeait déjà presque tout le rayon.
 const REACH_UP = 3.0; // hauteur de prise au-dessus des pieds, pour ne pas cueillir en plein ciel
-const REST_TIME = 1.3; // temps au sol avant de disparaître — la dernière chance de l'attraper
-const INTERVAL_PEAK = 0.15; // au cœur de l'averse
-const INTERVAL_EDGE = 1.2;  // à son début et à sa fin
-const MAX_LIVE = 40;
+const REST_TIME = 3.0; // temps au sol avant de disparaître. C'est là que se joue la prise :
+                       // en courant, on ramasse surtout ce qui vient de se poser derrière soi
+// Délai entre deux spores, pas leur nombre : le diviser AUGMENTE la cadence.
+// Doublée par rapport au rayon de 13 u, pour une surface quatre fois plus
+// grande — la densité au sol est donc divisée par deux, volontairement.
+const INTERVAL_PEAK = 0.075; // au cœur de l'averse
+const INTERVAL_EDGE = 0.6;   // à son début et à sa fin
+// Garde-fou perf, pas un levier de réglage : au pic, la cadence et la durée de
+// vie d'une spore (~1,6 s de chute + REST_TIME au sol) en donnent une soixantaine
+// en vol. Trop bas, il briderait l'averse en silence. Sans ombres et avec
+// géométrie/matériaux partagés, quelques dizaines de sphères ne coûtent rien.
+const MAX_LIVE = 90;
 
 let _drops = [];
 let _timer = 0;
@@ -110,4 +121,3 @@ export function disposeSporeRain() {
   if (_geo) { _geo.dispose(); _geo = null; }
   if (_mats) { for (const m of Object.values(_mats)) m.dispose(); _mats = null; }
 }
-

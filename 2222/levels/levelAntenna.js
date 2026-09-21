@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import { scene, renderer, camera, rr, occupiedPositions, terrainMesh_, _dummy } from '../world.js';
 import { sun, ambLight, hemiLight, skyMat, sunDisc, sunHalo, clouds, starsMat } from '../sky.js';
-import { makeAntenna, removeAntenna, animateAntenna, setAntennaVisible } from '../antenna.js';
-import { getTransmissionCount, isObservatoryOpen, setObservatoryOpen } from '../idle.js';
-import { resetObservatoryCamera } from '../player.js';
+import { makeAntenna, removeAntenna, animateAntenna } from '../antenna.js';
+import { getTransmissionCount } from '../idle.js';
+import { buildBoard, disposeBoard } from '../minigames/veillee/board.js';
+import { buildEnemyPool, disposeEnemyPool } from '../minigames/veillee/enemies.js';
+import { update as updateVeillee, exitVeillee } from '../minigames/veillee/index.js';
 
 export function swapTrees() {}
 
@@ -42,10 +44,33 @@ function disposeGroup(obj) {
 
 // ── PLACE CENTRALE — anneaux de plaza autour de l'antenne ────────────────────
 // Réseau d'écoute concentrique : chaque anneau evoke un cercle d'écoute plus large.
+// Matériau partagé par toutes les lignes de la plaza — gardé accessible pour
+// que la Veillée puisse les teinter acte par acte (cf setPlazaSeamColor).
+let _seamMat   = null;
+let _groundMat = null;
+export const PLAZA_SEAM_BASE   = 0x55CCEE;
+export const PLAZA_GROUND_BASE = 0x2E3A58;
+
+// Teinte les lignes au sol. La Veillée s'en sert pour marquer la progression
+// d'une partie sans rien ajouter au HUD. Aucune teinte d'ennemi ici : un
+// Parasite sur une ligne rouge disparaîtrait.
+export function setPlazaSeamColor(hex) {
+  if (_seamMat) _seamMat.color.setHex(hex);
+}
+
+// Teinte la pierre elle-même — utilisé par les zones de l'Observatoire (une
+// zone change le sol, pas seulement les lignes) : cf minigames/veillee/defs.js
+// ZONES et index.js/enterVeillee.
+export function setPlazaGroundColor(hex) {
+  if (_groundMat) _groundMat.color.setHex(hex);
+}
+
 function _buildPlaza(cx, cz) {
   const g       = new THREE.Group();
-  const stone   = new THREE.MeshPhongMaterial({ color: 0x2E3A58, flatShading: true, shininess: 10, side: THREE.DoubleSide });
-  const seam    = new THREE.MeshBasicMaterial({ color: 0x55CCEE, side: THREE.DoubleSide });
+  const stone   = new THREE.MeshPhongMaterial({ color: PLAZA_GROUND_BASE, flatShading: true, shininess: 10, side: THREE.DoubleSide });
+  const seam    = new THREE.MeshBasicMaterial({ color: PLAZA_SEAM_BASE, side: THREE.DoubleSide });
+  _seamMat   = seam;
+  _groundMat = stone;
   const RADII   = [[5.6, 5.9], [10.6, 10.9], [15.6, 15.9], [21.6, 21.9]];
 
   RADII.forEach(([rIn, rOut], i) => {
@@ -65,7 +90,7 @@ function _buildPlaza(cx, cz) {
   for (let i = 0; i < SPOKES; i++) {
     const a    = (i / SPOKES) * Math.PI * 2;
     const mid  = (6 + OUTER) / 2;
-    const bar  = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.012, OUTER - 6), seam);
+    const bar  = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.012, OUTER - 6), seam);
     bar.position.set(Math.cos(a) * mid, 0.014, Math.sin(a) * mid);
     bar.rotation.y = Math.PI / 2 - a;
     g.add(bar);
@@ -273,199 +298,6 @@ function _updatePlanets(planets, dt, now) {
   }
 }
 
-// ── OBSERVATOIRE — sonar spatial ──────────────────────────────────────────────
-// Même langage visuel que minigames/sonar.js (impulsions qui s'étendent, flash à
-// l'impact) plutôt que du texte : une impulsion sphérique part de la caméra dans
-// toutes les directions et fait "ping" chaque planète qu'elle traverse, dans
-// l'ordre où elle les atteint — pas besoin de viser, purement contemplatif.
-const SCAN_SPD = 70;
-const SCAN_MAX = 320;
-const PING_SPD = 14;
-const PING_MAX = 6;
-
-// Une FORME (sphère, anneau...) centrée sur la caméra ne peut pas se lire comme
-// une onde qui s'éloigne : vue de son propre centre, elle ne fait que changer de
-// taille, jamais de position à l'écran — aucune parallaxe possible. Des points
-// individuels qui voyagent chacun sur leur propre trajectoire, si : leur
-// position change réellement dans l'espace, donc à l'écran aussi.
-let _scanBursts = []; // [{ points, geo, mat, positions, dirs, targets, elapsed, origin, hit }]
-let _scanPings  = []; // [{ mesh, mat, radius }]
-
-function _randomSphereDir() {
-  const z = Math.random() * 2 - 1;
-  const t = Math.random() * Math.PI * 2;
-  const r = Math.sqrt(1 - z * z);
-  return new THREE.Vector3(r * Math.cos(t), z, r * Math.sin(t));
-}
-
-const BURST_FILL = 40;
-
-function _emitScanBurst(origin) {
-  // Une particule pointée pile sur chaque planète (garantit le ping), plus des
-  // particules dans des directions aléatoires pour la texture de la gerbe.
-  const dirs    = [];
-  const targets = [];
-  _planets.forEach((p, idx) => {
-    dirs.push(p.group.position.clone().sub(origin).normalize());
-    targets.push(idx);
-  });
-  for (let i = 0; i < BURST_FILL; i++) dirs.push(_randomSphereDir());
-
-  const positions = new Float32Array(dirs.length * 3);
-  for (let i = 0; i < dirs.length; i++) {
-    positions[i * 3] = origin.x; positions[i * 3 + 1] = origin.y; positions[i * 3 + 2] = origin.z;
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  const mat = new THREE.PointsMaterial({
-    color: 0x9EE8FF, size: 1.6, transparent: true, opacity: 0.9,
-    sizeAttenuation: true, depthWrite: false,
-  });
-  const points = new THREE.Points(geo, mat);
-  scene.add(points);
-
-  _scanBursts.push({
-    points, geo, mat, positions, dirs, targets,
-    elapsed: 0, origin: origin.clone(), hit: new Set(),
-  });
-}
-
-function _emitScanPing(pos) {
-  const mat  = new THREE.MeshBasicMaterial({
-    color: 0xCFF6FF, transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false,
-  });
-  const mesh = new THREE.Mesh(new THREE.RingGeometry(0.5, 1.1, 40), mat);
-  mesh.position.copy(pos);
-  mesh.quaternion.copy(camera.quaternion);
-  scene.add(mesh);
-  _scanPings.push({ mesh, mat, radius: 1 });
-}
-
-function _scanSky() {
-  _emitScanBurst(camera.position);
-}
-
-function _updateScanEffects(dt) {
-  for (let i = _scanBursts.length - 1; i >= 0; i--) {
-    const b = _scanBursts[i];
-    b.elapsed += dt;
-    const dist = b.elapsed * SCAN_SPD;
-
-    for (let j = 0; j < b.dirs.length; j++) {
-      const d = b.dirs[j];
-      b.positions[j * 3]     = b.origin.x + d.x * dist;
-      b.positions[j * 3 + 1] = b.origin.y + d.y * dist;
-      b.positions[j * 3 + 2] = b.origin.z + d.z * dist;
-    }
-    b.geo.attributes.position.needsUpdate = true;
-    b.mat.opacity = 0.9 * Math.max(0, 1 - dist / SCAN_MAX);
-
-    b.targets.forEach(idx => {
-      if (b.hit.has(idx)) return;
-      if (dist >= b.origin.distanceTo(_planets[idx].group.position)) {
-        b.hit.add(idx);
-        _emitScanPing(_planets[idx].group.position);
-      }
-    });
-
-    if (dist > SCAN_MAX) {
-      scene.remove(b.points); b.geo.dispose(); b.mat.dispose();
-      _scanBursts.splice(i, 1);
-    }
-  }
-
-  for (let i = _scanPings.length - 1; i >= 0; i--) {
-    const p = _scanPings[i];
-    p.radius += PING_SPD * dt;
-    p.mesh.scale.setScalar(p.radius);
-    p.mat.opacity = 0.9 * Math.max(0, 1 - p.radius / PING_MAX);
-    if (p.radius > PING_MAX) {
-      scene.remove(p.mesh); p.mesh.geometry.dispose(); p.mat.dispose();
-      _scanPings.splice(i, 1);
-    }
-  }
-}
-
-// Habillage "cinéma" — bandes noires + vignettage, purement DOM par-dessus le
-// canvas (comme le reste de l'UI du jeu). Fait passer le mode d'un simple
-// "regard libre" à un vrai cadre différent, façon salle immersive.
-function _buildObservatoryFrame() {
-  if (_obsFrameEl) return;
-  const style = document.createElement('style');
-  style.textContent = `
-    #observatory-frame {
-      position: fixed; inset: 0; z-index: 65; pointer-events: none;
-      opacity: 0; transition: opacity 1.4s ease;
-    }
-    #observatory-frame.visible { opacity: 1; }
-    #observatory-bar-top, #observatory-bar-bottom {
-      position: fixed; left: 0; right: 0; height: 11vh; background: #000;
-    }
-    #observatory-bar-top    { top: 0; }
-    #observatory-bar-bottom { bottom: 0; }
-    #observatory-vignette {
-      position: fixed; inset: 0;
-      background: radial-gradient(ellipse at center, transparent 38%, rgba(0,0,0,0.6) 100%);
-    }
-    #observatory-hint {
-      position: fixed; bottom: calc(11vh + 14px); left: 50%; transform: translateX(-50%);
-      font: 8px 'Courier New', monospace; letter-spacing: .3em;
-      text-transform: uppercase; text-align: center;
-      color: rgba(170,238,255,0.55);
-    }
-    body.font-press #observatory-hint { font-size: 5px !important; }
-  `;
-  document.head.appendChild(style);
-
-  _obsFrameEl = document.createElement('div');
-  _obsFrameEl.id = 'observatory-frame';
-  _obsFrameEl.innerHTML = `
-    <div id="observatory-vignette"></div>
-    <div id="observatory-bar-top"></div>
-    <div id="observatory-bar-bottom"></div>
-    <div id="observatory-hint">scanner (E) · quitter (Tab)</div>
-  `;
-  document.body.appendChild(_obsFrameEl);
-}
-
-export function enterObservatory() {
-  if (isObservatoryOpen) return;
-  setObservatoryOpen(true);
-  _buildObservatoryFrame();
-  _obsFrameEl.classList.add('visible');
-  resetObservatoryCamera(HUB_X, 10, HUB_Z);
-
-  // On ne garde que le ciel — la plateforme et sa structure disparaissent le
-  // temps du mode planétarium, pour la sensation de « fenêtre » différente.
-  if (_floor)  _floor.visible = false;
-  if (_plaza)  _plaza.visible = false;
-  if (_vigil)  _vigil.group.visible = false;
-  if (_debris) _debris.mesh.visible = false;
-  setAntennaVisible(false);
-}
-
-export function exitObservatory() {
-  if (!isObservatoryOpen) return;
-  setObservatoryOpen(false);
-  if (_obsFrameEl) _obsFrameEl.classList.remove('visible');
-
-  if (_floor)  _floor.visible = true;
-  if (_plaza)  _plaza.visible = true;
-  if (_vigil)  _vigil.group.visible = true;
-  if (_debris) _debris.mesh.visible = true;
-  setAntennaVisible(true);
-
-  // Pas d'impulsions de sonar qui traînent une fois revenu en vue normale
-  _scanBursts.forEach(b => { scene.remove(b.points); b.geo.dispose(); b.mat.dispose(); });
-  _scanBursts.length = 0;
-  _scanPings.forEach(p => { scene.remove(p.mesh); p.mesh.geometry.dispose(); p.mat.dispose(); });
-  _scanPings.length = 0;
-}
-
-window.addEventListener('keydown', e => {
-  if (e.code === 'KeyE' && !e.repeat && isObservatoryOpen) _scanSky();
-});
-
 // ── DÉBRIS FLOTTANTS ──────────────────────────────────────────────────────────
 function _buildDebris() {
   const COUNT = 46;
@@ -499,7 +331,6 @@ let _moon           = null;
 let _moonHalo       = null;
 let _origTerrainMat = null;
 let _savedFov        = 75;
-let _obsFrameEl     = null;
 let _clock          = 0;
 
 export function load(_scene) {
@@ -596,6 +427,10 @@ export function load(_scene) {
   _vigil = _buildVigil(HUB_X, HUB_Z);
   _updateVigil(_vigil);
 
+  // Plateau du tower defense — nœuds de pose et pool d'ennemis (minigames/veillee/)
+  buildBoard(HUB_X, HUB_Z);
+  buildEnemyPool();
+
   // Débris en suspension
   const { mesh, data } = _buildDebris();
   _debris = { mesh, data };
@@ -604,10 +439,10 @@ export function load(_scene) {
 }
 
 export function unload(_scene) {
-  // Filet de sécurité si on quitte le niveau (ex. touches [ / ]) pendant le mode
-  // planétarium — sans ça isObservatoryOpen resterait vrai et bloquerait le
-  // déplacement/la caméra libre dans le niveau suivant.
-  if (isObservatoryOpen) exitObservatory();
+  // Filet de sécurité si on quitte le niveau (ex. touches [ / ]) avec une
+  // partie en cours — sinon la HUD et les timers de vague fuiraient sur le
+  // niveau suivant.
+  exitVeillee();
 
   camera.fov = _savedFov;
   camera.updateProjectionMatrix();
@@ -634,9 +469,12 @@ export function unload(_scene) {
   _planets.forEach(p => { disposeGroup(p.group); if (p.map) p.map.dispose(); });
   _planets.length = 0;
 
-  if (_plaza) { disposeGroup(_plaza); _plaza = null; }
+  if (_plaza) { disposeGroup(_plaza); _plaza = null; _seamMat = null; _groundMat = null; }
 
   if (_vigil) { disposeGroup(_vigil.group); _vigil = null; }
+
+  disposeEnemyPool();
+  disposeBoard();
 
   if (_debris) { disposeGroup(_debris.mesh); _debris = null; }
 
@@ -666,7 +504,7 @@ export function animate(dt) {
 
   _updatePlanets(_planets, dt, _clock);
 
-  if (isObservatoryOpen) _updateScanEffects(dt);
+  updateVeillee(dt);
 
   if (_debris) {
     const { mesh, data } = _debris;

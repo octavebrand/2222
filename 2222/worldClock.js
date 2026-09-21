@@ -28,6 +28,3 @@ export function restoreWorldTime(savedTime, lastSeenTs) {
     worldTime += elapsedRealSec * OFFLINE_RATIO;
   }
 }
-
-
-if (typeof window !== 'undefined') { window.__TEST_setWorldTime = t => { worldTime = t; }; } // TEMP TEST HOOK
