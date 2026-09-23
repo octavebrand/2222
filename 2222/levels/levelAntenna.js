@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { scene, renderer, camera, rr, occupiedPositions, terrainMesh_, _dummy } from '../world.js';
+import { scene, renderer, camera, rr, occupiedPositions, terrainMesh_, _dummy, setGroupWireframe } from '../world.js';
 import { sun, ambLight, hemiLight, skyMat, sunDisc, sunHalo, clouds, starsMat } from '../sky.js';
-import { makeAntenna, removeAntenna, animateAntenna } from '../antenna.js';
+import { makeAntenna, removeAntenna, animateAntenna, setAntennaWireframe } from '../antenna.js';
 import { getTransmissionCount } from '../idle.js';
 import { buildBoard, disposeBoard } from '../minigames/veillee/board.js';
 import { buildEnemyPool, disposeEnemyPool } from '../minigames/veillee/enemies.js';
@@ -60,10 +60,109 @@ export function setPlazaSeamColor(hex) {
 
 // Teinte la pierre elle-même — utilisé par les zones de l'Observatoire (une
 // zone change le sol, pas seulement les lignes) : cf minigames/veillee/defs.js
-// ZONES et index.js/enterVeillee.
-export function setPlazaGroundColor(hex) {
-  if (_groundMat) _groundMat.color.setHex(hex);
+// ZONES et index.js/enterVeillee. Retinte aussi la grande plateforme (_floor)
+// : les anneaux de la plaza n'en couvrent qu'une fraction, la majorité de ce
+// que le joueur voit comme « le sol » est cette plateforme-là.
+export function setPlazaGroundColor(hex, sideHex = hex) {
+  if (_groundMat)    _groundMat.color.setHex(hex);
+  if (_floorTopMat)  _floorTopMat.color.setHex(hex);
+  if (_floorSideMat) _floorSideMat.color.setHex(sideHex);
 }
+
+// Sol « vertex » de la zone Éclipse — même shader spirale violette que l'item
+// du shop (upgrades.vortexFloor, cf level5.js/_makeVortexMaterial), dupliqué
+// ici plutôt que partagé : les deux niveaux n'ont aucune autre dépendance
+// mutuelle et le shader tient en une poignée de lignes. Coordonnées MONDE
+// (modelMatrix) : la spirale reste cohérente qu'on l'applique à un plan ou,
+// ici, au dessus d'un cylindre.
+// uCenter recentre la spirale sur le hub (HUB_X, HUB_Z) plutôt que l'origine
+// monde (0,0) : contrairement à level5.js, la plaza de l'Observatoire n'est
+// pas posée à l'origine, donc sans ce décalage le cœur de la spirale tombait
+// hors de la plateforme.
+function _makeVortexMaterial() {
+  const uniforms = { uTime: { value: 0 }, uCenter: { value: new THREE.Vector2(HUB_X, HUB_Z) } };
+  _floorVortexTime = uniforms.uTime;
+  return new THREE.ShaderMaterial({
+    uniforms,
+    vertexShader: `
+      varying vec2 vWorldXZ;
+      void main() {
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldXZ = wp.xz;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      varying vec2 vWorldXZ;
+      uniform float uTime;
+      uniform vec2 uCenter;
+      void main() {
+        vec2 p = vWorldXZ - uCenter;
+        float r = length(p);
+        float a = atan(p.y, p.x);
+        float spiral = sin(r * 0.4 - a * 3.0 - uTime * 1.3);
+        float rings  = smoothstep(0.1, 1.0, spiral);
+        vec3 base = vec3(0.07, 0.015, 0.16);
+        vec3 glow = vec3(0.58, 0.16, 0.90);
+        vec3 col  = mix(base, glow, rings);
+        col *= 1.0 - smoothstep(20.0, 140.0, r) * 0.35;
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `,
+  });
+}
+
+// N'affecte que le dessus de la grande plateforme (_floorTopMat, index 1 du
+// matériau multiple du cylindre) — c'est elle qui domine visuellement ce que
+// le joueur perçoit comme « le sol », les anneaux de la plaza n'en couvrant
+// qu'une fraction (cf setPlazaGroundColor). _floorTopMat lui-même n'est
+// jamais perdu : on le remet simplement en place quand on sort du mode.
+export function setPlazaVortex(on) {
+  if (!_floor || on === _floorIsVortex) return;
+  _floorIsVortex = on;
+  if (on) {
+    _floorVortexMat = _makeVortexMaterial();
+    _floor.material[1] = _floorVortexMat;
+  } else {
+    _floor.material[1] = _floorTopMat;
+    if (_floorVortexMat) { _floorVortexMat.dispose(); _floorVortexMat = null; }
+    _floorVortexTime = null;
+  }
+}
+
+// Champ d'étoiles : teinté par zone (vert façon Matrice, orange façon Éclipse).
+export function setStarsColor(hex) {
+  if (_stars) _stars.material.color.setHex(hex);
+}
+
+// Dégradé du ciel : hex pour une teinte plate (Matrice, noir pur), null pour
+// revenir au dégradé d'origine posé au chargement du niveau.
+const SKY_TOP = 0x03040A, SKY_MID = 0x05081A, SKY_BOT = 0x0A0F1C;
+export function setSkyOverride(hex) {
+  const top = hex ?? SKY_TOP, mid = hex ?? SKY_MID, bot = hex ?? SKY_BOT;
+  skyMat.uniforms.topColor.value.setHex(top);
+  skyMat.uniforms.midColor.value.setHex(mid);
+  skyMat.uniforms.botColor.value.setHex(bot);
+}
+
+// Les huit planètes orbitales, toutes ensemble — cachées en zone Matrice
+// (ciel noir uni, cf defs.js ZONES), visibles ailleurs y compris en Éclipse,
+// où elles cohabitent avec le trou noir (cf setBlackHoleVisible).
+export function setPlanetsVisible(v) {
+  _planets.forEach(p => { p.group.visible = v; });
+}
+
+// Wireframe teinté des planètes — même mécanique que l'antenne (cf
+// antenna.js/setAntennaWireframe), zone Éclipse uniquement.
+export function setPlanetsWireframe(on, hex) {
+  _planets.forEach(p => setGroupWireframe(p.group, on, hex));
+}
+
+export function setBlackHoleVisible(v) {
+  if (_blackHole) _blackHole.group.visible = v;
+}
+
+export { setAntennaWireframe };
 
 function _buildPlaza(cx, cz) {
   const g       = new THREE.Group();
@@ -289,6 +388,21 @@ function _buildPlanets(cx, cz) {
   return PLANET_CONFIGS.map(cfg => _makePlanet(cx, cz, sphereGeo, glowGeo, cfg));
 }
 
+// Trou noir de la zone Éclipse (cf defs.js/ZONES) : réutilise _makePlanet
+// (sphère + halo + anneau) plutôt qu'un shader dédié — une sphère noire avec
+// un anneau lumineux suffit à se lire comme un trou noir à cette distance.
+// Caché par défaut (setBlackHoleVisible), en dehors du tableau _planets pour
+// que « cacher les planètes » et « montrer le trou noir » restent indépendants.
+function _buildBlackHole(cx, cz) {
+  const sphereGeo = new THREE.SphereGeometry(1, 24, 16);
+  const glowGeo   = new THREE.SphereGeometry(1.15, 12, 8);
+  return _makePlanet(cx, cz, sphereGeo, glowGeo, {
+    radius: 70, color: 0x000000, emissive: 0x000000, atmColor: 0x552200,
+    ringColor: 0xFFB366, ringTilt: 0.5,
+    orbitRadius: 230, orbitTilt: 0.3, orbitSpeed: 0.004, orbitPhase: 0, axisAngle: 0.5,
+  });
+}
+
 function _updatePlanets(planets, dt, now) {
   for (const p of planets) {
     const angle = now * p.orbitSpeed + p.orbitPhase;
@@ -322,10 +436,16 @@ function _buildDebris() {
 }
 
 let _floor          = null;
+let _floorTopMat    = null;
+let _floorSideMat   = null;
+let _floorVortexMat  = null;
+let _floorVortexTime = null;
+let _floorIsVortex   = false;
 let _stars          = null;
 let _plaza          = null;
 let _vigil          = null;
 let _planets        = [];
+let _blackHole      = null; // remplace les planètes en zone Éclipse (cf setBlackHoleVisible)
 let _debris         = null;
 let _moon           = null;
 let _moonHalo       = null;
@@ -374,6 +494,8 @@ export function load(_scene) {
   _floor.position.set(HUB_X, -0.2, HUB_Z);
   _floor.receiveShadow = true;
   scene.add(_floor);
+  _floorTopMat  = topMat;
+  _floorSideMat = sideMat;
 
   // Champ d'étoiles — points statiques autour du niveau, non affectés par le brouillard
   const starCount = 700;
@@ -416,6 +538,8 @@ export function load(_scene) {
 
   // Planètes — même ciel que level2, en orbite autour du hub
   _planets = _buildPlanets(HUB_X, HUB_Z);
+  _blackHole = _buildBlackHole(HUB_X, HUB_Z);
+  _blackHole.group.visible = false; // affiché seulement en zone Éclipse
 
   // Plaza centrale
   _plaza = _buildPlaza(HUB_X, HUB_Z);
@@ -449,8 +573,11 @@ export function unload(_scene) {
 
   scene.remove(_floor);
   _floor.geometry.dispose();
-  _floor.material.forEach(m => m.dispose());
-  _floor = null;
+  _floorTopMat.dispose();
+  _floorSideMat.dispose();
+  if (_floorVortexMat) { _floorVortexMat.dispose(); _floorVortexMat = null; }
+  _floor = null; _floorTopMat = null; _floorSideMat = null;
+  _floorIsVortex = false; _floorVortexTime = null;
 
   scene.remove(_stars);
   _stars.geometry.dispose();
@@ -468,6 +595,8 @@ export function unload(_scene) {
 
   _planets.forEach(p => { disposeGroup(p.group); if (p.map) p.map.dispose(); });
   _planets.length = 0;
+
+  if (_blackHole) { disposeGroup(_blackHole.group); _blackHole = null; }
 
   if (_plaza) { disposeGroup(_plaza); _plaza = null; _seamMat = null; _groundMat = null; }
 
@@ -503,6 +632,9 @@ export function animate(dt) {
   }
 
   _updatePlanets(_planets, dt, _clock);
+  if (_blackHole) _updatePlanets([_blackHole], dt, _clock); // orbite même caché, prêt dès qu'affiché
+
+  if (_floorIsVortex && _floorVortexTime) _floorVortexTime.value = _clock;
 
   updateVeillee(dt);
 

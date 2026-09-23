@@ -147,3 +147,59 @@ export function stopSfxLoop(name) {
   if (handle.src) { try { handle.src.stop(); } catch (_) { /* déjà arrêtée */ } }
   delete _loops[name];
 }
+
+// ── BOUCLES AMBIANTES CROSSFADÉES ────────────────────────────────────────────
+// Un MP3 boucle rarement sans accroc via `AudioBufferSourceNode.loop = true` :
+// délai d'encodeur / frame de padding en bord de fichier → clic ou "buzz"
+// audible à chaque retour au début, même si le sample a été exporté pour
+// boucler. Ici, deux lectures du même buffer se chevauchent et se fondent
+// l'une dans l'autre à chaque tour — le raccord n'est jamais entendu brut.
+const _ambientLoops = {};
+const XFADE = 0.35; // secondes de recouvrement entre deux tours
+
+export async function startAmbientLoop(name, volume = 1) {
+  if (_ambientLoops[name]) return; // même garde-fou qu'startSfxLoop (cf commentaire ci-dessus)
+  const handle = { cancelled: false, timer: null, gain: null };
+  _ambientLoops[name] = handle;
+  try {
+    const buf = await loadBuffer(name);
+    if (handle.cancelled) return;
+    const gain = _ctx.createGain();
+    gain.gain.value = volume;
+    gain.connect(_ctx.destination);
+    handle.gain = gain;
+
+    const dur   = buf.duration;
+    const xfade = Math.min(XFADE, dur / 4);
+
+    const scheduleAt = (when) => {
+      if (handle.cancelled) return;
+      const src = _ctx.createBufferSource();
+      const g   = _ctx.createGain();
+      src.buffer = buf;
+      src.connect(g).connect(gain);
+      g.gain.setValueAtTime(0, when);
+      g.gain.linearRampToValueAtTime(1, when + xfade);
+      g.gain.setValueAtTime(1, when + dur - xfade);
+      g.gain.linearRampToValueAtTime(0, when + dur);
+      src.start(when);
+      src.stop(when + dur + 0.05);
+      // Programmé (Web Audio, horloge exacte) bien avant l'échéance : le
+      // setTimeout ne fait que réveiller le JS, sa précision importe peu.
+      const leadMs = Math.max(0, (when - _ctx.currentTime) + dur - xfade - 0.5) * 1000;
+      handle.timer = setTimeout(() => scheduleAt(when + dur - xfade), leadMs);
+    };
+    scheduleAt(_ctx.currentTime + 0.05);
+  } catch (_) {
+    delete _ambientLoops[name]; // fichier manquant — silencieux
+  }
+}
+
+export function stopAmbientLoop(name) {
+  const handle = _ambientLoops[name];
+  if (!handle) return;
+  handle.cancelled = true;
+  if (handle.timer) clearTimeout(handle.timer);
+  if (handle.gain) { try { handle.gain.disconnect(); } catch (_) { /* déjà déconnecté */ } }
+  delete _ambientLoops[name];
+}

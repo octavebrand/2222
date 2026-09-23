@@ -10,6 +10,7 @@ import { spawnPriest, removePriest } from '../priest.js';
 import { initSonar, disposeSonar, addSonarTextNodes } from '../minigames/sonar.js';
 import { makeMonolith, makeBuriedSphere, removeVestige } from '../vestiges.js';
 import { makeDirector } from '../director.js';
+import { makeJukebox } from '../jukebox.js';
 import { MONOLOGUES, VESTIGES, SONAR_NODES, SONAR_FIXED, SONAR_COMPLETION } from '../dialogues.js';
 import { unlockLevel } from '../idle.js';
 import { refreshPortalLocks } from '../portals.js';
@@ -44,6 +45,7 @@ let _flowerMeshes   = [];
 let _redBallNPC     = null;
 let _goddessNPC     = null;
 let _director       = null;
+let _jukebox        = null;
 let _monolithNPC    = null;
 let _sphereNPC      = null;
 
@@ -171,6 +173,7 @@ export function load(_scene) {
     onComplete: _onSonarComplete,
   });
   _director = makeDirector(1); // circuit Forêt
+  _jukebox  = makeJukebox(0);
 
   addSonarTextNodes(SONAR_NODES.level1);
   _monolithNPC = makeMonolith(22, 15, H, VESTIGES.l1_monolith);
@@ -226,5 +229,6 @@ export function unload(_scene) {
   _flowerMeshes        = [];
 
   if (_director) { _director.dispose(); _director = null; }
+  if (_jukebox)  { _jukebox.dispose();  _jukebox  = null; }
   occupiedPositions.length = 0;
 }

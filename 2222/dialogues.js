@@ -399,7 +399,7 @@ export const VEILLEE = {
   },
 
   branchTitle:  label => `${label} — choisir une voie`,
-  branchHint:   'ce choix est définitif pour la partie · E pour revenir en arrière',
+  branchHint:   'rejouable à chaque niveau · E pour revenir en arrière',
   branchLabel: {
     range:    'Portée',
     rate:     'Cadence',

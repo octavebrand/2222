@@ -4,7 +4,9 @@ import { isShopOpen, showFlash, addDataFlat } from '../../idle.js';
 import { playSfx, playSfxAt, playSfxAtDelayed, setListenerPosition } from '../../audio/sfx.js';
 import { isAntennaOverlayOpen } from '../../antenna.js';
 import { setPortalsBlocked, setReturnPortalVisible } from '../../portals.js';
-import { setPlazaSeamColor, setPlazaGroundColor } from '../../levels/levelAntenna.js';
+import { setPlazaSeamColor, setPlazaGroundColor, setPlazaVortex,
+         setStarsColor, setSkyOverride, setPlanetsVisible, setPlanetsWireframe, setBlackHoleVisible,
+         setAntennaWireframe } from '../../levels/levelAntenna.js';
 import { VEILLEE } from '../../dialogues.js';
 import { generateRoutes } from './routes.js';
 import {
@@ -23,7 +25,8 @@ import * as loot    from './loot.js';
 export { TOWER_DEFS } from './towers.js';         // antenna.js n'a qu'un module à connaître
 export { getVeilleeRank, setVeilleeRank } from './defs.js'; // pour saveManager.js
 export { waveCount, routeCount } from './defs.js'; // aperçu de difficulté dans le menu de sélection (antenna.js)
-export { hasSeenEnemy, getSeenEnemies, setSeenEnemies, ENEMY_DEFS } from './defs.js'; // case « Ennemis » (antenna.js)
+export { hasSeenEnemy, getSeenEnemies, setSeenEnemies, ENEMY_DEFS } from './defs.js';
+export { getZone, ZONES } from './defs.js'; // case « Ennemis » (antenna.js)
 
 const ANNOUNCE_LEAD = 1.6; // préavis de la porte avant qu'elle lâche un ennemi
 
@@ -109,8 +112,15 @@ function _applyZone(rank) {
   const z = getZone(rank);
   setPlazaSeamColor(z.seam);
   setPlazaGroundColor(z.ground);
+  setPlazaVortex(z.vortex);
   board.setBoardColor(z.seam);
   hud.setHudTheme(z.rgb);
+  setStarsColor(z.stars);
+  setSkyOverride(z.sky);
+  setPlanetsVisible(z.planets);
+  setPlanetsWireframe(z.antennaWire, z.seam);
+  setBlackHoleVisible(z.blackHole);
+  setAntennaWireframe(z.antennaWire, z.seam);
 }
 
 function _refreshHud() {
@@ -212,8 +222,9 @@ function _tryUpgrade(t) {
   const price = upgradePrice(t.def, t.level);
   if (_signal < price) { showFlash(VEILLEE.notEnough); playSfx('obs-refus'); return; }
 
-  // Le passage au niveau 2 ouvre le choix de voie : définitif pour la partie,
-  // c'est lui qui fait la différence entre deux défenses de même coût.
+  // Chaque amélioration rouvre le choix de voie (cf towers.js/needsBranchChoice) —
+  // c'est lui qui fait la différence entre deux défenses de même coût, et on
+  // peut s'y reprendre à chaque niveau plutôt que se figer une fois pour toutes.
   if (towers.needsBranchChoice(t)) {
     const options = t.def.branches.map(id => ({
       id,

@@ -230,6 +230,25 @@
     outline: 2px solid rgba(255,210,130,.8);
     box-shadow: 0 0 10px rgba(255,210,130,.25);
   }
+  /* Boîte commune à tous les boutons de l'écran d'accueil (menu principal,
+     paramètres, retour, continuer) — même largeur/fond/bordure pour tout le
+     monde, seule l'opacité de couleur (fixée en inline par bouton) marque la
+     hiérarchie. Avant, chaque bouton avait sa propre teinte et son propre
+     padding : ça se voyait comme un désordre une fois tous encadrés pareil. */
+  .intro-btn {
+    display: block;
+    width: 220px;
+    box-sizing: border-box;
+    font-family: monospace;
+    font-size: 0.85rem;
+    text-align: center;
+    background: rgba(255,255,255,0.08);
+    border: 1px solid rgba(255,255,255,0.28);
+    border-radius: 4px;
+    padding: 12px 0;
+    cursor: pointer;
+    letter-spacing: 0.1em;
+  }
   .shop-item--bought { opacity: 0.25; cursor: default; }
   .shop-item svg { display: block; }
   #shop-desc {
@@ -544,22 +563,28 @@
 <div id="fade-overlay" style="position:fixed;inset:0;background:#000;opacity:0;pointer-events:none;transition:opacity 0.6s ease;z-index:100;"></div>
 <div id="intro-screen" style="position:fixed;inset:0;z-index:200;background:#000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0;transition:opacity 0.8s ease;">
 
-  <!-- Vue 1 : menu principal -->
-  <div id="menu-view" style="display:flex;flex-direction:column;align-items:center;gap:16px;">
-    <button id="btn-continue" style="display:none;font-family:monospace;font-size:1.15rem;color:#fff;background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.28);padding:14px 40px;border-radius:4px;cursor:pointer;letter-spacing:0.1em;margin-bottom:4px;">▶ continuer</button>
-    <button id="btn-new-game" style="font-family:monospace;font-size:0.85rem;color:rgba(255,255,255,0.45);background:none;border:none;padding:6px 0;cursor:pointer;letter-spacing:0.1em;">nouvelle partie</button>
-    <button id="btn-exploration" style="font-family:monospace;font-size:0.85rem;color:rgba(180,220,255,0.5);background:none;border:none;padding:6px 0;cursor:pointer;letter-spacing:0.1em;margin-top:8px;">exploration</button>
-    <button id="btn-settings" style="font-family:monospace;font-size:0.7rem;color:rgba(255,255,255,0.2);background:none;border:none;padding:4px 0;cursor:pointer;letter-spacing:0.1em;margin-top:24px;">paramètres</button>
+  <!-- Spirale violette animée, même shader que l'item du shop (vortexFloor) et
+       la zone Éclipse de l'Observatoire — cf 2222/introVortex.js. #000 ci-dessus
+       reste le secours si WebGL est indisponible. -->
+  <canvas id="intro-vortex-bg" style="position:absolute;inset:0;width:100%;height:100%;"></canvas>
+
+  <!-- Vue 1 : menu principal — même boîte pour tous (largeur, fond, bordure),
+       seule l'opacité du texte marque la hiérarchie (CTA > secondaire > utilitaire). -->
+  <div id="menu-view" style="position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;gap:14px;">
+    <button id="btn-continue" class="intro-btn" style="display:none;font-size:1.05rem;color:#fff;">▶ continuer</button>
+    <button id="btn-new-game" class="intro-btn" style="color:rgba(255,255,255,0.75);">nouvelle partie</button>
+    <button id="btn-exploration" class="intro-btn" style="color:rgba(255,255,255,0.6);">exploration</button>
+    <button id="btn-settings" class="intro-btn" style="color:rgba(255,255,255,0.45);">paramètres</button>
   </div>
 
   <!-- Vue 3 : paramètres -->
-  <div id="settings-view" style="display:none;flex-direction:column;align-items:center;gap:20px;">
-    <button id="btn-crt" style="font-family:monospace;font-size:0.9rem;color:rgba(255,255,255,0.7);background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.18);padding:12px 36px;border-radius:4px;cursor:pointer;letter-spacing:0.12em;">240p · désactivé</button>
-    <button id="btn-settings-back" style="font-family:monospace;font-size:0.8rem;color:rgba(255,255,255,0.3);background:none;border:none;padding:4px 0;cursor:pointer;letter-spacing:0.1em;margin-top:8px;">← retour</button>
+  <div id="settings-view" style="position:relative;z-index:1;display:none;flex-direction:column;align-items:center;gap:14px;">
+    <button id="btn-crt" class="intro-btn" style="color:rgba(255,255,255,0.75);">240p · désactivé</button>
+    <button id="btn-settings-back" class="intro-btn" style="color:rgba(255,255,255,0.5);">← retour</button>
   </div>
 
   <!-- Vue 2 : choix du niveau -->
-  <div id="level-view" style="display:none;flex-direction:column;align-items:center;gap:28px;pointer-events:all;">
+  <div id="level-view" style="position:relative;z-index:1;display:none;flex-direction:column;align-items:center;gap:28px;pointer-events:all;">
     <div id="level-select">
       <div class="level-dot" data-level="0" style="background:#FF8833;--c:#FF8833"></div>
       <div class="level-dot" data-level="1" style="background:#4422FF;--c:#4422FF"></div>

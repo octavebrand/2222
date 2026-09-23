@@ -11,6 +11,7 @@ import { CYCLE, dayTime, sun, ambLight, hemiLight, sunDisc, sunHalo, sunSpriteMa
          setSunAzimuthOffset } from '../sky.js';
 import { audioManager } from '../audio/AudioManager.js';
 import { makeDirector } from '../director.js';
+import { makeJukebox } from '../jukebox.js';
 import { getPlayer } from '../player.js';
 import { MONOLOGUES } from '../dialogues.js';
 
@@ -130,6 +131,7 @@ export const atmosphere = {
 let _terrainMesh    = null;
 let _origTerrainMat = null;
 let _director       = null;
+let _jukebox        = null;
 let _redBallNPC     = null;
 let _molluskNPC     = null;
 let _waterMesh       = null;
@@ -425,6 +427,7 @@ export function load(_scene) {
     p.traverse(c => { if (c.isMesh) trackReefMat(c.material); });
   }
   _director = makeDirector(-1);
+  _jukebox  = makeJukebox(6);
 
   let rbx, rbz;
   do { rbx = rr(-BEACH_R + 2, BEACH_R - 2); rbz = rr(-BEACH_R + 2, BEACH_R - 2); }
@@ -491,6 +494,7 @@ export function unload(_scene) {
   audioManager.setLowpassFrequency(20000); // au cas où on quitte le niveau sous l'eau
 
   if (_director) { _director.dispose(); _director = null; }
+  if (_jukebox)  { _jukebox.dispose();  _jukebox  = null; }
   if (_redBallNPC) {
     race.dispose(_redBallNPC);
     disposeGroup(_redBallNPC.mesh);

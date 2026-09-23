@@ -167,3 +167,27 @@ export function setWireframe(enabled, restoreFogColor) {
   scene.fog.color.setHex(bg);
   document.body.style.background = '#' + bg.toString(16).padStart(6, '0');
 }
+
+// Wireframe teinté d'un sous-arbre précis (contrairement à setWireframe
+// ci-dessus, qui est volontairement global) — couleur d'origine mémorisée par
+// matériau (userData, écrite une seule fois) pour repasser en mode normal
+// sans rien reconstruire. Utilisé par les zones de l'Observatoire (antenne,
+// planètes) : cf antenna.js/setAntennaWireframe, levels/levelAntenna.js/setPlanetsWireframe.
+export function setGroupWireframe(group, on, hex) {
+  if (!group) return;
+  group.traverse(obj => {
+    if (!obj.isMesh) return;
+    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+    mats.forEach(m => {
+      if (!('wireframe' in m)) return;
+      if (on) {
+        if (m.userData._origColor === undefined) m.userData._origColor = m.color.getHex();
+        m.wireframe = true;
+        if (hex != null) m.color.setHex(hex);
+      } else {
+        m.wireframe = false;
+        if (m.userData._origColor !== undefined) m.color.setHex(m.userData._origColor);
+      }
+    });
+  });
+}

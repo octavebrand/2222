@@ -45,6 +45,26 @@ setLevelCallbacks(
   () => loadLevel((currentLevel - 1 + LEVELS.length) % LEVELS.length)
 );
 
+// Audio — slug par level, indépendant de l'index (ajouter/réordonner les levels sans casser les noms)
+// null = pas de musique pour ce level. Exporté : le jukebox de chaque level s'en
+// sert pour retrouver la piste "par défaut" sans dupliquer la table.
+export function getAudioSlug(index) {
+  const AUDIO_SLUG = [
+    'level1',        // 0 — level1  forêt/lobby
+    'level4',        // 1 — level4  méduses (swap)
+    'level3',        // 2 — level3  Madère
+    'level2',        // 3 — level2  espace (swap)
+    'level6',        // 4 — level6  piscine (swap)
+    'level5',        // 5 — level5  ville (swap)
+    'level9',        // 6 — level9  île déserte
+    getCircuit(window._runnerCircuit ?? 0).audio,  // 7 — runner
+    null,            // 8 — level8  caverne d'Ali Baba
+    'levelAntenna',  // 9 — antenne
+    null,            // 10 — restaurant des droids (pas de musique pour l'instant)
+  ];
+  return AUDIO_SLUG[index];
+}
+
 export let currentLevel = 0;
 let currentModule       = null;
 let _loading            = false;
@@ -101,23 +121,8 @@ export async function loadLevel(index) {
     player.position.set(0, activeHeightFn(0, 0), 0);
     snapCamera(currentModule.spawnFacing ?? 0);
 
-    // Audio — slug par level, indépendant de l'index (ajouter/réordonner les levels sans casser les noms)
-    // null = pas de musique pour ce level
-    const AUDIO_SLUG = [
-      'level1',        // 0 — level1  forêt/lobby
-      'level4',        // 1 — level4  méduses (swap)
-      'level3',        // 2 — level3  Madère
-      'level2',        // 3 — level2  espace (swap)
-      'level6',        // 4 — level6  piscine (swap)
-      'level5',        // 5 — level5  ville (swap)
-      'level9',        // 6 — level9  île déserte
-      getCircuit(window._runnerCircuit ?? 0).audio,  // 7 — runner
-      null,            // 8 — level8  caverne d'Ali Baba
-      'levelAntenna',  // 9 — antenne
-      null,            // 10 — restaurant des droids (pas de musique pour l'instant)
-    ];
     audioManager.stop();
-    const slug = AUDIO_SLUG[index];
+    const slug = getAudioSlug(index);
     if (slug) {
       try {
         const { track } = await import(/* @vite-ignore */ `./audio/cues/${slug}.js`);

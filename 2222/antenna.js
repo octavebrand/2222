@@ -1,12 +1,13 @@
 import * as THREE from 'three';
-import { scene } from './world.js';
+import { scene, setGroupWireframe } from './world.js';
 import { npcs } from './npc.js';
 import { getGauge, getGaugeMax, getTransmissionCount, canTransmit, transmit, getSonarCollected,
          getData, getUpgradePrice, buyUpgrade, upgrades } from './idle.js';
 import { triggerMonologue } from './monologue.js';
 import { openShop } from './shop.js';
 import { enterVeillee, isVeilleeMode, TOWER_DEFS, tryBuyTower, getSignal, towerLabel,
-         getVeilleeRank, waveCount, routeCount, hasSeenEnemy, ENEMY_DEFS } from './minigames/veillee/index.js';
+         getVeilleeRank, waveCount, routeCount, hasSeenEnemy, ENEMY_DEFS,
+         getZone, ZONES } from './minigames/veillee/index.js';
 import { ANTENNA_TRANSMISSIONS as TRANSMISSIONS, VEILLEE } from './dialogues.js';
 import { playHoverClick, playValidateClick } from './audio/sfx.js';
 
@@ -268,6 +269,12 @@ export function removeAntenna() {
   if (i >= 0) npcs.splice(i, 1);
   _npc = null;
   _closeOverlay();
+}
+
+// Wireframe teinté de l'antenne elle-même — zones de l'Observatoire (Matrice
+// = vert, Éclipse = orange, cf levelAntenna.js _applyZone).
+export function setAntennaWireframe(on, hex) {
+  setGroupWireframe(_group, on, hex);
 }
 
 // Rotation lente de la parabole, balises et signal montant vers le foyer — appelée depuis levelAntenna.js
@@ -899,7 +906,27 @@ function _buildRankSelectOverlay() {
     #veillee-rank-panel { text-align: center; }
     #veillee-rank-title { font-size: 15px; letter-spacing: .3em; text-transform: uppercase; margin-bottom: 4px; }
     #veillee-rank-sub   { font-size: 9px; letter-spacing: .15em; color: rgba(170,238,255,0.35); margin-bottom: 22px; }
-    #veillee-rank-list  { width: 340px; max-height: 340px; overflow-y: auto; margin: 0 auto 18px; text-align: left; }
+    /* Une colonne = une zone visuelle (cf minigames/veillee/defs.js ZONES) —
+       chaque colonne ne liste que les rangs déjà atteints dans cette zone. */
+    #veillee-rank-list  {
+      display: flex; gap: 20px; align-items: flex-start; justify-content: center;
+      max-width: 900px; margin: 0 auto 18px; text-align: left;
+    }
+    .vr-col {
+      flex: 1 1 0; min-width: 230px; max-width: 290px;
+      max-height: 380px; overflow-y: auto;
+      border-top: 1px solid var(--vr-col-color, rgba(170,238,255,0.3));
+      padding-top: 10px;
+    }
+    .vr-col-head {
+      font-size: 9px; letter-spacing: .3em; text-transform: uppercase;
+      color: var(--vr-col-color, rgba(170,238,255,0.6));
+      text-align: center; margin-bottom: 10px;
+    }
+    /* Colonnes plus étroites que la liste d'origine : l'étiquette (« déjà
+       tenu · rejouer ») passe sous le libellé plutôt qu'à côté, pour ne
+       jamais se faire couper. */
+    .vr-col .au-row { flex-direction: column; align-items: flex-start; gap: 6px; }
     .vr-row--next .au-name { color: rgba(255,217,138,0.9); }
     .vr-tag { font-size: 8px; letter-spacing: .1em; text-transform: uppercase; white-space: nowrap; }
     .vr-tag--replay { color: rgba(170,238,255,0.4); }
@@ -942,7 +969,7 @@ function _buildRankSelectOverlay() {
   });
 }
 
-function _addRankRow(list, rank, isNext) {
+function _addRankRow(col, rank, isNext) {
   const row = document.createElement('div');
   row.className = 'au-row' + (isNext ? ' vr-row--next' : '');
   row.innerHTML = `
@@ -956,7 +983,22 @@ function _addRankRow(list, rank, isNext) {
     _closeRankSelect();
     enterVeillee(rank); // arme le rappel "espace pour commencer" dans le monde
   });
-  list.appendChild(row);
+  col.appendChild(row);
+}
+
+// Une colonne par zone (ZONES, ordonnées par maxRank croissant), teintée de
+// sa couleur de seam — seuls les rangs déjà atteints (<= frontier) y figurent,
+// donc une zone pas encore ouverte ne produit simplement pas de colonne.
+function _addRankColumn(list, zone, lower, upper, frontier) {
+  const col = document.createElement('div');
+  col.className = 'vr-col';
+  col.style.setProperty('--vr-col-color', '#' + zone.seam.toString(16).padStart(6, '0'));
+  const head = document.createElement('div');
+  head.className = 'vr-col-head';
+  head.textContent = zone.name;
+  col.appendChild(head);
+  for (let r = lower; r <= upper; r++) _addRankRow(col, r, r === frontier);
+  list.appendChild(col);
 }
 
 function _openRankSelect() {
@@ -964,7 +1006,12 @@ function _openRankSelect() {
   const list = document.getElementById('veillee-rank-list');
   list.innerHTML = '';
   const frontier = getVeilleeRank();
-  for (let r = 1; r <= frontier; r++) _addRankRow(list, r, r === frontier);
+  let lower = 1;
+  ZONES.forEach(zone => {
+    const upper = Math.min(zone.maxRank, frontier);
+    if (lower <= frontier) _addRankColumn(list, zone, lower, upper, frontier);
+    lower = zone.maxRank + 1;
+  });
   _rankSelectEl.style.display = 'flex';
 }
 

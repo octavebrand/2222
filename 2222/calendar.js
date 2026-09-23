@@ -30,6 +30,13 @@ const EVENTS = {
   // Fenêtre réduite au tiers en passant de tous les 3 jours à tous les jours :
   // même temps de pluie sur la durée, mais réparti en averses plus courtes.
   sporeRain: { everyDays: 1, offset: 0, from: 0.00, to: 0.075 },
+
+  // Averse atmosphérique (rain.js), pas un collectible — fenêtre large (50% de
+  // la journée, ~2,5 min) plutôt qu'un pic court : c'est un temps qui s'installe,
+  // pas un rendez-vous à guetter seconde par seconde. sporeRain tombant tous
+  // les jours, une fenêtre weatherRain finira toujours par en chevaucher une —
+  // des spores qui tombent sous une vraie pluie, tant mieux.
+  weatherRain: { everyDays: 4, offset: 2, from: 0.15, to: 0.65 },
 };
 
 export function isEventActive(id) {

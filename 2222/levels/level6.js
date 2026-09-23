@@ -12,6 +12,7 @@ import { initSonar, disposeSonar, addSonarTextNodes, getSonarRings } from '../mi
 import { disposeSporeRain } from '../minigames/sporeRain.js';
 import { makeBuriedSphere, removeVestige } from '../vestiges.js';
 import { makeDirector } from '../director.js';
+import { makeJukebox } from '../jukebox.js';
 import { openSphereRouge6Dialogue } from '../sphereRouge.js';
 import * as race from '../minigames/race.js';
 import { MONOLOGUES, VESTIGES, SONAR_NODES, SONAR_FIXED, SONAR_COMPLETION } from '../dialogues.js';
@@ -105,6 +106,7 @@ let   _redBallNPC = null;
 
 let _pylonActivated = 0;
 let _director       = null;
+let _jukebox        = null;
 let _pylonMeshes    = []; // [{ group, mat, glow }]
 let _pylonState     = []; // [{ revealed, activated, flashTimer }]
 let _playerPos      = null;
@@ -763,6 +765,7 @@ export function load() {
   _sphere1NPC = makeBuriedSphere( 22,  18, heightFn, VESTIGES.l6_sphere_1);
   _sphere3NPC = makeBuriedSphere( 40, -35, heightFn, VESTIGES.l6_sphere_3);
   _director = makeDirector(-1);
+  _jukebox  = makeJukebox(4);
 
   let rbx, rbz;
   do { rbx = rr(-55, 55); rbz = rr(-55, 55); } while (!isFreeSpot(rbx, rbz, 8));
@@ -795,6 +798,7 @@ export function unload() {
   _objects.forEach(o => { _dispose(o); scene.remove(o); });
   _objects.length = 0;
   if (_director) { _director.dispose(); _director = null; }
+  if (_jukebox)  { _jukebox.dispose();  _jukebox  = null; }
   occupiedPositions.length = 0;
 
   if (_moonMesh)  { _moonMesh.geometry.dispose(); _moonMesh.material.dispose(); scene.remove(_moonMesh); _moonMesh = null; }

@@ -43,6 +43,14 @@ import { hasSave, loadSave, applyLoad, save, deleteSave,
          setExplorationMode, isExplorationMode }       from './saveManager.js';
 import { MISC, MONOLOGUES } from './dialogues.js';
 import { tickWorldClock, resetWorldTime } from './worldClock.js';
+import { startIntroVortex } from './introVortex.js';
+import { updateRain, updateRainAtmosphere, startRain, stopRain, isRaining } from './rain.js';
+import { isEventActive } from './calendar.js';
+
+// Averse épisodique (calendar.js/weatherRain) — level3 (Madère, index 2) gère
+// sa propre pluie PERMANENTE dans son load()/unload() et n'en fait pas partie :
+// ne jamais l'y ajouter, ni y appeler stopRain() depuis cette liste.
+const WEATHER_RAIN_LEVELS = new Set([0, 4, 5, 6]); // level1, level6, level5, level9
 
 window._renderer  = renderer;
 window._loadLevel = loadLevel;
@@ -58,6 +66,8 @@ const introEl   = document.getElementById('intro-screen');
 const menuView  = document.getElementById('menu-view');
 const levelView = document.getElementById('level-view');
 const settingsView   = document.getElementById('settings-view');
+
+let _stopIntroVortex = startIntroVortex(document.getElementById('intro-vortex-bg'));
 
 // Hover sur les boutons du menu principal / sélection de niveau / paramètres —
 // un seul point de branchement, les trois vues vivent sous #intro-screen.
@@ -157,6 +167,7 @@ _updateCRTBtn();
 function _startGame(levelIndex) {
   playConfirmClick();
   introEl.style.display = 'none';
+  if (_stopIntroVortex) { _stopIntroVortex(); _stopIntroVortex = null; }
   setGameStarted();
   markLevelVisited(levelIndex);
   loadLevel(levelIndex).then(() => {
@@ -317,6 +328,7 @@ function loop(t) {
   if (gpSel && !_gpSelectWas && introEl.style.display === 'none') {
     if (!isExplorationMode()) save(currentLevel);
     introEl.style.display = 'flex';
+    if (!_stopIntroVortex) _stopIntroVortex = startIntroVortex(document.getElementById('intro-vortex-bg'));
   }
   _gpSelectWas = gpSel;
 
@@ -335,6 +347,17 @@ function loop(t) {
   prevDanceMode = danceMode;
 
   const playerPos = getPlayer().position;
+  // Dérivé de isRaining() plutôt que d'un drapeau local : level3 (Madère) pilote
+  // sa propre pluie permanente dans load()/unload(), donc l'état réel de rain.js
+  // peut changer sans passer par ici — un drapeau local se désynchroniserait.
+  // gameStarted : sans ce garde, currentLevel vaut 0 (level1) dès le chargement
+  // de la page, boucle comprise — une averse active au démarrage se lançait
+  // (son inclus) derrière l'écran-titre, avant même que le joueur ait cliqué.
+  if (gameStarted && WEATHER_RAIN_LEVELS.has(currentLevel)) {
+    if (isEventActive('weatherRain')) { if (!isRaining()) startRain(); }
+    else if (isRaining()) stopRain();
+  }
+  updateRain(dt, playerPos);
   updatePortals(playerPos, currentLevel, (levelIndex) => { markLevelVisited(levelIndex); loadLevel(levelIndex); }, _onLockedPortal, dt);
   // Indices 1 et 3 inversés après swap level2/level4 :
   if (currentLevel === 1) { animateMedusas(now); animateFilaments(); animateOceanFloor(now); updateSpores(dt, playerPos); updateSonar(dt, playerPos.x, playerPos.z, playerPos.y); }  // level4.js à l'index 1
@@ -356,6 +379,7 @@ function loop(t) {
     updateDayNight(dt);
     ambLight.intensity *= 0.65;
   }
+  updateRainAtmosphere(dt);
   if (currentLevel === 6) animateIsland();
 
   clouds.forEach(c => {

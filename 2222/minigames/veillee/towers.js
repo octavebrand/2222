@@ -1,13 +1,13 @@
 import * as THREE from 'three';
 import { scene } from '../../world.js';
 import { NODE_REACH } from './board.js';
-import { TOWER_DEFS, TOWER_MAX_LEVEL, BRANCH_LEVEL, upgradePrice, towerStats } from './defs.js';
+import { TOWER_DEFS, TOWER_MAX_LEVEL, upgradePrice, towerStats } from './defs.js';
 import { enemyPos, slowEnemy } from './enemies.js';
 import { playSfx, playSfxAt, startSfxLoop, stopSfxLoop } from '../../audio/sfx.js';
 
 // Catalogue, prix et statistiques vivent dans defs.js (module pur, chargé aussi
 // par le simulateur) ; on les ré-exporte pour n'offrir qu'un point d'entrée.
-export { TOWER_DEFS, TOWER_MAX_LEVEL, BRANCH_LEVEL, upgradePrice, towerStats };
+export { TOWER_DEFS, TOWER_MAX_LEVEL, upgradePrice, towerStats };
 
 const BEAM_LIFE = 0.22;
 
@@ -106,9 +106,15 @@ export function upgradeTower(t, branch = null) {
   _refreshLevelRings(t);
 }
 
-// Le passage au niveau 2 ouvre le choix de voie, définitif pour la partie.
+// Chaque amélioration rouvre le choix de voie, pas seulement la première — on
+// peut se réorienter à chaque niveau (une Tourelle montée en Portée peut
+// basculer en Perforant plus tard) plutôt que rester figé sur le choix fait
+// au niveau 2. Un choix ne s'additionne pas au précédent : le multiplicateur
+// de voie (cf towerStats/defs.js) porte sur le niveau courant, pas sur le
+// nombre de fois où cette voie a été choisie — changer d'avis ne perd donc
+// rien, mais ne fait pas non plus de build hybride.
 export function needsBranchChoice(t) {
-  return t.level + 1 === BRANCH_LEVEL && !t.branch;
+  return t.level < TOWER_MAX_LEVEL;
 }
 
 // Zones de Brouilleur actives : elles révèlent le Spectre (cf enemies.js).

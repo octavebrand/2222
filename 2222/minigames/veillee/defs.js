@@ -15,7 +15,7 @@
 // tout le monde, celle qui doit le mieux se prêter à plusieurs styles de jeu.
 export const TOWER_DEFS = [
   { id: 'relay',   kind: 'single', price: 100, color: 0x55CCEE,
-    range: 9,   damage: 1, fireRate: 1.4,
+    range: 7,   damage: 1, fireRate: 1.4,
     // Perforant : dégâts d'un second tir sur l'ennemi trouvé dans ce rayon
     // autour de la cible, en plus du tir principal. Fixe, ne grandit pas avec
     // le niveau — c'est pierceDamage qui grandit (cf towerStats/branch).
@@ -23,11 +23,11 @@ export const TOWER_DEFS = [
     growth: 'damage',   branches: ['range', 'rate', 'damage', 'pierce'] },
 
   { id: 'torpedo', kind: 'splash', price: 150, color: 0xFFC94D,
-    range: 8,   damage: 3, fireRate: 0.75, splash: 3.2,
+    range: 7,   damage: 3, fireRate: 0.75, splash: 3.2,
     growth: 'damage',   branches: ['splash', 'damage', 'rate'] },
 
   { id: 'jammer',  kind: 'slow',   price: 90, color: 0xB07DFF,
-    range: 8.5, damage: 0, fireRate: 1.0, slowMul: 0.40, slowTime: 1.8,
+    range: 7.5, damage: 0, fireRate: 1.0, slowMul: 0.40, slowTime: 1.8,
     growth: 'slowTime', branches: ['duration', 'zone', 'rate'] },
 
   // Ne tire pas : multiplie les dégâts des tourelles voisines. Récompense le
@@ -44,7 +44,6 @@ export const TOWER_DEFS = [
 ];
 
 export const TOWER_MAX_LEVEL = 5;
-export const BRANCH_LEVEL    = 2; // niveau auquel la voie se choisit
 
 const BASE_GROWTH   = 1.30; // par niveau, sur la stat principale de la tourelle
 const BRANCH_GROWTH = 1.22; // par niveau, sur la stat de la voie choisie
@@ -196,8 +195,7 @@ export const LOOT = {
 };
 
 export const ECONOMY = {
-  baseSignal:   300,  // exactement trois Tourelles : le prix rend la dotation discontinue,
-                      // 280 n'en paie que deux et fait chuter le rang 1 de 91 % à 73 %
+  baseSignal:   340,  // trois Tourelles + de quoi commencer la première amélioration
   signalPerRoute: 100, // dotation supplémentaire par itinéraire au-delà de deux
   upgradeRate:  0.6,  // prix de passage de niveau = price × rate × niveau courant
   intactBonus:  0.10, // part du signal de la vague rendue si la base est intacte
@@ -285,10 +283,21 @@ export function setSeenEnemies(arr)  { _seenEnemies = new Set(arr ?? []); }
 // deux, au moment d'entrer (cf index.js/enterVeillee). rgb sert au texte du
 // HUD (cf audio... non, hud.js/setHudTheme), seam à la plaza, ground à sa
 // pierre, gate aux portes/nœuds (cf board.js/setBoardColor).
+// vortex : sol de la plaza en spirale violette, même shader que l'item du
+// shop (pas toute la scène, cf levelAntenna.js/setPlazaVortex). antennaWire :
+// l'antenne ET les planètes (si visibles) en fil de fer teinté de la couleur
+// `seam` (cf antenna.js/setAntennaWireframe, levelAntenna.js/setPlanetsWireframe)
+// — false en zone Antenne, tout reste normal. planets/blackHole : décor du
+// ciel — Matrice les cache pour un ciel noir uni ; Éclipse les garde mais en
+// fil de fer, aux côtés du trou noir plutôt qu'à sa place ; sky=null garde le
+// dégradé d'origine, une couleur force un ciel plat (Matrice, noir).
 export const ZONES = [
-  { name: 'Antenne',  maxRank: 5,        seam: 0x55CCEE, ground: 0x2E3A58, rgb: '170,238,255' },
-  { name: 'Matrice',  maxRank: 10,       seam: 0x33FF77, ground: 0x050505, rgb: '110,255,140' },
-  { name: 'Éclipse',  maxRank: Infinity, seam: 0xFF9944, ground: 0x2A1040, rgb: '255,190,120' },
+  { name: 'Antenne', maxRank: 4,        seam: 0x55CCEE, ground: 0x2E3A58, rgb: '170,238,255',
+    stars: 0xCCDDFF, sky: null,      planets: true,  blackHole: false, vortex: false, antennaWire: false },
+  { name: 'Matrice', maxRank: 8,        seam: 0x33FF77, ground: 0x000000, rgb: '110,255,140',
+    stars: 0x33FF66, sky: 0x000000, planets: false, blackHole: false, vortex: false, antennaWire: true  },
+  { name: 'Éclipse', maxRank: Infinity, seam: 0xFF9944, ground: 0x2A1040, rgb: '255,190,120',
+    stars: 0xFFB366, sky: null,      planets: true,  blackHole: true,  vortex: true,  antennaWire: true  },
 ];
 
 export function getZone(rank) {

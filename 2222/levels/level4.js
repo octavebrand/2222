@@ -10,6 +10,7 @@ import { triggerMonologue, clearAmbientPool } from '../monologue.js';
 import { initSonar, disposeSonar, addSonarTextNodes } from '../minigames/sonar.js';
 import { makeBuriedSphere, removeVestige } from '../vestiges.js';
 import { makeDirector } from '../director.js';
+import { makeJukebox } from '../jukebox.js';
 import { scatterRocks, scatterGrass,
          scatterAmphoras, scatterFilaments,
          scatterSeaweed, scatterBubbles, scatterPlankton } from '../vegetation.js';
@@ -66,6 +67,7 @@ const _medusaData       = [];
 const _ambientLights    = [];
 let _seaCreatureNPC     = null;
 let _director           = null;
+let _jukebox            = null;
 let _sphereNPC          = null;
 let _sporeWispNPC       = null;
 let _redBallNPC         = null;
@@ -345,6 +347,7 @@ export function load(_scene) {
   _seaCreatureNPC = makeSeaCreature(-30, -24); // quadrant opposé aux créatures-hôtes
   _sporeWispNPC   = makeSporeWisp(8, -6);
   _director       = makeDirector(2);     // Directeur — Circuit Océan
+  _jukebox        = makeJukebox(1);
   initSpores(H4);
 
   // 5 lumières bioluminescentes — les point lights sont coûteuses, on limite
@@ -445,6 +448,7 @@ export function unload(_scene) {
   }
 
   if (_director) { _director.dispose(); _director = null; }
+  if (_jukebox)  { _jukebox.dispose();  _jukebox  = null; }
   occupiedPositions.length = 0;
 }
 

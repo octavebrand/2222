@@ -13,6 +13,8 @@ import { spawnPriest, removePriest } from '../priest.js';
 import { initSonar, disposeSonar, addSonarTextNodes } from '../minigames/sonar.js';
 import { makeMonolith, makeBuriedSphere, removeVestige } from '../vestiges.js';
 import { makeDirector } from '../director.js';
+import { makeJukebox } from '../jukebox.js';
+import { startRain, stopRain } from '../rain.js';
 import * as race from '../minigames/race.js';
 import { DIALOGUES, MONOLOGUES, VESTIGES, SONAR_NODES, SONAR_FIXED, SONAR_COMPLETION } from '../dialogues.js';
 
@@ -66,6 +68,7 @@ let _terrainMesh    = null;
 let _origTerrainMat = null;
 let _priestNPC  = null;
 let _director   = null;
+let _jukebox    = null;
 let _monolithNPC = null;
 let _sphereNPC   = null;
 let _redBallNPC  = null;
@@ -242,8 +245,10 @@ function buildTerrain() {
   geo.computeVertexNormals();
   geo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
 
+  // shininess/specular élevés — sol façon "mouillé", cohérent avec la pluie
+  // permanente de ce niveau (cf startRain() dans load()).
   const mesh = new THREE.Mesh(geo,
-    new THREE.MeshPhongMaterial({ vertexColors: true, flatShading: true, shininess: 3 })
+    new THREE.MeshPhongMaterial({ vertexColors: true, flatShading: true, shininess: 18, specular: 0x5A6E80 })
   );
   mesh.receiveShadow = true;
   scene.add(mesh);
@@ -460,6 +465,8 @@ export function load(_scene) {
     _birds.push({ group, wingL, wingR });
   }
   _director = makeDirector(-1);
+  _jukebox  = makeJukebox(2);
+  startRain();
 }
 
 // ── ANIMATE BIRDS ─────────────────────────────────────────────────────────────
@@ -596,6 +603,7 @@ export function animateMoutons(dt, now) {
 
 // ── UNLOAD ────────────────────────────────────────────────────────────────────
 export function unload(_scene) {
+  stopRain();
   clearAmbientPool();
   disposeSonar();
   clearTimeout(_priestTimer);
@@ -659,6 +667,7 @@ export function unload(_scene) {
   _birds.length       = 0;
 
   if (_director) { _director.dispose(); _director = null; }
+  if (_jukebox)  { _jukebox.dispose();  _jukebox  = null; }
   occupiedPositions.length = 0;
 }
 

@@ -18,6 +18,7 @@ import { spawnPriest, removePriest } from '../priest.js';
 import { initSonar, disposeSonar, addSonarTextNodes } from '../minigames/sonar.js';
 import { makeMonolith, removeVestige } from '../vestiges.js';
 import { makeDirector } from '../director.js';
+import { makeJukebox } from '../jukebox.js';
 import { DIALOGUES, MONOLOGUES, VESTIGES, SONAR_NODES, SONAR_FIXED, SONAR_COMPLETION, ARIA, MISC } from '../dialogues.js';
 
 // Complétion sonar → débloque le portail vers level6 (LEVELS[4]).
@@ -43,6 +44,7 @@ const _textures  = [];
 let _origTerrainMat   = null;
 let _redBallNPC       = null;
 let _director         = null;
+let _jukebox          = null;
 let _wireMindNPC      = null;
 let _hexTex           = null;
 let _priestNPC        = null;
@@ -723,6 +725,7 @@ export function load(_scene) {
   memoryGame.load(_decoBalls);
   makeWireMind();
   _director = makeDirector(-1);
+  _jukebox  = makeJukebox(3);
 }
 
 export function unload(_scene) {
@@ -785,6 +788,7 @@ export function unload(_scene) {
   _ghosts.length    = 0;
   _ghostNpcs.length = 0;
   if (_director) { _director.dispose(); _director = null; }
+  if (_jukebox)  { _jukebox.dispose();  _jukebox  = null; }
   occupiedPositions.length = 0;
 }
 

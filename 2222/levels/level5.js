@@ -9,6 +9,7 @@ import { spawnPriest, removePriest } from '../priest.js';
 import { initSonar, disposeSonar, addSonarTextNodes } from '../minigames/sonar.js';
 import { makeMonolith, removeVestige } from '../vestiges.js';
 import { makeDirector } from '../director.js';
+import { makeJukebox } from '../jukebox.js';
 import { addBoxCollider, clearColliders } from '../collision.js';
 import { lockDayTime, unlockDayTime, CYCLE } from '../sky.js';
 import { setPortalsVisible, setPortalsBlocked, refreshPortalLocks } from '../portals.js';
@@ -73,6 +74,7 @@ let _petalMesh  = null;
 const _petalData = [];
 let _droidNPC        = null;
 let _director        = null;
+let _jukebox         = null;
 let _droidBrotherNPC = null;
 let _priestNPC       = null;
 let _monolithNPC2    = null;
@@ -776,6 +778,7 @@ export function load(_scene) {
     _droidBrotherNPC = makeDroidBrother(bx, tallest.roofY, bz);
   }
   _director = makeDirector(0);
+  _jukebox  = makeJukebox(5);
   _restaurantDoorNPC = makeRestaurantBuilding(RESTAURANT_POS.x, RESTAURANT_POS.z);
 
   let rbx, rbz, rbTries = 0;
@@ -814,6 +817,7 @@ export function unload(_scene) {
   if (_droidBrotherNPC) { disposeGroup(_droidBrotherNPC.mesh); const i = npcs.indexOf(_droidBrotherNPC); if (i >= 0) npcs.splice(i, 1); _droidBrotherNPC = null; }
   removeVestige(_monolithNPC2); _monolithNPC2 = null;
   if (_director) { _director.dispose(); _director = null; }
+  if (_jukebox)  { _jukebox.dispose();  _jukebox  = null; }
   if (_restaurantDoorNPC) {
     disposeGroup(_restaurantDoorNPC.buildingGroup);
     scene.remove(_restaurantDoorNPC.mesh); // anchor d'interaction, pas de géométrie à disposer
