@@ -10,7 +10,6 @@ const ITEMS = [
   // Mouvement
   { id: 'startSpeedLevel',  label: 'VITESSE DE DÉPART',  sub: '+25 km/h par niveau',       section: 'MOUVEMENT',   lvl: () => ROMAN[upgrades.startSpeedLevel] ?? upgrades.startSpeedLevel },
   { id: 'runnerSpeed',      label: 'VITESSE MAX',        sub: '+40 km/h par niveau',       section: '',            lvl: () => ROMAN[upgrades.runnerSpeed] ?? upgrades.runnerSpeed },
-  { id: 'lateralSpeed',     label: 'VITESSE LATÉRALE',   sub: '+15 km/h par niveau',       section: '',            lvl: () => ROMAN[upgrades.lateralSpeed] ?? upgrades.lateralSpeed },
   // Consommables
   { id: 'shieldRun',        label: 'BOUCLIER',           sub: 'absorbe 1 collision',        section: 'CONSOMMABLES', lvl: () => upgrades.shieldRuns > 0 ? `×${upgrades.shieldRuns}` : '' },
   // Revenus

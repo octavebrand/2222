@@ -105,13 +105,13 @@ export function makeJukebox(levelIndex, opts = {}) {
   const cx = opts.cx ?? 0, cz = opts.cz ?? 0;
   let x = opts.x, z = opts.z;
   if (x == null) {
-    const near = [[4, 2], [-4, 2], [4, -2], [-4, -2], [3, 4], [-3, 4]];
+    const near = [[12, 7], [-12, 7], [12, -7], [-12, -7], [8, 13], [-8, 13]];
     for (const [dx, dz] of near) {
       if (isFreeSpot(cx + dx, cz + dz, 3)) { x = cx + dx; z = cz + dz; break; }
     }
     if (x == null) {
       let attempts = 0;
-      do { x = cx + rr(-10, 10); z = cz + rr(-10, 10); attempts++; }
+      do { x = cx + rr(-20, 20); z = cz + rr(-20, 20); attempts++; }
       while (!isFreeSpot(x, z, 3) && attempts < 40);
     }
   }

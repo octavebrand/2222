@@ -23,6 +23,11 @@ function _phase() { return (dayTime % CYCLE) / CYCLE; }
 // une journée dure 5 min : une fenêtre de 0.22 dure environ 65 s.
 // Une fenêtre à cheval sur minuit (from > to) n'est pas gérée — aucun
 // événement n'en a besoin pour l'instant.
+// Jours pluvieux partagés entre weatherRain et weatherRainDusk : les deux
+// tombent le même jour partout, seule la fenêtre dans la journée diffère
+// selon que le niveau a un soleil mobile ou figé (voir weatherRainDusk).
+const RAIN_DAYS = { everyDays: 4, offset: 2 };
+
 const EVENTS = {
   // Tous les matins : everyDays 1 rend `offset` sans effet. L'événement devient
   // un rythme que le joueur peut apprendre — reste à découvrir qu'il faut être
@@ -36,8 +41,47 @@ const EVENTS = {
   // pas un rendez-vous à guetter seconde par seconde. sporeRain tombant tous
   // les jours, une fenêtre weatherRain finira toujours par en chevaucher une —
   // des spores qui tombent sous une vraie pluie, tant mieux.
-  weatherRain: { everyDays: 4, offset: 2, from: 0.15, to: 0.65 },
+  // Pour les niveaux à soleil mobile (level1, level6, level9).
+  weatherRain: { ...RAIN_DAYS, from: 0.15, to: 0.65 },
+
+  // Même pluie, pour level5 (ville) — dont le ciel est figé en permanence au
+  // crépuscule (lockDayTime(DUSK_TIME) dans son load(), DUSK_TIME = 0.71×CYCLE,
+  // jamais libéré tant qu'on y est). Une fenêtre normale ne matcherait jamais :
+  // celle-ci n'a besoin que d'englober 0.71, sa largeur n'a pas de sens ici —
+  // la phase ne bouge pas pendant la visite, seul `getWorldDay()` continue
+  // d'avancer, donc la pluie dure jusqu'au bout du jour pluvieux, pas d'une
+  // fenêtre à l'autre.
+  weatherRainDusk: { ...RAIN_DAYS, from: 0.69, to: 0.73 },
 };
+
+// Niveaux où rain.js peut être piloté par le calendrier — Madère (LEVELS[2])
+// n'en fait partie : sa pluie est permanente, gérée dans son propre
+// load()/unload(), sans lien avec le calendrier ni avec le parapluie magique.
+const WEATHER_LEVELS      = new Set([0, 4, 6]); // level1, level6, level9 — soleil mobile
+const WEATHER_DUSK_LEVELS = new Set([5]);       // level5 (ville) — soleil figé, cf weatherRainDusk
+
+// Quel événement pluie s'applique à ce niveau, ou null si aucun. Point d'entrée
+// unique pour main.js (déclenchement) ET shop.js (le parapluie ne fait rien
+// hors d'un niveau à météo) — éviter que les deux dupliquent ces listes.
+export function getRainEventForLevel(levelIndex) {
+  if (WEATHER_DUSK_LEVELS.has(levelIndex)) return 'weatherRainDusk';
+  if (WEATHER_LEVELS.has(levelIndex))      return 'weatherRain';
+  return null;
+}
+
+// Madère (LEVELS[2], level3.js) — pluie PERMANENTE, démarrée/arrêtée par son
+// propre load()/unload(), jamais par le calendrier. Le parapluie peut quand
+// même y agir (un de ses intérêts : c'est le seul endroit où l'arrêter) —
+// exposé séparément de getRainEventForLevel() puisque ce n'est pas un
+// événement calendaire.
+const MADERE_LEVEL_INDEX = 2;
+export function hasPermanentRain(levelIndex) { return levelIndex === MADERE_LEVEL_INDEX; }
+
+// Le parapluie n'a d'effet que là où il y a une pluie à inverser — un
+// événement calendaire, ou la pluie permanente de Madère.
+export function isUmbrellaEligible(levelIndex) {
+  return getRainEventForLevel(levelIndex) !== null || hasPermanentRain(levelIndex);
+}
 
 export function isEventActive(id) {
   const e = EVENTS[id];

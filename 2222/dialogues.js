@@ -329,6 +329,9 @@ export const MISC = {
   portalLockedHint: 'Termine le scan de cette zone pour activer le portail.',
   offlineHarvest: (pct, capPct) => `Récolte hors ligne : +${pct}% (plafond ${capPct}%)`,
   giftBoxOpened: (mult, amount) => `Boîte ouverte : ×${mult} → +${amount} DATA`,
+  umbrellaCleared:  'Le ciel s\'éclaircit.',
+  umbrellaSummoned: 'Les nuages s\'assemblent.',
+  umbrellaUseless:  'Rien à faire ici.',
 
   // Course aux spores — circuit Océan
   raceRank:        (n, total) => `${n}${n === 1 ? 'er' : 'e'} sur ${total}`,

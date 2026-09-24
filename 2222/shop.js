@@ -7,6 +7,10 @@ import { setWireframe } from './world.js';
 import { currentAtmosphere } from './world.js';
 import { MISC } from './dialogues.js';
 import { playHoverClick, playValidateClick } from './audio/sfx.js';
+import { isUmbrellaEligible } from './calendar.js';
+import { isRaining, toggleRainOverride } from './rain.js';
+import { currentLevel } from './levelManager.js';
+import { setWatchActive } from './worldClock.js';
 
 const shopEl     = document.getElementById('shop');
 const shopGridEl = document.getElementById('shop-grid');
@@ -78,6 +82,12 @@ function refreshShop() {
       if (priceEl) priceEl.textContent = upgrades.vortexFloor > 0 ? '∞' : formatPrice(getUpgradePrice('vortexFloor'));
     }
 
+    let umbrellaUseless = false;
+    if (id === 'rainUmbrella') {
+      if (priceEl) priceEl.textContent = upgrades.rainUmbrella ? '∞' : formatPrice(price);
+      if (upgrades.rainUmbrella && !isUmbrellaEligible(currentLevel)) umbrellaUseless = true;
+    }
+
     let giftDisabled = false;
     if (id === 'giftBox') {
       const badge = document.getElementById('badge-giftBox');
@@ -107,19 +117,27 @@ function refreshShop() {
       }
     }
 
-    const already      = (id === 'glide' && upgrades.glide);
+    // timeWatch : achat unique comme glide (l'usage se fait ensuite par la
+    // touche T en jeu, cf main.js — plus d'action à faire dans le shop).
+    const already      = (id === 'glide' && upgrades.glide) || (id === 'timeWatch' && upgrades.timeWatch);
     const isCamZoom    = (id === 'cameraZoom');
     const isFPS        = (id === 'fps');
     const isWireframe  = (id === 'wireframe');
     const isVortex     = (id === 'vortexFloor');
     const isGiftBox    = (id === 'giftBox');
+    const isUmbrella   = (id === 'rainUmbrella');
     item.classList.toggle('shop-item--bought', already);
     const camDisabled  = isCamZoom   && upgrades.cameraZoom === 0 && c < price;
     const fpsDisabled  = isFPS       && upgrades.fps         === 0 && c < price;
     const wireDisabled = isWireframe && upgrades.wireframe   === 0 && c < price;
     const vortexDisabled = isVortex  && upgrades.vortexFloor === 0 && c < price;
+    // Une fois possédé, rainUmbrella ne redevient jamais "trop cher" (prix
+    // affiché '∞') — il se grise seulement hors d'un niveau à météo
+    // (umbrellaUseless), pour éviter un clic inutile.
+    const umbrellaDisabled = isUmbrella && (upgrades.rainUmbrella ? umbrellaUseless : c < price);
     item.classList.toggle('shop-item--disabled', !already && (
-      isCamZoom ? camDisabled : isFPS ? fpsDisabled : isWireframe ? wireDisabled : isVortex ? vortexDisabled : isGiftBox ? giftDisabled : (c < price)
+      isCamZoom ? camDisabled : isFPS ? fpsDisabled : isWireframe ? wireDisabled : isVortex ? vortexDisabled
+        : isGiftBox ? giftDisabled : isUmbrella ? umbrellaDisabled : (c < price)
     ));
   });
 }
@@ -142,6 +160,7 @@ export function openShop(onClose = null) {
   _onClose = onClose;
   shopEl.style.display = 'block';
   setShopOpen(true);
+  setWatchActive(false); // au cas où T était tenue en ouvrant le shop (ici, ou via l'antenne)
   rollGiftOffer();
   refreshShop();
   const closeLabel = document.getElementById('shop-close');
@@ -149,8 +168,8 @@ export function openShop(onClose = null) {
 }
 
 export function initShop() {
-  // Items du shop principal (handlers séparés pour cameraZoom, fps, wireframe, vortexFloor, giftBox)
-  document.querySelectorAll('.shop-item[data-buy]:not([data-buy="cameraZoom"]):not([data-buy="fps"]):not([data-buy="wireframe"]):not([data-buy="vortexFloor"]):not([data-buy="giftBox"])').forEach(item => {
+  // Items du shop principal (handlers séparés pour cameraZoom, fps, wireframe, vortexFloor, giftBox, rainUmbrella)
+  document.querySelectorAll('.shop-item[data-buy]:not([data-buy="cameraZoom"]):not([data-buy="fps"]):not([data-buy="wireframe"]):not([data-buy="vortexFloor"]):not([data-buy="giftBox"]):not([data-buy="rainUmbrella"])').forEach(item => {
     item.addEventListener('click', () => {
       const id = item.dataset.buy;
       if (item.classList.contains('shop-item--disabled') || item.classList.contains('shop-item--bought')) return;
@@ -221,6 +240,22 @@ export function initShop() {
       acceptGiftOffer();
     }
     refreshShop();
+  });
+
+  // Parapluie magique : achat unique, puis chaque clic inverse la pluie du
+  // niveau courant (calendaire ou permanente à Madère) — sans effet ailleurs.
+  const umbrellaItem = document.querySelector('.shop-item[data-buy="rainUmbrella"]');
+  umbrellaItem.addEventListener('click', () => {
+    if (umbrellaItem.classList.contains('shop-item--disabled')) return;
+    if (!upgrades.rainUmbrella) {
+      if (buyUpgrade('rainUmbrella')) refreshShop();
+      return;
+    }
+    if (!isUmbrellaEligible(currentLevel)) { showFlash(MISC.umbrellaUseless, false); return; }
+    const wasRaining = isRaining();
+    toggleRainOverride();
+    showFlash(wasRaining ? MISC.umbrellaCleared : MISC.umbrellaSummoned, true);
+    closeShop(); // pour voir l'effet tout de suite — resté ouvert, l'overlay masquerait la pluie qui démarre/s'arrête
   });
 
   document.getElementById('shop-close').addEventListener('click', closeShop);

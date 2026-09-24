@@ -43,9 +43,9 @@ const TURN_RATE     = 3.2;   // rad/s de rotation (vitesse basse)
 const TURN_SPEED_K  = 0.022; // réduction du turn rate avec la vitesse
 const BORDER_SLOW   = 16;    // perte de vitesse/s au bord
 const SPEED_MIN_BRAKE = SPEED_START;
-const DASH_FORCE    = 26;
-const DASH_FRICTION = 9;
-const DASH_CD       = 0.55;
+const DASH_FRICTION = 9;     // retour à zéro du latéral quand on relâche
+const STRAFE_RATIO  = 0.56;  // vitesse latérale = ratio de la vitesse max du joueur
+const STRAFE_RESP   = 9;     // nervosité de la mise en travers
 const OPP_COLORS    = [0xFF2200, 0x0066FF, 0x00FF99, 0xFFAA00];
 // Nettement sous la vitesse max du joueur : en mode spores il quitte la ligne
 // en permanence, un adversaire à 90% était imbattable.
@@ -63,7 +63,7 @@ let _playerDist   = 0;   // distance projetée sur le path (score / laps)
 let _px = 0, _pz = 0;   // position world libre du joueur
 let _pYaw         = 0;   // cap du joueur (radians)
 let _dashVX       = 0;
-let _dashCooldown = 0;
+
 let _vehicleY     = 0;   // absolute world Y of the vehicle
 let _vehicleVY    = 0;   // vertical velocity
 let _onGround     = true;
@@ -102,24 +102,16 @@ let _boostTime    = 0;   // temps de boost restant
 const _tmpCol     = new THREE.Color();
 
 const _keys = { left: false, right: false, up: false, down: false, shift: false, space: false };
-let _gpAWas = false, _gpBWas = false, _gpStWas = false, _gpXWas = false, _gpRTWas = false, _gpDismissWas = false;
+let _gpAWas = false, _gpStWas = false, _gpXWas = false, _gpRTWas = false, _gpDismissWas = false;
 let _raceEnded = false;
-
-function _tryDash(dir) {
-  if (_dashCooldown > 0) return;
-  _dashVX = dir * DASH_FORCE; _dashCooldown = DASH_CD - (_circuit === 0 ? 0 : 0);
-}
 
 function _onKey(e) {
   const down = e.type === 'keydown';
-  if (e.code === 'ArrowLeft'  || e.code === 'KeyA') { _keys.left  = down; if (down && _keys.shift) _tryDash(-1); }
-  if (e.code === 'ArrowRight' || e.code === 'KeyD') { _keys.right = down; if (down && _keys.shift) _tryDash(1);  }
+  if (e.code === 'ArrowLeft'  || e.code === 'KeyA') _keys.left  = down;
+  if (e.code === 'ArrowRight' || e.code === 'KeyD') _keys.right = down;
   if (e.code === 'ArrowUp'   || e.code === 'KeyW') _keys.up   = down;
   if (e.code === 'ArrowDown' || e.code === 'KeyS') _keys.down = down;
-  if (e.code === 'ShiftLeft'  || e.code === 'ShiftRight') {
-    _keys.shift = down;
-    if (down) { if (_keys.left) _tryDash(-1); if (_keys.right) _tryDash(1); }
-  }
+  if (e.code === 'ShiftLeft'  || e.code === 'ShiftRight') _keys.shift = down;
   if (e.code === 'Space') {
     _keys.space = down;
     if (down && _jumpsLeft > 0) { _vehicleVY = JUMP_FORCE; _onGround = false; _jumpsLeft--; }
@@ -283,7 +275,7 @@ export function load() {
   const dynStart = SPEED_START + upgrades.startSpeedLevel * 2.5;
   _speed = dynStart;
   _playerDist = 0; _px = 0; _pz = 0; _pYaw = 0;
-  _dashVX = 0; _dashCooldown = 0;
+  _dashVX = 0;
   _vehicleY = 0; _vehicleVY = 0; _onGround = true;
   _jumpsLeft = 1 + upgrades.extraJumps;
   _hitCooldown = 0; _nearMissCooldown = 0; _nearMissFlash = 0; _boostFlash = 0; _boostOverclock = 0; _elapsed = 0;
@@ -410,11 +402,9 @@ export function animateRunner(dt) {
   const gpLX  = gp ? (Math.abs(gp.axes[0]) > 0.15 ? gp.axes[0] : 0) : 0;
   const gpLY  = gp ? (Math.abs(gp.axes[1]) > 0.15 ? gp.axes[1] : 0) : 0;
   const gpA   = !!(gp?.buttons[0]?.pressed);
-  const gpB   = !!(gp?.buttons[1]?.pressed || gp?.buttons[4]?.pressed);
+  const gpB   = !!(gp?.buttons[1]?.pressed || gp?.buttons[4]?.pressed);   // maintenu = translation latérale
   if (gpA && !_gpAWas && _jumpsLeft > 0) { _vehicleVY = JUMP_FORCE; _onGround = false; _jumpsLeft--; }
   _gpAWas = gpA;
-  if (gpB && !_gpBWas) { const d = gpLX > 0.15 ? 1 : gpLX < -0.15 ? -1 : (_keys.right ? 1 : _keys.left ? -1 : 0); if (d) _tryDash(d); }
-  _gpBWas = gpB;
   const gpX = !!(gp?.buttons[2]?.pressed);
   if (gpX && !_gpXWas) _tryShoot();
   _gpXWas = gpX;
@@ -435,20 +425,24 @@ export function animateRunner(dt) {
   } else {
     _speed = Math.max(0, _speed - FRICTION * dt);
   }
-  if (_dashCooldown > 0) _dashCooldown -= dt;
 
-  // Steering libre : gauche/droite = rotation du cap
-  const turnDir   = gpLX || ((_keys.right ? 1 : 0) - (_keys.left ? 1 : 0));
-  const dashActive = Math.abs(_dashVX) > 1.0;
-  const effectiveTurn = TURN_RATE / (1 + _speed * TURN_SPEED_K);
-  if (!dashActive) _pYaw -= turnDir * effectiveTurn * dt;
+  // Shift maintenu : gauche/droite translatent latéralement sans toucher au cap.
+  // Relâché : gauche/droite redeviennent du virage et le latéral retombe.
+  const turnDir  = gpLX || ((_keys.right ? 1 : 0) - (_keys.left ? 1 : 0));
+  const strafing = _keys.shift || gpB;
+  if (strafing) {
+    const target = turnDir * dynMax * STRAFE_RATIO;
+    _dashVX += (target - _dashVX) * Math.min(1, dt * STRAFE_RESP);
+  } else {
+    _dashVX *= Math.max(0, 1 - DASH_FRICTION * dt);
+    _pYaw   -= turnDir * (TURN_RATE / (1 + _speed * TURN_SPEED_K)) * dt;
+  }
 
   // Avance dans la direction du cap
   _px += Math.sin(_pYaw) * _speed * dt;
   _pz += Math.cos(_pYaw) * _speed * dt;
 
-  // Dash = strafe perpendiculaire au cap, sans rotation
-  _dashVX *= Math.max(0, 1 - DASH_FRICTION * dt);
+  // Composante latérale, perpendiculaire au cap
   _px -= Math.cos(_pYaw) * _dashVX * dt;
   _pz += Math.sin(_pYaw) * _dashVX * dt;
 

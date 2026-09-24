@@ -15,14 +15,34 @@ export function getWorldTime()  { return worldTime; }
 export function getWorldDay()   { return Math.floor(worldTime / CYCLE); }
 export function getDayPhase()   { return (worldTime % CYCLE) / CYCLE; } // 0..1
 
-export function tickWorldClock(dt) { worldTime += dt; }
+// Montre accélératrice (shop + touche T en jeu) : tant que la touche est
+// maintenue, le temps avance ×WATCH_MULTIPLIER — pas un saut fixe, pas de
+// cooldown, le joueur relâche quand il veut. setWatchActive() est appelé par
+// main.js sur keydown/keyup.
+const WATCH_MULTIPLIER = 5;
+let _watchActive = false;
 
-export function resetWorldTime() { worldTime = 0; }
+export function setWatchActive(v) { _watchActive = v; }
+export function isWatchActive()   { return _watchActive; }
+
+// Remplace un simple `worldTime += dt`. Renvoie le dt de JEU réellement
+// appliqué cette frame (normal, ou ×WATCH_MULTIPLIER pendant que la montre est
+// tenue) : main.js doit nourrir updateDayNight() avec CE dt, pas le dt réel,
+// sinon le soleil visible n'avancerait pas au même rythme que le jour
+// invisible qui défile.
+export function tickWorldClock(dt) {
+  const applied = _watchActive ? dt * WATCH_MULTIPLIER : dt;
+  worldTime += applied;
+  return applied;
+}
+
+export function resetWorldTime() { worldTime = 0; _watchActive = false; }
 
 // Appelé au chargement d'une sauvegarde : reprend le temps sauvegardé et
 // ajoute le temps de jeu correspondant à l'absence réelle depuis lastSeenTs.
 export function restoreWorldTime(savedTime, lastSeenTs) {
   worldTime = savedTime ?? 0;
+  _watchActive = false;
   if (lastSeenTs) {
     const elapsedRealSec = Math.max(0, (Date.now() - lastSeenTs) / 1000);
     worldTime += elapsedRealSec * OFFLINE_RATIO;

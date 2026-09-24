@@ -19,7 +19,7 @@ import { updateSpores, FARM_POS }                        from './minigames/spore
 import { updateSporeRain }                               from './minigames/sporeRain.js';
 import { animateCity, animatePetals, updateRestaurantDoor } from './levels/level5.js';
 import { animateDesert, updateDesertQuest }              from './levels/level6.js';
-import { animateIsland }                                 from './levels/level9.js';
+import { animateIsland, isUnderwater }                   from './levels/level9.js';
 import { animateRunner, isRaceOver }                     from './minigames/runner/index.js';
 import { animateCave8 }                                  from './levels/level8.js';
 import { animate as animateAntenna }   from './levels/levelAntenna.js';
@@ -42,15 +42,11 @@ import { initRunnerShop, closeRunnerShop, isRunnerShopOpen } from './minigames/r
 import { hasSave, loadSave, applyLoad, save, deleteSave,
          setExplorationMode, isExplorationMode }       from './saveManager.js';
 import { MISC, MONOLOGUES } from './dialogues.js';
-import { tickWorldClock, resetWorldTime } from './worldClock.js';
+import { tickWorldClock, resetWorldTime, setWatchActive } from './worldClock.js';
 import { startIntroVortex } from './introVortex.js';
-import { updateRain, updateRainAtmosphere, startRain, stopRain, isRaining } from './rain.js';
-import { isEventActive } from './calendar.js';
-
-// Averse épisodique (calendar.js/weatherRain) — level3 (Madère, index 2) gère
-// sa propre pluie PERMANENTE dans son load()/unload() et n'en fait pas partie :
-// ne jamais l'y ajouter, ni y appeler stopRain() depuis cette liste.
-const WEATHER_RAIN_LEVELS = new Set([0, 4, 5, 6]); // level1, level6, level5, level9
+import { updateRain, updateRainAtmosphere, startRain, stopRain, isRaining,
+         getRainOverride, clearRainOverride } from './rain.js';
+import { isEventActive, getRainEventForLevel, hasPermanentRain } from './calendar.js';
 
 window._renderer  = renderer;
 window._loadLevel = loadLevel;
@@ -277,9 +273,13 @@ window.addEventListener('keydown', e => {
 
   if (e.code === 'Tab') {
     e.preventDefault();
-    if (isRunnerShopOpen()) closeRunnerShop();
-    if (isShopOpen) closeShop();
+    if (isRunnerShopOpen()) { closeRunnerShop(); return; }
+    if (isShopOpen)         { closeShop(); return; }
     exitVeillee(); // no-op si aucune partie en cours (cf minigames/veillee/)
+    // Le shop n'est normalement accessible que via l'antenne — sauf une fois
+    // qu'on possède un objet "switchable" (vortex, parapluie) qu'on doit
+    // pouvoir réactiver sans faire l'aller-retour à chaque fois.
+    if (upgrades.vortexFloor > 0 || upgrades.rainUmbrella) openShop();
   }
 
   if (e.code === 'BracketLeft')  prevLevel();
@@ -289,7 +289,21 @@ window.addEventListener('keydown', e => {
     const p = getPlayer().position;
     triggerPulse(p.x, p.z);
   }
+
+  // Montre accélératrice : maintenue, avance le temps ×5 (worldClock.js) —
+  // pas d'action dans le shop, l'overlay masquerait le ciel qu'on veut voir bouger.
+  if (e.code === 'KeyT' && upgrades.timeWatch && gameStarted && !isShopOpen) {
+    setWatchActive(true);
+  }
 });
+
+window.addEventListener('keyup', e => {
+  if (e.code === 'KeyT') setWatchActive(false);
+});
+
+// Perte de focus (changement d'onglet, alt-tab) sans relâcher T : aucun keyup
+// n'arrive dans ce cas, la montre resterait activée pour toujours sans ce filet.
+window.addEventListener('blur', () => setWatchActive(false));
 
 const _fmtI = n => String(Math.floor(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
 
@@ -312,10 +326,14 @@ function loop(t) {
   const now = t / 1000;
   prevT = t;
 
-  if (currentLevel !== _prevLevel) { _prevLevel = currentLevel; _updateFilter(); }
+  if (currentLevel !== _prevLevel) { _prevLevel = currentLevel; _updateFilter(); clearRainOverride(); }
 
   updateIdle(dt);
-  tickWorldClock(dt);
+  // dt de JEU (normal, ou accéléré pendant un déroulé de la montre) — seul
+  // updateDayNight() plus bas doit l'utiliser : tout le reste (idle, joueur,
+  // buffs) continue sur le vrai dt, sinon un déroulé de 3s ferait aussi
+  // tourner les timers de buffs 100x plus vite.
+  const timeDt = tickWorldClock(dt);
   updateMonologue(dt);
   updateBeat(dt);
   cueManager.update(dt);
@@ -353,9 +371,27 @@ function loop(t) {
   // gameStarted : sans ce garde, currentLevel vaut 0 (level1) dès le chargement
   // de la page, boucle comprise — une averse active au démarrage se lançait
   // (son inclus) derrière l'écran-titre, avant même que le joueur ait cliqué.
-  if (gameStarted && WEATHER_RAIN_LEVELS.has(currentLevel)) {
-    if (isEventActive('weatherRain')) { if (!isRaining()) startRain(); }
-    else if (isRaining()) stopRain();
+  if (gameStarted) {
+    const rainEvent = getRainEventForLevel(currentLevel);
+    const override  = getRainOverride();
+    if (rainEvent) {
+      // Le parapluie (rainUmbrella) prime sur le calendrier tant qu'il est posé
+      // — effacé au changement de niveau (cf plus haut), pas une réécriture
+      // permanente de la météo.
+      let shouldRain = override ? override === 'on' : isEventActive(rainEvent);
+      // level9 (île déserte) a un lagon : sous l'eau, la pluie n'a pas de sens
+      // visuel et écrirait sur le même scene.fog que l'effet sous-marin
+      // (animateIsland) — couper la pluie plutôt que fusionner les deux.
+      if (currentLevel === 6 && isUnderwater()) shouldRain = false;
+      if (shouldRain && !isRaining()) startRain();
+      else if (!shouldRain && isRaining()) stopRain();
+    } else if (override && hasPermanentRain(currentLevel)) {
+      // Madère : sa pluie permanente vient de load()/unload() (level3.js), le
+      // calendrier n'y touche jamais — seul le parapluie peut la suspendre.
+      const shouldRain = override === 'on';
+      if (shouldRain && !isRaining()) startRain();
+      else if (!shouldRain && isRaining()) stopRain();
+    }
   }
   updateRain(dt, playerPos);
   updatePortals(playerPos, currentLevel, (levelIndex) => { markLevelVisited(levelIndex); loadLevel(levelIndex); }, _onLockedPortal, dt);
@@ -376,11 +412,14 @@ function loop(t) {
   if (currentLevel === 10) animateRestaurant(dt, now);
 
   if (currentLevel !== 8 && currentLevel !== 9 && currentLevel !== 10) {
-    updateDayNight(dt);
+    updateDayNight(timeDt);
     ambLight.intensity *= 0.65;
   }
-  updateRainAtmosphere(dt);
+  // animateIsland() (level9, île déserte) réécrit aussi scene.fog sans condition
+  // (effet sous-marin) — updateRainAtmosphere() doit passer APRÈS pour avoir le
+  // dernier mot sur ce niveau quand il pleut, sinon la pluie n'y change jamais rien.
   if (currentLevel === 6) animateIsland();
+  updateRainAtmosphere(dt);
 
   clouds.forEach(c => {
     c.position.x += c.userData.speed * dt;

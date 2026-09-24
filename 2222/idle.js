@@ -204,7 +204,6 @@ export const upgrades = {
   wireframe:          0,
   startSpeedLevel:    0,
   runnerSpeed:        0,
-  lateralSpeed:       0,
   dataRateLevel:      0,
   shieldRuns:         0,
   vortexFloor:        0, // 0 = pas acheté, 1 = acheté/off, 2 = acheté/on (cf wireframe)
@@ -212,6 +211,8 @@ export const upgrades = {
   antTxLevel:             0, // +10% de data par transmission, par niveau
   antShopDiscountLevel:   0, // -5% sur les prix du shop principal, par niveau, jusqu'à 10 (-50%)
   antSignalLevel:         0, // +10% sur tout gain de jauge (addData/addDataPassive), par niveau
+  timeWatch:              false, // débloque la touche T : maintenue, avance le temps ×5 (worldClock.js)
+  rainUmbrella:           false, // inverse la pluie du niveau courant — événement calendaire ou pluie permanente (Madère)
 };
 
 const BASE_PRICES = {
@@ -237,10 +238,11 @@ export function resetGame() {
     extraJumps: 0, dashCooldownLevel: 0,
     glide: false, cameraZoom: 0, cameraZoomActive: 0,
     fps: 0, wireframe: 0,
-    startSpeedLevel: 0, runnerSpeed: 0, lateralSpeed: 0,
+    startSpeedLevel: 0, runnerSpeed: 0,
     dataRateLevel: 0, shieldRuns: 0,
     vortexFloor: 0, offlineCapLevel: 0,
     antTxLevel: 0, antShopDiscountLevel: 0, antSignalLevel: 0,
+    timeWatch: false, rainUmbrella: false,
   });
   clearRecords();
 }
@@ -290,7 +292,6 @@ function _rawUpgradePrice(id) {
   if (id === 'dashCooldown')     return Math.round(50  * Math.pow(4,    upgrades.dashCooldownLevel));
   if (id === 'startSpeedLevel')  return Math.round(Math.max(200, _peakData * 0.287 * Math.pow(1.149, upgrades.startSpeedLevel)));
   if (id === 'runnerSpeed')      return Math.round(Math.max(200, _peakData * 0.287 * Math.pow(1.149, upgrades.runnerSpeed)));
-  if (id === 'lateralSpeed')     return Math.round(Math.max(200, _peakData * 0.287 * Math.pow(1.149, upgrades.lateralSpeed)));
   if (id === 'dataRateLevel')    return Math.round(5000  * Math.pow(4, upgrades.dataRateLevel));
   if (id === 'shieldRun')    return Math.max(2000,  Math.floor(_peakData * 0.08));
   if (id === 'fps')        return 10000000;
@@ -301,6 +302,9 @@ function _rawUpgradePrice(id) {
   if (id === 'antTxLevel')           return Math.round(5000 * Math.pow(1.6, upgrades.antTxLevel));
   if (id === 'antShopDiscountLevel') return upgrades.antShopDiscountLevel >= 10 ? Infinity : Math.round(3000 * Math.pow(1.6, upgrades.antShopDiscountLevel));
   if (id === 'antSignalLevel')       return Math.round(4000 * Math.pow(1.6, upgrades.antSignalLevel));
+  // DEV TEMPORAIRE — prix à 0 pour tester, remettre un vrai prix avant prod
+  if (id === 'timeWatch')    return 0;
+  if (id === 'rainUmbrella') return 0;
 
   return BASE_PRICES[id] ?? Infinity;
 }
@@ -322,7 +326,6 @@ export function buyUpgrade(id) {
   if (id === 'glide')           { upgrades.glide = true; }
   if (id === 'startSpeedLevel')  { upgrades.startSpeedLevel++; }
   if (id === 'runnerSpeed')      { upgrades.runnerSpeed++; }
-  if (id === 'lateralSpeed')     { upgrades.lateralSpeed++; }
   if (id === 'dataRateLevel')    { upgrades.dataRateLevel++; }
   if (id === 'shieldRun')        { upgrades.shieldRuns++; }
   if (id === 'offlineCapLevel' && upgrades.offlineCapLevel < 10) { upgrades.offlineCapLevel++; }
@@ -333,6 +336,8 @@ export function buyUpgrade(id) {
   if (id === 'fps')       { upgrades.fps = 2; }
   if (id === 'wireframe')  { upgrades.wireframe  = 2; }
   if (id === 'vortexFloor') { upgrades.vortexFloor = 2; }
+  if (id === 'timeWatch')    { upgrades.timeWatch = true; }
+  if (id === 'rainUmbrella') { upgrades.rainUmbrella = true; }
 
   return true;
 }

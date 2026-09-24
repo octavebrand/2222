@@ -146,6 +146,7 @@ let _underwaterRocks  = null;
 let _moonMesh         = null;
 let _moonLight        = null;
 let _origHaloScale    = null;
+let _underwaterK      = 0; // recalculé chaque frame dans animateIsland() — cf isUnderwater()
 let _sunLP            = null; // disque du soleil bas-poly local (remplace le sprite lisse global)
 let _coralMeshes      = [];
 let _anemoneMeshes    = [];
@@ -516,6 +517,12 @@ const _warmSun = new THREE.Color(0xFFB566);
 const _warmAmb = new THREE.Color(0xFFCC99);
 const _underwaterFog = new THREE.Color(0x0A3A45);
 const _underwaterAmb = new THREE.Color(0x1A5566);
+// Pour main.js : la pluie n'a pas de sens visuel une fois la caméra sous
+// l'eau, et écrirait de toute façon sur le même scene.fog que l'effet
+// sous-marin ci-dessous — le plus simple est de couper la pluie plutôt que
+// de fusionner les deux (son + particules + fog, tout s'arrête d'un coup).
+export function isUnderwater() { return _underwaterK > 0; }
+
 export function animateIsland() {
   const phase = dayTime / CYCLE;
 
@@ -564,6 +571,7 @@ export function animateIsland() {
   // la surface, pas progressivement en s'enfonçant.
   const depth = WATER_LEVEL - camera.position.y;
   const k = Math.max(0, Math.min(1, depth / 0.35));
+  _underwaterK = k;
   if (k > 0) {
     scene.fog.color.lerp(_underwaterFog, k * .9);
     ambLight.color.lerp(_underwaterAmb, k * .6);

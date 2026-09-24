@@ -13,6 +13,11 @@ const FALL_SPEED = 28;
 // absolues : reste correct quel que soit le niveau qui active la pluie.
 const FOG_NEAR_FACTOR = 0.5;
 const FOG_FAR_FACTOR  = 0.55;
+// Plancher absolu sur fogFar : un facteur multiplicatif resserre *proportionnellement*,
+// donc un niveau déjà brumeux (ville/désert, fogFar ~90) s'effondre à ~50u sous
+// la pluie — presque moitié moins que la forêt (140 -> 77). Le plancher ne
+// change rien pour les niveaux déjà au-dessus (forêt, île déserte).
+const FOG_FAR_FLOOR = 70;
 const RAIN_TINT       = new THREE.Color(0x66788C);
 
 // Éclair occasionnel
@@ -85,6 +90,17 @@ export function stopRain() {
 
 export function isRaining() { return _active; }
 
+// ── FORÇAGE (parapluie magique) ────────────────────────────────────────────────
+// Un joueur qui possède le parapluie peut défier le calendrier localement, sans
+// le réécrire : `_override` prime sur isEventActive() dans la boucle de main.js
+// tant qu'il est posé. Effacé au changement de niveau (main.js) — l'effet est
+// lié au lieu où on l'utilise, pas une réécriture permanente de la météo.
+let _override = null; // null | 'on' | 'off'
+
+export function toggleRainOverride() { _override = _active ? 'off' : 'on'; }
+export function getRainOverride()    { return _override; }
+export function clearRainOverride()  { _override = null; }
+
 // Recyclage autour du joueur — pas de rebuild, les gouttes hors rayon/sous le sol
 // sont juste replacées au-dessus, à une position aléatoire proche du joueur.
 export function updateRain(dt, playerPos) {
@@ -117,7 +133,7 @@ export function updateRainAtmosphere(dt) {
 
   if (currentAtmosphere) {
     scene.fog.near = currentAtmosphere.fogNear * FOG_NEAR_FACTOR;
-    scene.fog.far  = currentAtmosphere.fogFar  * FOG_FAR_FACTOR;
+    scene.fog.far  = Math.max(currentAtmosphere.fogFar * FOG_FAR_FACTOR, FOG_FAR_FLOOR);
   }
   scene.fog.color.lerp(RAIN_TINT, 0.5);
 

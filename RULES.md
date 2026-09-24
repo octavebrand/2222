@@ -82,7 +82,8 @@ export function swapTrees() { }  // peut être vide
 - Au retour (`applyLoad` dans saveManager.js) : 20 % de jauge récupérée par heure d'absence, plafonné par l'upgrade d'antenne "Veille".
 
 ### Shop runner
-- Accessible via le NPC Directeur en level7 → "Améliorations". Économie séparée des upgrades ci-dessus, indexée sur `peakData`.
+- Accessible via n'importe quel NPC Directeur → "Améliorations". Économie séparée des upgrades ci-dessus, indexée sur `peakData`.
+- Deux upgrades ont été **supprimées** et ne doivent pas revenir : `bonusPerLapLevel` (le bonus passif post-course n'existe plus) et `lateralSpeed` (remplacée par un ratio de la vitesse max). Les deux étaient vendues sans effet réel ou sans contrepartie lisible.
 
 ---
 
@@ -109,15 +110,19 @@ export function swapTrees() { }  // peut être vide
 ### Mini-jeux existants
 
 **Runner** (levels techno — index 7)
-- Course sur circuit, near-miss combo. Un circuit par level à terme, dans l'esprit du level.
+- Course sur circuit. Un circuit par level à terme, dans l'esprit du level. Le near-miss et son combo n'existent que sur les circuits en mode `'laps'`.
 - **Durée = durée du morceau du circuit.** Le chrono est lu sur l'horloge audio (`audioManager.getCurrentTime()`), jamais sur un `dt` accumulé : `dt` est clampé à 50 ms par frame dans main.js et décroche du morceau. Repli sur `duration` du circuit si l'audio ne démarre pas.
 - Accès via NPC Directeur, pas de portail direct. Présent sur level1, level5, level7 et level4 ; prévu au levelAntenna avec tous les circuits découverts.
 
 **Ajouter un circuit** — tout passe par `minigames/runner/circuits.js` (aucun import THREE, pour que director/levelManager/saveManager l'importent à bas coût) :
-1. Une entrée dans `CIRCUITS` : `id`, `name`, `audio` (slug de `audio/cues/`), `par`, `duration` de repli.
-2. Une entrée dans `LEVEL_CIRCUIT` (director.js) : index LEVELS[] → id de circuit.
-3. Un `initTrackN`/`disposeTrackN` + son branchement dans `load()`/`unload()` de runner/index.js.
+1. Une entrée dans `CIRCUITS` : `id`, `name`, `audio` (slug de `audio/cues/`), `mode` (`'laps'` ou `'spores'`), `par`, `duration` de repli, et `endLaps` si la course se termine à un nombre de tours.
+2. Le morceau : un `audio/cues/<slug>.js` qui pointe vers `/audio/<nom>.mp3`, et le mp3 dans `public/audio/`. Sans lui la course tourne en silence et retombe sur `duration`.
+3. Une entrée dans `LEVEL_CIRCUIT` (director.js) : index LEVELS[] → id de circuit.
+4. Un `initTrackN`/`disposeTrackN` + son branchement dans `load()`/`unload()` de runner/index.js.
+5. Un `makeDirector(<id>)` dans le level concerné.
 Le menu du Directeur, les records et la sauvegarde suivent tout seuls.
+
+> ⚠️ **`LEVEL_CIRCUIT` est actuellement faux.** Les niveaux ne sont pas rangés dans l'ordre de leur nom (`LEVELS = [level1, level4, level3, level2, level6, level5, level9, runner, …]`). Le circuit Océan est enregistré sur l'index 3 (level2, espace) au lieu de l'index 1 (level4, méduses) où vit réellement son Directeur. Conséquence : visiter le niveau des méduses ne débloque pas le circuit Océan dans la liste du levelAntenna. À corriger avant d'ajouter une ligne à cette table — et à revoir entièrement quand les index de niveaux passeront en constantes nommées.
 
 **Modes de course** — champ `mode` dans `CIRCUITS` :
 - `'laps'` — score = tours accomplis. Obstacles, near-miss, combo. Circuits Neon et Forêt.
@@ -130,8 +135,10 @@ Le menu du Directeur, les records et la sauvegarde suivent tout seuls.
 - **La créature chasse celui qui mène** (`FIRE_LEAD_K`) et vire au rouge quand elle te cible. Mener doit avoir un coût, sinon la course est jouée dès le premier dépassement.
 - **Cinq tours, pas la durée du morceau** (`endLaps: 5`). Trois minutes à tourner sans que rien ne monte, c'est ce qui rendait le circuit interminable. La durée du morceau reste un garde-fou.
 - Quatre adversaires, **sans PointLight** — un halo additif en `MeshBasicMaterial` à la place. Quatre lumières de plus feraient ramer (cf. CLAUDE.md). Élastique symétrique : ils ralentissent aussi quand ils mènent, pour que le peloton reste autour du joueur et que le contact arrive.
-- **Le contact vole des spores.** Dasher dans un adversaire, ou arriver plus vite que lui, lui en prend ; sinon c'est lui qui prend. C'est ce qui donne enfin un rôle au dash.
-- **Tir du joueur** (`F`/`E`, bouton X manette) : touche un adversaire et lui fait lâcher des spores au sol, rattrapables par tout le monde. Le tir ne vole pas directement, il ouvre une opportunité.
+- **Le contact vole des spores.** Se mettre en travers sur un adversaire, ou arriver plus vite que lui, lui en prend ; sinon c'est lui qui prend.
+
+**Pilotage** — `Shift` maintenu bascule en translation latérale : gauche/droite déplacent sans toucher au cap, et relâcher rend le virage normal. Ce n'est plus un dash ponctuel à cooldown. La vitesse de translation est un ratio de la vitesse max du joueur (`STRAFE_RATIO`), donc l'upgrade de vitesse générale élargit aussi le déplacement de côté. L'ancienne upgrade `lateralSpeed` a été supprimée : elle était vendue dans le shop sans être branchée nulle part, et faire dépendre le latéral de la vitesse générale la rendait redondante. Boost sur `=`, tir sur `ù` : on teste `e.key` avant `e.code`, car sur clavier français Apple le `=` n'est pas sur la touche physique que le standard appelle `Equal`.
+- **Tir du joueur** (`ù`, bouton X manette) : touche un adversaire et lui fait lâcher des spores au sol, rattrapables par tout le monde. Le tir ne vole pas directement, il ouvre une opportunité.
 - Les adversaires ramassent aussi, avec un rayon plus petit que celui du joueur.
 - Un tir de la créature éparpille une part de la récolte derrière le joueur, rattrapable quelques secondes. Il ne coûte pas de vitesse — le score n'est pas en tours.
 - La créature **plane devant le joueur** en calant sa vitesse sur la sienne. En orbite lointaine on ne la voyait jamais et les tirs semblaient venir de nulle part. Visée prédictive + cercle d'impact au sol.
@@ -139,9 +146,15 @@ Le menu du Directeur, les records et la sauvegarde suivent tout seuls.
 - **Récompense : le classement décide combien de spores on emporte, le joueur décide lesquelles.** Sans ce plafond une course rapporterait bien plus de spores que le champ, qui en donne ~2/minute. Les IA ne gardent rien, c'est purement de la course.
 
 **Jauge de boost** (`boost.js`, tous circuits)
-- Se remplit par paliers (`CHARGE_PER_PAD`) ; pleine, `X`/`C` ou RT déclenche un boost de quelques secondes qui pousse tout seul.
+- Se remplit par paliers (`CHARGE_PER_PAD`) ; pleine, `=` (ou RT manette) déclenche un boost de quelques secondes qui pousse tout seul.
 - **Une seule mécanique dans tout le jeu** : sur Neon et Forêt ce sont les plots de boost existants qui alimentent la jauge ; seul l'Océan reçoit des chargeurs dédiés (pastilles au sol, blanc-cyan, volontairement loin du langage visuel des spores et des tirs).
 - **Le boost gagne tout contact** et vole plus de spores. C'est ce qui en fait un outil de jeu et pas juste un accélérateur : sans ça il n'aurait aucun sens sur un circuit dont le score est en spores.
+
+**HUD de course** (`runner/hud.js`)
+- **Ne passe pas par `createHudSlot`**, contrairement aux autres mini-jeux : il crée son propre calque plein écran sur `document.body`. Le conteneur partagé `#minigame-hud` est une colonne centrée en haut, or une course a besoin des quatre coins ; et son `transform` CSS fait qu'un `position:fixed` enfant s'ancre sur lui au lieu du viewport, donc on ne peut pas en sortir depuis l'intérieur.
+- Disposition : tour + chrono en haut à droite, score en spores en haut au centre, vitesse en bas à droite, jauge de boost et rappels de touches en bas à gauche.
+- Chaque groupe est posé sur un panneau sombre translucide avec ombre portée. Obligatoire : le texte doit rester lisible sur un ciel de coucher de soleil comme sur le fond bleu nuit de l'océan.
+- Les flashs d'événement (choc, boost, ramassage) sont un **voile plein écran**, pas un fond de bloc : en pilotant, le regard est sur la piste, pas dans un coin du HUD.
 
 **Score et récompense d'une course**
 - Score natif dans l'unité du mode (tours ou spores) + meilleur tour. Records stockés par circuit dans un blob unique (`runner_records`), lus/écrits via `circuits.js`.
