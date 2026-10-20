@@ -262,7 +262,8 @@ export function showRaceResult(r, onDismiss) {
   `;
   document.body.appendChild(el);
 
-  const dismiss = () => {
+  const dismiss = e => {
+    if (e.repeat) return; // ↑ encore tenu en franchissant la ligne fermait l'écran aussitôt
     document.removeEventListener('keydown', dismiss);
     el.remove();
     onDismiss();

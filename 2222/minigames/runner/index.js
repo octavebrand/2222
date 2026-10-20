@@ -13,6 +13,7 @@ import { initTrack4, disposeTrack4, circuitPath4, ROAD_HALF4, updateOceanCreatur
 import { initTrack5, disposeTrack5, circuitPath5, ROAD_HALF5, checkRampLaunch, getWindPush, updateSandDrift, setDesertHeat, setOasisFraction } from './track5.js';
 import { initTrack6, disposeTrack6, circuitPath6, ROAD_HALF6, checkCrestLaunch, checkPuddle, getPuddleDir, updateTrack6, updateSheep, checkSheep, crestK } from './track6.js';
 import { initTrack7, disposeTrack7, circuitPath7, ROAD_HALF7, updateTrack7 } from './track7.js';
+import { initTrack8, disposeTrack8, circuitPath8, ROAD_HALF8, updateTrack8, applyIslandAtmosphere } from './track8.js';
 import { initCombat, disposeCombat, combatStats, pressFire, releaseFire, updateCombat, absorbShield,
          combatPlayerHit, chargeSuper, enemyBolts, SHIELD_KILLS } from '../railshooter/combat.js';
 import { flashJudge } from '../railshooter/lockon.js';
@@ -26,7 +27,7 @@ import { initRaceHUD, updateRaceHUD, disposeRaceHUD, flashHit, flashNearMiss, fl
 import { playSfx, playTone, startSfxLoop, stopSfxLoop, setSfxLoopRate,
          startSfxLoopInstance, setSfxLoopVolume } from '../../audio/sfx.js';
 import { registerCueHandler, unregisterCueHandler, cueManager } from '../../audio/CueManager.js';
-import { initObstacles, updateObstacles, checkCollision, checkBoostMark, disposeObstacles, flashPalette, setObstacleDensity } from './obstacles.js';
+import { initObstacles, updateObstacles, checkCollision, getNearObstacle, checkBoostMark, disposeObstacles, flashPalette, setObstacleDensity } from './obstacles.js';
 import { getCircuit, submitRecord } from './circuits.js';
 import { initChargers, updateChargers, disposeChargers } from './boost.js';
 import { initOceanSpores, updateOceanSpores, disposeOceanSpores, scatterSpores,
@@ -152,6 +153,7 @@ let _aquaT        = 0;   // aquaplaning restant (Madère) : direction peu mordan
 let _slopeDown    = false; // en descente sur la frame précédente (Madère) : autorise de dépasser dynMax
 let _hitCooldown      = 0;
 let _nearMissCooldown = 0;
+let _lastNearObs = null; // un near-miss par obstacle : longer un cube en farmait un toutes les 0,4 s
 let _nearMissFlash    = 0;
 let _boostFlash       = 0;
 let _boostOverclock   = 0;  // timer overclock (+10% speed pendant 2s après boost pad à vitesse max)
@@ -273,7 +275,7 @@ function _onKey(e) {
       if (down && _jumpsLeft > 0 && _countT >= COUNT_END) { _vehicleVY = JUMP_FORCE; _onGround = false; _jumpsLeft--; }
     }
   }
-  if (e.code === 'Escape' && down) _endRace();
+  if (e.code === 'Escape' && down) _endRace(true);
 }
 
 // Un circuit Espace ralenti (× 0.88) pour laisser le temps de lire a été essayé
@@ -575,14 +577,18 @@ function _getComboMultiplier(n) {
   return 1.0;
 }
 
-function _endRace() {
+function _endRace(abandon = false) {
   if (isRaceOver || _raceEnded) return;
   _raceEnded = true;
+  // Sinon les moteurs tournent sous l'écran de résultat jusqu'au déchargement
+  stopSfxLoop('run-engine');
+  _opponents.forEach((_, i) => setSfxLoopVolume(`run-engine-opp${i}`, 0));
   const laps  = _playerDist / (_path?.totalLen ?? 1);
   // Mode tir : victoire (les 4 as abattus), défaite (coque à 0, aucun gain) ou
   // fin du morceau (les points, sans bonus).
   const cs      = _shootMode ? combatStats() : null;
-  const outcome = !_shootMode ? null : _victoryT >= 0 ? 'victory' : _hp <= 0 ? 'defeat' : 'timeout';
+  // Abandon (Échap/Start) = défaite : sinon fuir à 1 PV encaissait les points et le record.
+  const outcome = !_shootMode ? null : _victoryT >= 0 ? 'victory' : (_hp <= 0 || abandon) ? 'defeat' : 'timeout';
   const winMult = outcome === 'victory'
     ? VICTORY_MULT[0] + (VICTORY_MULT[1] - VICTORY_MULT[0]) * Math.max(0, _timeLeft) / _raceDur : 1;
   // Contre la montre (circuit aux tours avec endLaps) : score = temps total,
@@ -765,7 +771,7 @@ export function load() {
   _vehicleY = 0; _vehicleVY = 0; _onGround = true;
   _jumpsLeft = 1 + upgrades.extraJumps;
   _aquaT = 0; _slopeDown = false;
-  _hitCooldown = 0; _nearMissCooldown = 0; _nearMissFlash = 0; _boostFlash = 0; _boostOverclock = 0; _elapsed = 0;
+  _hitCooldown = 0; _nearMissCooldown = 0; _lastNearObs = null; _nearMissFlash = 0; _boostFlash = 0; _boostOverclock = 0; _elapsed = 0;
   _comboCount = 0; _shieldActive = upgrades.shieldRuns > 0; _lapCount = 0; _prevLapIdx = 0;
   _raceDur = getCircuit(_circuit).duration; _durResolved = false; _audioClock = false;
   _raceT = 0; _timeLeft = _raceDur; _lapStartT = 0; _bestLap = 0;
@@ -812,6 +818,12 @@ export function load() {
     _roadHalf = ROAD_HALF7;
     initTrack7();
     _path = circuitPath7;
+  } else if (_circuit === 6) {
+    lockDayTime(0.38 * CYCLE);
+    atmosphere.fogColor = 0xA8D8E8; atmosphere.fogNear = 40; atmosphere.fogFar = 200;
+    _roadHalf = ROAD_HALF8;
+    initTrack8();
+    _path = circuitPath8;
   } else {
     lockDayTime(0.92 * CYCLE);
     atmosphere.fogColor = 0x050508; atmosphere.fogNear = 14; atmosphere.fogFar = 48;
@@ -886,6 +898,12 @@ export function load() {
   window.addEventListener('keyup',   _onKey);
 }
 
+// main.js, après updateDayNight : le passage sous l'eau du Lagon retouche le
+// fog que le cycle jour/nuit vient de réécrire.
+export function applyRaceAtmosphere() {
+  if (_path && _circuit === 6) applyIslandAtmosphere(camera);
+}
+
 export function unload() {
   window.removeEventListener('keydown', _onKey);
   window.removeEventListener('keyup',   _onKey);
@@ -921,6 +939,7 @@ export function unload() {
   else if (_circuit === 3) disposeTrack5();
   else if (_circuit === 4) { disposeTrack6(); setRainFogControl(true); setRainDensity(1); }
   else if (_circuit === 5) disposeTrack7();
+  else if (_circuit === 6) disposeTrack8();
   else disposeTrack();
   disposeRaceCamera(camera);
   disposeRaceHUD();
@@ -983,6 +1002,7 @@ export function animateRunner(dt) {
   if (_victoryT > 0 && (_victoryT -= dt) <= 0) { _victoryT = 0; _endRace(); return; }
   _shake  = Math.max(0, _shake - dt * 2.5);
   if (_circuit === 0) updateTrackEdges(_elapsed);
+  else if (_circuit === 6) updateTrack8(dt);
 
   const dynMax      = _dynMax();
   const overclockMax = dynMax * 1.10;
@@ -1019,7 +1039,7 @@ export function animateRunner(dt) {
   if (gpLT && !_gpLTWas) _tryBoost();
   _gpAWas = gpA; _gpXWas = gpX; _gpRTWas = gpRT; _gpLTWas = gpLT;
   const gpSt = !!(gp?.buttons[9]?.pressed);
-  if (gpSt && !_gpStWas) _endRace();
+  if (gpSt && !_gpStWas) _endRace(true);
   _gpStWas = gpSt;
 
   _stunT = Math.max(0, _stunT - dt);
@@ -1047,9 +1067,9 @@ export function animateRunner(dt) {
   _rollT  = Math.max(0, _rollT - dt);
   _rollCd = Math.max(0, _rollCd - dt);
 
-  // Relief (Madère) : la montée freine, la descente pousse au-delà de dynMax.
+  // Relief (Madère, plongée du Lagon) : la montée freine, la descente pousse au-delà de dynMax.
   _slopeDown = false;
-  if (_circuit === 4) {
+  if (_circuit === 4 || _circuit === 6) {
     const y1 = _path.getAt(_playerDist + 4).pos.y;
     const y0 = _path.getAt(_playerDist).pos.y;
     const slope = (y1 - y0) / 4;
@@ -1290,6 +1310,7 @@ export function animateRunner(dt) {
       _hitCooldown -= dt;
     } else {
       let coll = checkCollision(player.position.x, player.position.z, vehicleAboveGround);
+      const nearObs = getNearObstacle();
       // Moutons de Madère : même branche que les obstacles (bouclier, combo, vitesse).
       if (_circuit === 4 && coll !== 'hit') {
         const sc = checkSheep(player.position.x, player.position.z, vehicleAboveGround);
@@ -1309,8 +1330,9 @@ export function animateRunner(dt) {
           flashHit();
           playSfx('run-hit');
         }
-      } else if (coll === 'near' && _nearMissCooldown <= 0) {
+      } else if (coll === 'near' && _nearMissCooldown <= 0 && (!nearObs || nearObs !== _lastNearObs)) {
         _nearMissCooldown = 0.4;
+        if (nearObs) _lastNearObs = nearObs;
         _comboCount++;
         _speed         = Math.min(dynMax, _speed + 4);
         _nearMissFlash = 0.15;

@@ -71,7 +71,7 @@ export const DANCE = {
   ],
   versions:   ['Version 1', 'Version 2'],
   record:     (version, score) => `${version} — record : ${score > 0 ? score : '—'}`,
-  controls:   'Espace : saut · Shift : dash · flèches : figures sur les pas ★',
+  controls:   'Espace : saut · Shift : dash · touche sonar : ping',
   btnLater:   'Plus tard',
   btnStop:    'Arrêter',
   dancing:    'Ne t\'arrête pas, saute sur le temps !',
@@ -82,21 +82,6 @@ export const DANCE = {
   newRecord:  (grade, pct) => `${grade} · ${pct}% · nouveau record`,
   noMusic:    'Pas de musique, pas de danse.',
 
-  // Figures libres sur les pas ★ (liste et combinaisons : FIGURES dans dance.js)
-  btnFigures:   'Figures',
-  btnBack:      'Retour',
-  figuresIntro: 'Sur un pas marqué ★, réussis le pas puis enchaîne les flèches avant le suivant.',
-  starters:     ['Saut', 'Dash'],
-  figureFail:   '…',
-  feverOn:      'FIÈVRE !',
-  feverOff:     'fièvre retombée',
-  figures: {
-    vrille:       'Vrille',
-    plongeon:     'Plongeon',
-    fusee:        'Fusée',
-    moulin:       'Moulin',
-    doubleVrille: 'Double vrille',
-    glissade:     'Glissade',
-    comete:       'Comète',
-  },
+  feverOn:    'FIÈVRE !',
+  feverOff:   'fièvre retombée',
 };

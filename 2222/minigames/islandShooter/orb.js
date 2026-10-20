@@ -63,4 +63,5 @@ export function disposeOrb() {
   _g.traverse(o => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } });
   scene.remove(_g);
   _g = null;
+  _tint = null; // sinon la teinte d'évolution passait à la mission suivante
 }

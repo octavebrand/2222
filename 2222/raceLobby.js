@@ -10,16 +10,16 @@
 // du circuit sélectionné.
 import * as THREE from 'three';
 import { getRecord, fmtRecord, fmtLapTime, isTimeTrial } from './minigames/runner/circuits.js';
-import { buildOvalPts, buildForestPts, buildOceanPts, buildDesertPts, buildMaderePts, buildSpacePts } from './minigames/runner/path.js';
+import { buildOvalPts, buildForestPts, buildOceanPts, buildDesertPts, buildMaderePts, buildSpacePts, buildIslandPts } from './minigames/runner/path.js';
 import { setPlayerFrozen } from './player.js';
 import { playHoverClick, playValidateClick } from './audio/sfx.js';
 import { RACE_LOBBY } from './dialogues.js';
 
 const TRACKS = {
   0: () => buildOvalPts(), 1: buildForestPts, 2: buildOceanPts,
-  3: buildDesertPts, 4: () => buildMaderePts().pts, 5: buildSpacePts,
+  3: buildDesertPts, 4: () => buildMaderePts().pts, 5: buildSpacePts, 6: buildIslandPts,
 };
-const ACCENT = { 0: '#FF3FA4', 1: '#8BE07A', 2: '#3FB4FF', 3: '#FFB347', 4: '#9FD8C0', 5: '#B67CFF' };
+const ACCENT = { 0: '#FF3FA4', 1: '#8BE07A', 2: '#3FB4FF', 3: '#FFB347', 4: '#9FD8C0', 5: '#B67CFF', 6: '#3FE8C8' };
 const CREAM  = 'rgba(255,240,200,.88)';
 const DIM    = 'rgba(255,240,200,.42)';
 

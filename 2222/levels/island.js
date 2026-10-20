@@ -455,7 +455,7 @@ export function load(_scene) {
   for (const p of _spiralPlants) {
     p.traverse(c => { if (c.isMesh) trackReefMat(c.material); });
   }
-  _director = makeDirector(-1, { near: true });
+  _director = makeDirector(6, { near: true }); // circuit Lagon
   _jukebox  = makeJukebox(6, { far: true });
 
   let rbx, rbz;

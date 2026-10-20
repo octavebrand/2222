@@ -83,6 +83,9 @@ function _writeStreaks(pos, col) {
     } else if (_theme === 3) {
       col[b] = 0.95;   col[b+1] = 0.80+t*0.15; col[b+2] = 0.45+t*0.2;
       col[b+3] = 0.95; col[b+4] = 0.80+t*0.15; col[b+5] = 0.45+t*0.2;
+    } else if (_theme === 6) {
+      col[b] = 0.80+t*0.2; col[b+1] = 1; col[b+2] = 0.95;
+      col[b+3] = 0.80+t*0.2; col[b+4] = 1; col[b+5] = 0.95;
     } else if (_theme === 4) {
       col[b] = 0.70+t*0.2; col[b+1] = 0.82+t*0.1; col[b+2] = 1;
       col[b+3] = 0.70+t*0.2; col[b+4] = 0.82+t*0.1; col[b+5] = 1;
@@ -280,6 +283,12 @@ export function updateRaceCamera(camera, dt, speed, playerPos, facingYaw, vehicl
     const far  = (100 + a * 90) - t * 26;
     scene.fog.near = Math.max(8,  near * (1 - 0.6 * fogExtra));
     scene.fog.far  = Math.max(48, far  * (1 - 0.55 * fogExtra));
+  } else if (_theme === 6) {
+    // Lagon : air limpide, on voit le volcan depuis la plage. far reste sous
+    // le rayon du dôme du ciel (210), sinon le décor y est coupé net. Sous
+    // l'eau, track8.js (applyIslandAtmosphere) resserre à partir de ces valeurs.
+    scene.fog.near = 40 - t * 10;
+    scene.fog.far  = 200 - t * 40;
   } else if (_theme === 5) {
     // Espace : on doit voir une tourelle rougeoyer ~1,5 s avant de l'atteindre.
     scene.fog.near = 50 - t * 12;

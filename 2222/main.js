@@ -1,4 +1,4 @@
-import { renderer, scene, camera, H, rr, isFreeSpot, occupiedPositions } from './world.js';
+import { renderer, scene, camera, H, rr, isFreeSpot, occupiedPositions, seedRandom } from './world.js';
 import { isLite, setLite, pixelRatio } from './quality.js';
 import { updateDayNight, clouds, ambLight }      from './sky.js';
 import { movePlayer, applyCamera,
@@ -10,7 +10,7 @@ import { updateNPCProximity, updateNPCs,
          danceMode,
          openDialogueRaw, closeDialogue, scheduleAutoClose } from './npc.js';
 import { updateStreaks }                          from './streaks.js';
-import { loadLevel, nextLevel, prevLevel, currentLevel, getLastMainLevel } from './levelManager.js';
+import { loadLevel, nextLevel, prevLevel, currentLevel, getLastMainLevel, isLevelLoading, getLevelSeed, setLevelSeed } from './levelManager.js';
 import { spawnAllPortals, updatePortals, setActiveLevel as _setActiveLevel } from './portals.js';
 import { LV, STORY_ORDER }                               from './levelIds.js';
 import { updateLevel2 }                                  from './levels/space.js';
@@ -27,7 +27,7 @@ import { updateIslandShooter, isIslandShooterActive, islandShooterTab, afterCame
 import { updateRadio }                                    from './minigames/islandShooter/radio.js';
 import { updateArena }                                    from './levels/arena.js';
 import { updateGlacier }                                  from './levels/glacier.js';
-import { animateRunner, isRaceOver }                     from './minigames/runner/index.js';
+import { animateRunner, isRaceOver, applyRaceAtmosphere } from './minigames/runner/index.js';
 import { animateCave8 }                                  from './levels/cave.js';
 import { animate as animateAntenna }   from './levels/levelAntenna.js';
 import { exitVeillee, isVeilleeMode }  from './minigames/veillee/index.js';
@@ -39,7 +39,7 @@ import { queueArrival } from './cinematics/arrival.js';
 import { animate as animateRestaurant }                  from './levels/levelRestaurant.js';
 import { triggerPulse, updateSonar }                     from './minigames/sonar.js';
 import { updateBeat, beatSin }                   from './beat.js';
-import { updateDance, applyDanceAtmosphere }     from './minigames/dance.js';
+import { updateDance, applyDanceAtmosphere, isDanceActive } from './minigames/dance.js';
 import { cueManager }                            from './audio/CueManager.js';
 import { playHoverClick, playValidateClick, playConfirmClick } from './audio/sfx.js';
 import { animateVegetation }                     from './vegetation.js';
@@ -105,7 +105,7 @@ const btnCRT         = document.getElementById('btn-crt');
 const btnLite        = document.getElementById('btn-lite');
 
 const _saved = hasSave() ? loadSave() : null;
-let _pendingMode = 'new'; // 'new' | 'continue' | 'exploration'
+let _pendingMode = 'continue'; // 'continue' | 'exploration' (nouvelle partie : pas de choix du niveau)
 
 function _showLevelView() {
   menuView.style.display  = 'none';
@@ -119,8 +119,6 @@ function _updateLevelDots() {
     let clickable = false;
     if (_pendingMode === 'exploration') {
       clickable = true;
-    } else if (_pendingMode === 'new') {
-      clickable = level === LV.FOREST || level === LV.ANTENNA;
     } else if (_pendingMode === 'continue' && _saved) {
       const visited  = _saved.visitedLevels  ?? _saved.unlockedLevels ?? [0];
       clickable = visited.includes(level) || level === LV.FOREST;
@@ -230,7 +228,11 @@ function _startGame(levelIndex) {
       { x:   0, z:  -5 },  // Directeur de course
     ];
     _NPC_POSITIONS.forEach(p => occupiedPositions.push(p));
+    // Graine fixe : en nouvelle partie (forêt à sa graine), les portails tombent toujours au même
+    // endroit — la cinématique d'arrivée ne doit pas en trouver un dans son plan.
+    seedRandom('portails');
     spawnAllPortals(scene, H, rr, isFreeSpot, occupiedPositions);
+    seedRandom(null);
     _setActiveLevel(currentLevel, getLastMainLevel());  // applique couleurs/locks après spawn
   });
 }
@@ -250,10 +252,8 @@ btnContinue?.addEventListener('click', () => {
   _showLevelView();
 });
 
-btnNewGame?.addEventListener('click', () => {
-  _pendingMode = 'new';
-  _showLevelView();
-});
+// Nouvelle partie : droit à la cinématique d'arrivée, sans passer par le choix du niveau.
+btnNewGame?.addEventListener('click', _startNewGame);
 
 btnExploration?.addEventListener('click', () => {
   _pendingMode = 'exploration';
@@ -280,20 +280,22 @@ document.querySelectorAll('.level-dot').forEach(dot => {
       initSeenMonologues([]);
       _startGame(index);
       _applyExplorationPreset();
-    } else {
-      deleteSave();
-      clearAlbum();
-      resetGame();
-      resetWorldTime();
-      initSeenMonologues([]);
-      // Avant le chargement : forest.load() voit l'arrivée en file et lui laisse le monologue.
-      if (index === LV.FOREST) queueArrival();
-      _startGame(index);
-      startPrologue();
-      if (index === LV.FOREST) startTutorial();
     }
   });
 });
+
+function _startNewGame() {
+  deleteSave();
+  clearAlbum();
+  resetGame();
+  resetWorldTime();
+  initSeenMonologues([]);
+  // Avant le chargement : forest.load() voit l'arrivée en file et lui laisse le monologue.
+  queueArrival();
+  _startGame(LV.FOREST);
+  startPrologue();
+  startTutorial();
+}
 
 // ── SHOP ──────────────────────────────────────────────────────────────────────
 initShop();
@@ -324,10 +326,19 @@ window.addEventListener('keydown', e => {
     togglePhotoMode();
   }
 
-  if (e.code === 'BracketLeft')  prevLevel();
-  if (e.code === 'BracketRight') nextLevel();
+  if (import.meta.env.DEV && gameStarted && !e.repeat) {
+    if (e.code === 'BracketLeft')  prevLevel();
+    if (e.code === 'BracketRight') nextLevel();
+    // N : nouvelle graine pour ce niveau (affichée en bas à droite, clic pour copier) ;
+    // Maj+N : retour à sa defaultSeed. Seulement les niveaux qui en exportent une.
+    if (e.code === 'KeyN' && getLevelSeed(currentLevel) !== null && !isLevelLoading()) {
+      setLevelSeed(currentLevel, e.shiftKey ? null : Math.floor(Math.random() * 1e6));
+      loadLevel(currentLevel);
+    }
+  }
 
-  if (e.code === 'KeyQ' && !e.repeat) {
+  // Pendant la danse, la touche sonar est un pas de danse (ping), pas un vrai sonar
+  if (e.code === 'KeyQ' && !e.repeat && !isDanceActive()) {
     const p = getPlayer().position;
     triggerPulse(p.x, p.z);
   }
@@ -382,8 +393,9 @@ function _updateDevPos(dt) {
   const p = getPlayer().position;
   const th = ((getCamTheta() + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI; // camTheta s'accumule au fil des tours
   const lv = Object.keys(LV).find(k => LV[k] === currentLevel) ?? currentLevel;
-  _devPos.textContent = `${lv}  x ${p.x.toFixed(1)}  y ${p.y.toFixed(1)}  z ${p.z.toFixed(1)}  θ ${th.toFixed(2)}`;
-  _devPos.dataset.copy = `${lv} { x: ${p.x.toFixed(1)}, z: ${p.z.toFixed(1)} } θ ${th.toFixed(2)}`;
+  const seed = getLevelSeed(currentLevel);
+  _devPos.textContent = `${lv}  x ${p.x.toFixed(1)}  y ${p.y.toFixed(1)}  z ${p.z.toFixed(1)}  θ ${th.toFixed(2)}${seed !== null ? `  seed ${seed}` : ''}`;
+  _devPos.dataset.copy = `${lv} { x: ${p.x.toFixed(1)}, z: ${p.z.toFixed(1)} } θ ${th.toFixed(2)}${seed !== null ? ` seed ${seed}` : ''}`;
 }
 
 function loop(t) {
@@ -415,9 +427,11 @@ function loop(t) {
   const _gp    = [...(navigator.getGamepads?.() ?? [])].find(g => g?.connected) ?? null;
   const gpSel  = !!(_gp?.buttons[8]?.pressed);
   if (gpSel && !_gpSelectWas && introEl.style.display === 'none') {
-    if (!isExplorationMode()) save(currentLevel);
-    introEl.style.display = 'flex';
-    if (!_stopIntroVortex) _stopIntroVortex = startIntroVortex(document.getElementById('intro-vortex-bg'));
+    // Rechargement plutôt que réafficher le menu : un 2e démarrage dans la même page
+    // repartait de la save lue au chargement, doublait les portails et gardait
+    // l'état d'exploration, de la Veillée et du mode de tir.
+    save(currentLevel);
+    location.reload();
   }
   _gpSelectWas = gpSel;
 
@@ -497,7 +511,8 @@ function loop(t) {
   updateNPCProximity();
 
   if (currentLevel === LV.FOREST) { updateSonar(dt, playerPos.x, playerPos.z, playerPos.y); updateDance(dt); }
-  if (currentLevel === LV.RUNNER) { animateRunner(dt, now); if (isRaceOver) loadLevel(getLastMainLevel()); }
+  // Pas pendant le chargement : le décompte se jouait sous l'écran noir, avant la musique.
+  if (currentLevel === LV.RUNNER && !isLevelLoading()) { animateRunner(dt, now); if (isRaceOver) loadLevel(getLastMainLevel()); }
   if (currentLevel === LV.CAVE) animateCave8(getPlayer(), setVelocityY, dt);
   if (currentLevel === LV.ANTENNA) animateAntenna(dt);
   if (currentLevel === LV.RESTAURANT) animateRestaurant(dt, now);
@@ -510,6 +525,7 @@ function loop(t) {
   // (effet sous-marin) — updateRainAtmosphere() doit passer APRÈS pour avoir le
   // dernier mot sur ce niveau quand il pleut, sinon la pluie n'y change jamais rien.
   if (currentLevel === LV.ISLAND) animateIsland();
+  if (currentLevel === LV.RUNNER) applyRaceAtmosphere();
   if (currentLevel === LV.FOREST) applyDanceAtmosphere(dt);
   updateRainAtmosphere(dt);
 

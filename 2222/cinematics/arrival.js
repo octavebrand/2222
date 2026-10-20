@@ -10,6 +10,7 @@
 // Sons : emplacements nommés (public/audio/sfx/cine-arrivee-*.mp3), sinon placeholder.
 import * as THREE from 'three';
 import { scene, camera, H } from '../world.js';
+import { setDayTime, CYCLE } from '../sky.js';
 import { getPlayer, setProbeDim, snapCameraRestPose } from '../player.js';
 import { npcs } from '../npc.js';
 import { playTone, playNoise, playSfxOr } from '../audio/sfx.js';
@@ -17,36 +18,31 @@ import { audioManager } from '../audio/AudioManager.js';
 import { triggerMonologue } from '../monologue.js';
 import { MONOLOGUES } from '../dialogues.js';
 import { LV } from '../levelIds.js';
-import { getForestTrees, getForestObstacles } from '../levels/forest.js';
+import { getForestTrees } from '../levels/forest.js';
+import { stashPortals } from '../portals.js';
 import { queueCinematic, easeInOut, phase, placeCamera } from './index.js';
 
 const STAR = 0.8, FALL = 1.5, IMPACT = 8.0, WALL = 8.25, THICK = 8.9, PULSES = [9.6, 10.15, 10.7],
       CLEAR = 11.0, CLEARED = 16.5, LIT = 13.4, BACK = 16.6, END = 18.5;
 const LEAN_R = 42, SPARK_N = 600, SPARK_LIFE = 1.6;
 const DUST = new THREE.Color(0xD6C4A0);
+// Matinée : le ciel défile aussi sous le menu principal, on pouvait commencer l'histoire en pleine nuit.
+const ARRIVAL_DAY = 0.23 * CYCLE;
 
-// Caméra au sol, sur le côté de la trajectoire : de face, l'étoile fonçait droit sur
-// l'objectif et cachait sa propre traînée ; de côté, la traînée raye le ciel. Parmi
-// 24 angles, celui dont la ligne de visée passe le plus loin des troncs et colonnes.
-function _clearGroundCam(p0, a0, dist) {
-  const trees = getForestObstacles();
-  const segDist = (q, a, b) => {
-    const abx = b.x - a.x, abz = b.z - a.z, k = Math.max(0, Math.min(1, ((q.x - a.x) * abx + (q.z - a.z) * abz) / (abx * abx + abz * abz)));
-    return Math.hypot(a.x + abx * k - q.x, a.z + abz * k - q.z);
-  };
-  let best = null, bestMargin = -1;
-  for (let i = 0; i < 24; i++) {
-    const a = a0 + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * (Math.PI / 12); // en partant de l'angle voulu
-    const c = new THREE.Vector3(p0.x + Math.cos(a) * dist, 0, p0.z + Math.sin(a) * dist);
-    const margin = trees.reduce((m, tp) => Math.min(m, segDist(tp, c, p0)), Infinity);
-    if (margin > bestMargin) { bestMargin = margin; best = c; }
-    if (margin > 6) break;
-  }
-  best.y = H(best.x, best.z) + 1.8;
-  return best;
-}
+// Caméras au sol calées sur la forêt de la graine par défaut (forest.js defaultSeed = 1) :
+// tirées au hasard dans une forêt aléatoire, elles finissaient parfois dans un temple.
+// La lointaine reprend un point de vue choisi en jeu (sonde en 35.9, -11.2, θ 1.86 : caméra
+// de jeu derrière elle) ; la proche, du même côté de la clairière, pour que la coupe à
+// l'impact ne retourne pas le plan. Sur le côté de la trajectoire : de face, l'étoile fonçait
+// droit sur l'objectif et cachait sa propre traînée. Changer la graine → recaler ces plans.
+const FAR_CAM = { x: 42.3, z: -13.1, up: 4.1 }, GROUND_CAM = { x: 23.2, z: -6.2, up: 1.8 }; // up : au-dessus du relief
+const SKY_PITCH = 0.28, SKY_RIGHT = 0.2; // visée du plan lointain : élévation (rad), décalage vers l'arrivée de l'étoile
+const CRANE = 6; // montée de la caméra lointaine pendant la chute (u) — visée fixe, donc elle plonge en montant
+const _groundCam = c => new THREE.Vector3(c.x, H(c.x, c.z) + c.up, c.z);
 
 export function queueArrival() {
+  // Avant le chargement de la forêt : fog0, lu dans start(), doit déjà être celui du matin.
+  setDayTime(ARRIVAL_DAY);
   let rest, p0, ground, from, groundCam, farCam, skyLook, fov0, fog0;
   let black, dust, meteor, plasma, sparks, sparkI = 0, waves = [], leans = [], fx = [], shake = 0;
   const pos = new THREE.Vector3(), tgt = new THREE.Vector3(), mpos = new THREE.Vector3();
@@ -66,18 +62,24 @@ export function queueArrival() {
       p0 = new THREE.Vector3(pl.position.x, ground, pl.position.z);
       pl.visible = false;
       setProbeDim(1);
+      // Les portails se placent après la forêt, autour de ce qui y est posé : tout changement
+      // du niveau les déplace, et l'un d'eux finissait dans le premier plan. Pas encore
+      // découverts à l'arrivée : masqués le temps de la cinématique.
+      stashPortals(true);
       // Deux caméras au sol : une lointaine pour la chute, une proche pour l'impact.
       // Près du point d'impact, l'étoile arrivait forcément droit sur l'objectif et ne
       // traversait le cadre que dans la dernière seconde ; de loin, elle décrit un long
       // arc dans le ciel, par le travers du champ.
-      const a = Math.random() * Math.PI * 2;
-      farCam = _clearGroundCam(p0, a, 70);
-      groundCam = _clearGroundCam(p0, a, 24);
+      farCam = _groundCam(FAR_CAM);
+      groundCam = _groundCam(GROUND_CAM);
       const view = p0.clone().sub(farCam).setY(0).normalize();
       const right = new THREE.Vector3(-view.z, 0, view.x);
       from = p0.clone().addScaledVector(right, 120).addScaledVector(view, 60).add(new THREE.Vector3(0, 150, 0));
-      // Plan fixe sur le milieu de l'arc (une caméra qui suivait l'étoile la gardait au centre).
-      skyLook = farCam.clone().lerp(from, 0.18).lerp(p0, 0.35);
+      // Plan fixe, légèrement levé : la clairière dans le bas du cadre, l'arc de l'étoile
+      // au-dessus (une caméra qui suivait l'étoile la gardait au centre ; visée au milieu de
+      // l'arc, le paysage ne tenait plus qu'en bas de l'image).
+      skyLook = p0.clone().addScaledVector(right, SKY_RIGHT * farCam.distanceTo(p0));
+      skyLook.y = farCam.y + Math.tan(SKY_PITCH) * farCam.distanceTo(skyLook.clone().setY(farCam.y));
       // La Sphère rouge erre au hasard : on l'écarte du plan (pas de teaser à l'arrivée, choix du 19/10).
       for (const n of npcs) if (n.name === 'Sphère Rouge') {
         n.mesh.position.set(p0.x + (p0.x - groundCam.x) * 2.5, n.mesh.position.y, p0.z + (p0.z - groundCam.z) * 2.5);
@@ -134,8 +136,9 @@ export function queueArrival() {
         meteor.scale.setScalar((t < FALL ? phase(t, STAR, FALL) : 1) * far);
         const u = phase(t, FALL, IMPACT);
         plasma.scale.setScalar(1 + Math.sin(t * 25) * 0.1);
-        // Plan fixe sur l'arc ; à la fin, le regard accompagne la descente vers la clairière.
-        pos.copy(farCam);
+        // Grue sur l'arc : la caméra s'élève lentement en gardant la même visée (elle plonge
+        // en montant) ; à la fin, le regard accompagne la descente vers la clairière.
+        pos.copy(farCam).y += CRANE * easeInOut(phase(t, 0, IMPACT - 0.2));
         tgt.lerpVectors(skyLook, p0.clone().setY(ground + 4), easeInOut(phase(t, IMPACT - 2.2, IMPACT - 0.2)));
         camera.fov = 74;
         shake = 0.25 * Math.pow(u, 3);
@@ -244,6 +247,7 @@ export function queueArrival() {
       camera.updateProjectionMatrix();
     },
     end() {
+      stashPortals(false);
       const pl = getPlayer();
       pl.visible = true;
       pl.position.y = ground;

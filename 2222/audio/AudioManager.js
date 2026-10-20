@@ -12,6 +12,7 @@ class AudioManager {
     this._trackCount = 0;     // taille annoncée de la playlist (même si la suite n'est pas encore décodée)
     this._index      = 0;
     this._loadGen    = 0;
+    this._wantPlay   = false; // play() demandé avant la fin du load() en cours
     this._startTime  = 0;     // AudioContext.currentTime au moment du play()
     this._playing    = false;
     this._volume     = 1;
@@ -84,12 +85,18 @@ class AudioManager {
   // forest…). Seule la 1re piste est attendue — les suivantes (> 10 Mo chacune)
   // se décodent en arrière-plan, sans rallonger le fondu de chargement du
   // niveau. Une piste manquante est simplement sautée.
+  // Renvoie false si la 1re piste n'a pas pu être chargée.
   async load(urls) {
     const list = Array.isArray(urls) ? urls : [urls];
     const gen  = ++this._loadGen;
     this._clearStems();
+    // L'ancienne piste est oubliée dès maintenant : levelManager abandonne l'attente
+    // passé son délai et appelle play(), qui relançait la musique du niveau précédent.
+    // La lecture est alors différée à la fin du chargement.
+    this._buffer = null; this._buffers = []; this._urls = [];
+    this._wantPlay = false;
     const first = await this._fetch(list[0]);
-    if (gen !== this._loadGen) return; // un autre load() est passé entre-temps
+    if (gen !== this._loadGen) return false; // un autre load() est passé entre-temps
     this._buffer     = first;
     this._buffers    = first ? [first] : [];
     this._urls       = first ? [list[0]] : [];
@@ -102,6 +109,8 @@ class AudioManager {
         if (buf) { this._buffers.push(buf); this._urls.push(url); }
       }
     })();
+    if (first && this._wantPlay) { this._wantPlay = false; this.play(); }
+    return !!first;
   }
 
   _startSource() {
@@ -189,7 +198,7 @@ class AudioManager {
       this._playing   = true;
       return;
     }
-    if (!this._buffer) return;
+    if (!this._buffer) { this._wantPlay = true; return; }
     const ctx = this._getCtx();
 
     // Politique autoplay des navigateurs — résout seulement après resume

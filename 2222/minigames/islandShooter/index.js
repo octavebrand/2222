@@ -77,7 +77,9 @@ const FIRST_SHOT    = [0.5, 1.2];
 const FIRE_RANGE    = 34;
 const CONTACT_R     = 1.2;
 const ALIVE_MAX     = 16;
-const LOCK_RANGE    = [0, 80];
+// Distance 3D : 50 couvre tout ce qui vole et tout ce qui tire (hélico ~33 u, reine ~38, drones
+// jusqu'à 48) ; à 80, la Longue-vue (×1,6) ne servait à rien. Elle ramène à 80.
+const LOCK_RANGE    = [0, 50];
 const SALVO_ROOT    = 329.63; // mi — à accorder sur le morceau du mode
 const DEEP          = -0.7;   // les ennemis au sol ne s'aventurent pas plus profond
 // Mous : grand saut qui envoie une onde au sol, à franchir en sautant.
@@ -288,9 +290,9 @@ async function _startMusic() {
     cueManager.loadTrack(track);
     _stemN = n;
     audioManager.setVolume(track.volume ?? 1);
+    _updateStems(); // avant play(), qui programme les gains de stems d'après le niveau courant
     await audioManager.play();
     audioManager.fadeIn(1);
-    _updateStems();
   } catch (_) {
     if (gen === _musicGen) { _ownMusic = false; audioManager.fadeIn(1); }
   }
@@ -802,9 +804,10 @@ function _updateMercs(dt, p) {
       continue;
     }
     if (!fly && m.jump <= 0 && G.hole?.(m.pos.x, m.pos.z)) {
+      // Avant la remise à zéro de tele : englouti pendant son télégraphe, il gardait la meute occupée.
+      if (m.pack && (m.tele > 0 || m.pounce)) m.pack.busy = false;
       m.engulf = ENGULF_T; m.hidden = true; m.ram = 0; m.tele = 0; m.shots = 0;
       _freeLane(m);
-      if (m.pack && m.pack.busy && m.pounce) m.pack.busy = false;
       burst(_v.set(m.pos.x, 0.3, m.pos.z), 0xBFE4F0, 26, 9);
       sfxSplash(m.pos.distanceTo(p));
       continue;

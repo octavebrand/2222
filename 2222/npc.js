@@ -9,6 +9,7 @@ import { closeShop }  from './shop.js';
 import { DIALOGUES, SPHERE_ROUGE_LINES } from './dialogues.js';
 import { playHoverClick, playValidateClick } from './audio/sfx.js';
 import { LV } from './levelIds.js';
+import { isCinematicPlaying } from './cinematics/index.js';
 
 // ── DIALOGUE UI ───────────────────────────────────────────────────────────────
 const dialogueEl     = document.getElementById('dialogue');
@@ -68,6 +69,7 @@ export function openDialogue(npc) {
 
 // Ouvre la boîte avec du HTML libre (pour les mini-jeux)
 export function openDialogueRaw(name, html, onClose) {
+  if (_typewriterIv) { clearInterval(_typewriterIv); _typewriterIv = null; }
   dialogueNameEl.textContent = name;
   dialogueTextEl.innerHTML   = html;
   _lastHoverBtn              = null;
@@ -113,7 +115,7 @@ window.addEventListener('keydown', e => {
       if (performance.now() - _dialogueOpenTime > 250) closeDialogue();
       return;
     }
-    if (nearbyNPC) {
+    if (nearbyNPC && !isCinematicPlaying()) {
       if (nearbyNPC.customOpen) nearbyNPC.customOpen();
       else openDialogue(nearbyNPC);
     }

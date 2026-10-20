@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { rr, isFreeSpot, occupiedPositions, scene, terrainMesh_, lerp } from '../world.js';
+import { rand, randStream, rr, isFreeSpot, occupiedPositions, scene, terrainMesh_, lerp } from '../world.js';
 import { makeTree } from '../objects.js';
 import { scatterGrass, scatterFerns, scatterRocks } from '../vegetation.js';
 import { dayTime, CYCLE } from '../sky.js';
@@ -51,12 +51,12 @@ let _p1 = 0, _p2 = 0, _p3 = 0, _p4 = 0;
 let _a1 = 18, _a2 = 10;
 
 function _reseedTerrain() {
-  _p1 = Math.random() * Math.PI * 2;
-  _p2 = Math.random() * Math.PI * 2;
-  _p3 = Math.random() * Math.PI * 2;
-  _p4 = Math.random() * Math.PI * 2;
-  _a1 = 14 + Math.random() * 10;  // 14–24
-  _a2 =  7 + Math.random() *  7;  //  7–14
+  _p1 = rand() * Math.PI * 2;
+  _p2 = rand() * Math.PI * 2;
+  _p3 = rand() * Math.PI * 2;
+  _p4 = rand() * Math.PI * 2;
+  _a1 = 14 + rand() * 10;  // 14–24
+  _a2 =  7 + rand() *  7;  //  7–14
 }
 
 function H3(x, z) {
@@ -75,6 +75,10 @@ function slope3(x, z) {
   const dz = (H3(x, z+e) - H3(x, z-e)) / (2*e);
   return Math.min(1, Math.sqrt(dx*dx + dz*dz) * 0.45);
 }
+
+// Graine du niveau (world.js seedRandom) : relief et placements identiques à chaque chargement.
+// L'anneau de montagnes à l'horizon (_hBack/_hMid/_hFront) est fixe dans tous les cas.
+export const defaultSeed = 1;
 
 export const atmosphere = {
   fogColor:     0x2255AA,
@@ -197,10 +201,10 @@ function _spawnFlocks() {
         x: sx, z: sz,
         tx: fx + rr(-4, 4), tz: fz + rr(-4, 4),
         speed: rr(0.5, 1.0),
-        legPhase: Math.random() * Math.PI * 2,
+        legPhase: rand() * Math.PI * 2,
         waitTimer: rr(0.5, 4),
         isBlack, isCross, moving: false,
-        rotY: Math.random() * Math.PI * 2,
+        rotY: rand() * Math.PI * 2,
         gi,
         bi: isBlack ? bIdx : wIdx,
         hi: isBlack ? bIdx : wIdx,
@@ -249,7 +253,7 @@ function buildTerrain() {
 
     const ht    = Math.max(0, Math.min(1, (h + 5) / 30));
     const sl    = slope3(x, z);
-    const noise = (Math.random() - .5) * 0.04;
+    const noise = (rand() - .5) * 0.04;
 
     let r = lerp(0.22, 0.32, ht);
     let g = lerp(0.42, 0.55, ht);
@@ -373,11 +377,13 @@ function disposeGroup(obj) {
 export function load(_scene) {
   // Avant tout placement : les vestiges et la sphère rouge lisent H3 — reseedé
   // après eux, ils se posaient sur le relief de la visite précédente (monolithe qui flottait).
+  randStream('relief');
   _reseedTerrain();
   triggerMonologue(MONOLOGUES.l3_arrival, 'l3_arrival');
   triggerMonologue(MONOLOGUES.l3_releve, 'l3_releve');
   _peakY = -Infinity;
   for (let x = -60; x <= 60; x += 2) for (let z = -60; z <= 60; z += 2) _peakY = Math.max(_peakY, H3(x, z));
+  randStream('vicieux');
   _vicieux = makeWanderingVicieux(H3);
   initPhotoZone({
     heightFn: H3,
@@ -397,16 +403,20 @@ export function load(_scene) {
     },
     onComplete: _onReleveComplete,
   });
+  randStream('vestiges');
   _monolithNPC = makeMonolith(20, -22, H3, VESTIGES.l3_monolith);
   _sphereNPC   = makeBuriedSphere(-28, 15, H3, VESTIGES.l3_sphere);
 
+  randStream('sphere');
   let rbx, rbz;
   do { rbx = rr(-50, 50); rbz = rr(-50, 50); } while (!isFreeSpot(rbx, rbz, 8));
   _redBallNPC = makeRedBall(rbx, rbz, 2);
   _origTerrainMat = terrainMesh_.material;
   terrainMesh_.material = new THREE.MeshBasicMaterial({ visible: false });
+  randStream('sol');
   _terrainMesh = buildTerrain();
 
+  randStream('arbres');
   let treesPlaced = 0;
   for (let attempt = 0; attempt < 400 && treesPlaced < 80; attempt++) {
     const x = rr(-55, 55), z = rr(-55, 55);
@@ -415,6 +425,7 @@ export function load(_scene) {
     treesPlaced++;
   }
 
+  randStream('vegetation');
   _grassMesh   = scatterGrass(900, H3);
   _fernsMeshes = scatterFerns(350, H3);
   _rocksMesh   = scatterRocks(20, H3);
@@ -424,6 +435,7 @@ export function load(_scene) {
   _mountainRings.push(buildMountainRing(108, 12, 0x1A2C10, _hFront));
 
   _initSheepIM();
+  randStream('troupeaux');
   _spawnFlocks();
 
   // Vieillard — raconte l'histoire des petites créatures qu'il enferma, encore prisonnières plus loin sous l'eau (ocean)
@@ -475,19 +487,20 @@ export function load(_scene) {
   npcs.push(_elderNPC);
   _refreshElder();
 
+  randStream('oiseaux');
   for (let i = 0; i < 25; i++) {
-    const color = _BIRD_COLS[Math.floor(Math.random() * _BIRD_COLS.length)];
+    const color = _BIRD_COLS[Math.floor(rand() * _BIRD_COLS.length)];
     const { group, wingL, wingR } = makeBird(color);
     const cx = rr(-50, 50), cz = rr(-50, 50);
-    const angle = Math.random() * Math.PI * 2;
+    const angle = rand() * Math.PI * 2;
     group.userData = {
       angle,
       radius:    rr(8, 35),
       cx, cz,
       height:    H3(cx, cz) + rr(8, 22),
       speed:     rr(0.2, 0.6),
-      wingTimer: Math.random() * Math.PI * 2,
-      wingPhase: Math.random() * Math.PI * 2,
+      wingTimer: rand() * Math.PI * 2,
+      wingPhase: rand() * Math.PI * 2,
     };
     group.position.set(
       cx + Math.cos(angle) * group.userData.radius,
@@ -497,6 +510,7 @@ export function load(_scene) {
     scene.add(group);
     _birds.push({ group, wingL, wingR });
   }
+  randStream('pnj');
   _director = makeDirector(4, { near: true }); // circuit Madère
   _jukebox  = makeJukebox(2, { far: true });
   startRain();

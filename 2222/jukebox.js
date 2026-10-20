@@ -1,17 +1,22 @@
 import * as THREE from 'three';
 import { rr, isFreeSpot, scene, enableShadows, occupiedPositions } from './world.js';
-import { activeHeightFn, getAudioSlug, CUE_MODULES } from './levelManager.js';
-import { npcs, openDialogueRaw, closeDialogue } from './npc.js';
+import { activeHeightFn, getAudioSlug, CUE_MODULES, loadLevel, getLevelSeed, getDefaultLevelSeed, setLevelSeed } from './levelManager.js';
+import { npcs } from './npc.js';
+import { getData, spendData } from './idle.js';
+import { openShop, closeShop } from './shop.js';
 import { audioManager } from './audio/AudioManager.js';
 import { getCircuit, hasRecord } from './minigames/runner/circuits.js';
 import { LEVEL_CIRCUIT } from './director.js';
 import { LV } from './levelIds.js';
 import { MISC } from './dialogues.js';
 
-// Bornes musicales — une par level principal (LEVELS[] 0-6), placées près du
-// spawn (0,0). Mode "défaut" = piste ambiante du level, mode "club" = piste
-// du circuit runner associé (LEVEL_CIRCUIT), quand il existe. Ne touche pas à
-// cueManager : le toggle ne change que la piste de fond (cf CLAUDE.md).
+// Docks — une borne par level principal (LEVELS[] 0-6). Elle ouvre le panneau de la
+// boutique (shop.js) avec deux onglets de plus : Musique et Paysage.
+// Musique : mode "défaut" = piste ambiante du level, mode "club" = piste du circuit
+// runner associé (LEVEL_CIRCUIT), quand il existe. Ne touche pas à cueManager : le
+// toggle ne change que la piste de fond (cf CLAUDE.md).
+// Paysage : tirer une autre graine pour le level (levelManager setLevelSeed), payant,
+// ou revenir à sa graine par défaut, gratuit. Seulement les levels qui ont une defaultSeed.
 // "Inédits" : morceaux en plus, par level (INEDITS) — libres d'accès pour
 // l'instant, l'achat en data prévu au départ n'est pas câblé.
 
@@ -21,109 +26,149 @@ const INEDITS = {
   [LV.FOREST]: ['forest-dance-full'], // version longue du morceau du Danseur
 };
 
-const _BTN        = `background:rgba(255,255,255,.05);color:rgba(255,248,235,.85);border:1px solid rgba(255,255,255,.18);padding:9px 20px;cursor:pointer;font:200 17px/1 'Helvetica Neue',sans-serif;letter-spacing:.05em;border-radius:1px;transition:background .2s`;
-const _BTN_ACTIVE  = `background:rgba(255,51,136,.18);color:rgba(255,248,235,.95);border:1px solid rgba(255,51,136,.5);padding:9px 20px;cursor:default;font:200 17px/1 'Helvetica Neue',sans-serif;letter-spacing:.05em;border-radius:1px`;
-const _BTN_GHOST   = `background:none;border:none;color:rgba(255,255,255,.3);padding:6px 16px;cursor:default;font:200 14px/1 'Helvetica Neue',sans-serif;letter-spacing:.05em`;
-const _col = html => `<div style="display:flex;flex-direction:column;gap:9px;align-items:center;">${html}</div>`;
-const _btn = (id, s, l) => `<button id="${id}" style="${s}">${l}</button>`;
-const _sub = t => `<div style="font:200 15px/1.8 'Helvetica Neue',sans-serif;color:rgba(255,255,255,.45);letter-spacing:.06em;margin-bottom:14px;">${t}</div>`;
+// Nouveau paysage : prix des consommables, max(plancher, data × %) (cf CLAUDE.md).
+const LAND_PRICE_FLOOR = 1000, LAND_PRICE_PCT = 0.05;
+const _landPrice = () => Math.max(LAND_PRICE_FLOOR, Math.floor(getData() * LAND_PRICE_PCT));
+const _fmt = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
 
+function _el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  return e;
+}
+function _card({ name, sub, foot, active = false, disabled = false, eq = false, onClick }) {
+  const b = _el('button', 'dock-card' + (active ? ' active' : ''));
+  b.disabled = disabled;
+  if (eq) { const q = _el('div', 'dock-eq'); for (let i = 0; i < 4; i++) q.append(_el('i')); b.append(q); }
+  b.append(_el('div', 'dock-card-name', name));
+  if (sub)  b.append(_el('div', 'dock-card-sub', sub));
+  if (foot) b.append(_el('div', 'dock-card-foot', foot));
+  if (onClick && !disabled) b.addEventListener('click', onClick);
+  return b;
+}
+
+// Renvoie false si la piste manque (mp3 ou cues) : l'appelant revient alors au défaut.
 async function _playSlug(slug) {
-  if (!slug) return;
+  if (!slug) return false;
   audioManager.fadeOut(0.5);
   await new Promise(r => setTimeout(r, 500));
   try {
     const { track } = await CUE_MODULES[`./audio/cues/${slug}.js`]();
-    await audioManager.load(track.playlist ?? track.file);
+    if (!(await audioManager.load(track.playlist ?? track.file))) return false;
     audioManager.setVolume(track.volume ?? 1);
     audioManager.play();
+    return true;
   } catch (e) {
-    // Piste manquante — la borne reste silencieuse, pas de crash
+    return false;
   }
 }
 
 // ── MESH ──────────────────────────────────────────────────────────────────────
+// Kiosque (choix du 20/10, planche de 4) : dalle et colonnes dans la pierre des temples,
+// au centre l'hexagone du panneau du dock, qui tourne et flotte. L'ancienne borne (1,4 u,
+// sombre) se confondait avec les écrans du décor. Lueurs en MeshBasic : pas de PointLight.
 function _buildMesh() {
-  const g       = new THREE.Group();
-  const bodyMat = new THREE.MeshPhongMaterial({ color: 0x1A1A2E, shininess: 80, flatShading: true });
-  const trimMat = new THREE.MeshPhongMaterial({ color: 0x2A2A44, shininess: 100, flatShading: true });
-  const glow    = new THREE.MeshBasicMaterial({ color: 0xFF3388 });
+  const g     = new THREE.Group();
+  const stone = new THREE.MeshPhongMaterial({ color: 0xD0C8B8, flatShading: true });
+  const pink  = new THREE.MeshBasicMaterial({ color: 0xFF3388 });
+  const cream = new THREE.MeshBasicMaterial({ color: 0xFFF0C8 });
 
-  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.5, 0.18, 8), trimMat);
-  base.position.y = 0.09; g.add(base);
+  const dais = new THREE.Mesh(new THREE.CylinderGeometry(1.55, 1.7, 0.3, 6), stone);
+  dais.position.y = 0.15; g.add(dais);
+  for (let i = 0; i < 3; i++) {
+    const a = i * Math.PI * 2 / 3 + Math.PI / 6;
+    const col = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.16, 2.6, 8), stone);
+    col.position.set(Math.cos(a) * 1.25, 1.6, Math.sin(a) * 1.25); g.add(col);
+  }
+  const roof = new THREE.Mesh(new THREE.CylinderGeometry(1.55, 1.55, 0.22, 6, 1, true),
+    new THREE.MeshPhongMaterial({ color: 0xD0C8B8, flatShading: true, side: THREE.DoubleSide }));
+  roof.position.y = 3.0; g.add(roof);
+  const plinth = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.32, 0.5, 6),
+    new THREE.MeshPhongMaterial({ color: 0x1A1A2E, shininess: 80, flatShading: true }));
+  plinth.position.y = 0.55; g.add(plinth);
 
-  const body = new THREE.Mesh(new THREE.BoxGeometry(0.62, 1.1, 0.4), bodyMat);
-  body.position.y = 0.73; g.add(body);
-
-  const panel = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.7, 0.05), glow);
-  panel.position.set(0, 0.85, 0.21); g.add(panel);
-
-  const cap = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.12, 0.46), trimMat);
-  cap.position.y = 1.34; g.add(cap);
-
-  const disc = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.03, 6, 16), glow);
-  disc.position.y = 1.34; disc.rotation.x = Math.PI / 2; g.add(disc);
-
-  return g;
+  const holo = new THREE.Group();
+  holo.position.y = 1.75;
+  for (const [r, w, m] of [[0.75, 0.04, pink], [0.45, 0.025, cream]]) {
+    const hex = new THREE.Mesh(new THREE.TorusGeometry(r, w, 4, 6), m);
+    hex.rotation.z = Math.PI / 6; holo.add(hex);
+  }
+  const veil = new THREE.Mesh(new THREE.CircleGeometry(0.75, 6),
+    new THREE.MeshBasicMaterial({ color: 0xFF3388, transparent: true, opacity: 0.15, side: THREE.DoubleSide, depthWrite: false }));
+  veil.rotation.z = Math.PI / 6; holo.add(veil);
+  holo.add(new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 6), cream));
+  // Pas de boucle d'update pour la borne : l'animation suit le rendu de l'hexagone.
+  holo.children[0].onBeforeRender = () => {
+    const t = performance.now() / 1000;
+    holo.rotation.y = t * 0.6;
+    holo.position.y = 1.75 + Math.sin(t * 1.3) * 0.08;
+  };
+  g.add(holo);
+  return { g, holo };
 }
 
-// ── MENU ──────────────────────────────────────────────────────────────────────
-function _makeMenu(levelIndex) {
+// ── DOCK ──────────────────────────────────────────────────────────────────────
+function _makeDock(levelIndex) {
+  const D           = MISC.dock;
   const defaultSlug = getAudioSlug(levelIndex);
   const circuitId   = LEVEL_CIRCUIT[levelIndex] ?? -1;
   const clubSlug    = circuitId >= 0 ? getCircuit(circuitId).audio : null;
   let mode          = 'default'; // repart de "défaut" à chaque entrée dans le level
   const inedits     = INEDITS[levelIndex] ?? [];
 
-  function openInedits() {
-    openDialogueRaw('BORNE MUSICALE', `
-      ${_sub('Inédits')}
-      ${_col(
-        inedits.map((slug, i) => _btn(`jb-ined-${i}`, mode === slug ? _BTN_ACTIVE : _BTN, MISC.inedits[slug] ?? slug)).join('') +
-        _btn('jb-back', _BTN_GHOST, 'Retour')
-      )}
-    `, null);
-    inedits.forEach((slug, i) => document.getElementById(`jb-ined-${i}`).addEventListener('click', () => {
-      if (mode !== slug) { mode = slug; _playSlug(slug); }
-      openInedits();
-    }));
-    document.getElementById('jb-back').addEventListener('click', openMain);
-  }
-
-  function openMain() {
+  function renderMusic(el, rerender) {
     // Recalculé à chaque ouverture : le record peut avoir été posé pendant
     // cette même visite du level (course puis retour au lobby).
-    const clubUnlocked = clubSlug && hasRecord(circuitId);
-    const clubLabel = !clubSlug ? 'Mode Club (bientôt)'
-      : clubUnlocked ? 'Mode Club'
-      : 'Mode Club (terminer le circuit)';
-
-    openDialogueRaw('BORNE MUSICALE', `
-      ${_sub('Quelle ambiance ?')}
-      ${_col(
-        _btn('jb-default', mode === 'default' ? _BTN_ACTIVE : _BTN, 'Par défaut') +
-        _btn('jb-club', !clubUnlocked ? _BTN_GHOST : (mode === 'club' ? _BTN_ACTIVE : _BTN), clubLabel) +
-        (inedits.length
-          ? _btn('jb-inedits', inedits.includes(mode) ? _BTN_ACTIVE : _BTN, 'Inédits')
-          : _btn('jb-inedits', _BTN_GHOST, 'Inédits (bientôt)')) +
-        _btn('jb-close', _BTN_GHOST, 'Fermer')
-      )}
-    `, null);
-    document.getElementById('jb-default').addEventListener('click', () => {
-      if (mode !== 'default') { mode = 'default'; _playSlug(defaultSlug); }
-      openMain();
-    });
-    if (clubUnlocked) {
-      document.getElementById('jb-club').addEventListener('click', () => {
-        if (mode !== 'club') { mode = 'club'; _playSlug(clubSlug); }
-        openMain();
-      });
-    }
-    if (inedits.length) document.getElementById('jb-inedits').addEventListener('click', openInedits);
-    document.getElementById('jb-close').addEventListener('click', closeDialogue);
+    const clubUnlocked = !!clubSlug && hasRecord(circuitId);
+    const pick = (id, slug) => () => {
+      if (mode !== id) {
+        mode = id;
+        _playSlug(slug).then(ok => { if (!ok && id !== 'default') { mode = 'default'; _playSlug(defaultSlug); } });
+      }
+      rerender();
+    };
+    const cards = _el('div', 'dock-cards');
+    cards.append(
+      _card({ name: D.musicDefault, sub: D.musicDefaultSub, eq: true, active: mode === 'default', onClick: pick('default', defaultSlug) }),
+      _card({ name: D.musicClub, sub: !clubSlug ? D.musicClubSoon : clubUnlocked ? D.musicClubSub : D.musicClubLocked,
+              eq: true, active: mode === 'club', disabled: !clubUnlocked, onClick: pick('club', clubSlug) }),
+      ...inedits.map(slug => _card({ name: MISC.inedits[slug] ?? slug, sub: D.musicInedit, eq: true, active: mode === slug, onClick: pick(slug, slug) })),
+    );
+    if (!inedits.length) cards.append(_card({ name: D.musicIneditsSoon, sub: D.musicIneditsSoonSub, eq: true, disabled: true }));
+    el.append(_el('div', 'dock-lead', D.musicLead), cards);
   }
 
-  return openMain;
+  function renderLand(el, rerender) {
+    const seed = getLevelSeed(levelIndex);
+    if (seed === null) { el.append(_el('div', 'dock-lead', D.landNone)); return; }
+    const isDefault = seed === getDefaultLevelSeed(levelIndex);
+    const price     = _landPrice();
+    const reload    = s => { setLevelSeed(levelIndex, s); closeShop(); loadLevel(levelIndex); };
+
+    const box = _el('div', 'dock-seed');
+    const num = _el('div');
+    num.append(_el('div', 'dock-seed-tag', D.landTag), _el('div', 'dock-seed-value', String(seed).padStart(6, '0')),
+               _el('div', 'dock-seed-tag', isDefault ? D.landOrigin : D.landOther));
+    box.append(num, _el('div', 'dock-seed-text', D.landText));
+
+    const cards = _el('div', 'dock-cards');
+    cards.append(
+      _card({ name: D.landNew, sub: D.landNewSub, foot: `${_fmt(price)} DATA`, disabled: getData() < price, onClick: () => {
+        if (!spendData(price)) { rerender(); return; }
+        let s;
+        do { s = 1 + Math.floor(Math.random() * 999999); } while (s === seed || s === getDefaultLevelSeed(levelIndex));
+        reload(s);
+      } }),
+      _card({ name: D.landBack, sub: D.landBackSub, foot: D.landFree, disabled: isDefault, onClick: () => reload(null) }),
+    );
+    el.append(_el('div', 'dock-lead', D.landLead), box, cards);
+  }
+
+  return () => openShop(null, {
+    start: 'music',
+    tabs: [{ id: 'music', label: D.tabMusic, render: renderMusic }, { id: 'land', label: D.tabLand, render: renderLand }],
+  });
 }
 
 // ── FACTORY ───────────────────────────────────────────────────────────────────
@@ -145,33 +190,34 @@ export function makeJukebox(levelIndex, opts = {}) {
       x = cx + rr(-maxR, maxR);
       z = cz + rr(-maxR, maxR);
       attempts++;
-    } while ((!isFreeSpot(x, z, 3) || Math.hypot(x - cx, z - cz) < minR) && attempts < 60);
+    } while ((!isFreeSpot(x, z, 4) || Math.hypot(x - cx, z - cz) < minR) && attempts < 60);
   }
   if (x == null) {
     const near = [[12, 7], [-12, 7], [12, -7], [-12, -7], [8, 13], [-8, 13]];
     for (const [dx, dz] of near) {
-      if (isFreeSpot(cx + dx, cz + dz, 3)) { x = cx + dx; z = cz + dz; break; }
+      if (isFreeSpot(cx + dx, cz + dz, 4)) { x = cx + dx; z = cz + dz; break; }
     }
     if (x == null) {
       let attempts = 0;
       do { x = cx + rr(-20, 20); z = cz + rr(-20, 20); attempts++; }
-      while (!isFreeSpot(x, z, 3) && attempts < 40);
+      while (!isFreeSpot(x, z, 4) && attempts < 40);
     }
   }
 
-  const g = _buildMesh();
+  const { g, holo } = _buildMesh();
   g.position.set(x, activeHeightFn(x, z), z);
   scene.add(g);
   enableShadows(g);
+  holo.traverse(c => { c.castShadow = false; }); // lumière, pas matière
   occupiedPositions.push({ x, z });
 
-  const openMain = _makeMenu(levelIndex);
+  const openDock = _makeDock(levelIndex);
   const npc = {
-    mesh: g, name: 'BORNE MUSICALE',
+    mesh: g, name: MISC.dock.name,
     lines: [], lineIndex: 0,
     type: 'immobile', visible: true,
     gameModule: null, raceState: null, pacteState: null,
-    customOpen: openMain,
+    customOpen: openDock,
   };
   npcs.push(npc);
 

@@ -56,6 +56,9 @@ const _col   = new THREE.Color();
 // Même vert que buildCacti() dans levels/desert.js (niveau désert normal) —
 // demandé explicitement : les mêmes cactus des deux côtés.
 const CACTUS_COLOR = 0x3A6828;
+// Lagon : roche volcanique hors de l'eau, coraux dans le tunnel.
+const LAGOON_ROCK  = 0x4A4038;
+const LAGOON_CORAL = [0xFF6F91, 0xFF9A5A, 0xB46BFF, 0xFFD45A];
 
 export function initObstacles(theme, path) {
   _theme     = theme;
@@ -98,7 +101,7 @@ export function initObstacles(theme, path) {
     const nStumps = obsData.filter(o =>  o.isStump).length;
     _rockIM = new THREE.InstancedMesh(
       new THREE.IcosahedronGeometry(0.65, 0),
-      new THREE.MeshPhongMaterial({ color: theme === 4 ? 0x4C5662 : 0x706050, flatShading: true }),
+      new THREE.MeshPhongMaterial({ color: theme === 4 ? 0x4C5662 : theme === 6 ? 0xFFFFFF : 0x706050, flatShading: true }),
       nRocks
     );
     scene.add(_rockIM);
@@ -122,10 +125,14 @@ export function initObstacles(theme, path) {
       _dummy.scale.setScalar(scale);
       _dummy.updateMatrix();
       if (isStump) _stumpIM.setMatrixAt(si++, _dummy.matrix);
-      else         _rockIM.setMatrixAt(ri++,  _dummy.matrix);
+      else {
+        if (theme === 6) _rockIM.setColorAt(ri, _col.set(wy < -2 ? LAGOON_CORAL[ri % LAGOON_CORAL.length] : LAGOON_ROCK));
+        _rockIM.setMatrixAt(ri++, _dummy.matrix);
+      }
       _pool.push({ wx, wz, yOff });
     }
     _rockIM.instanceMatrix.needsUpdate = true;
+    if (_rockIM.instanceColor) _rockIM.instanceColor.needsUpdate = true;
     if (_stumpIM) _stumpIM.instanceMatrix.needsUpdate = true;
   }
 
@@ -383,7 +390,11 @@ export function updateObstacles(dt, _speed, playerDist = 0) {
 }
 
 // Collision horizontale ET verticale par obstacle — le saut n'efface plus tout d'un coup
+let _nearObs = null;
+export function getNearObstacle() { return _nearObs; }
+
 export function checkCollision(px, pz, vehicleAboveGround) {
+  _nearObs = null;
   if (!_ready) return null;
   let isNear = false;
   for (const obs of _pool) {
@@ -392,7 +403,7 @@ export function checkCollision(px, pz, vehicleAboveGround) {
     const d2 = dx * dx + dz * dz;
     const dv = Math.abs(vehicleAboveGround - obs.yOff);
     if (d2 < HIT_R  * HIT_R  && dv < HIT_VERT)  return 'hit';
-    if (d2 < NEAR_R * NEAR_R && dv < NEAR_VERT)  isNear = true;
+    if (d2 < NEAR_R * NEAR_R && dv < NEAR_VERT)  { isNear = true; _nearObs = obs; }
   }
   return isNear ? 'near' : null;
 }

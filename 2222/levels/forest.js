@@ -1,4 +1,4 @@
-import { rr, isFreeSpot, occupiedPositions, registerExclusionZone, scene, H } from '../world.js';
+import { rand, randStream, rr, isFreeSpot, occupiedPositions, registerExclusionZone, scene, H } from '../world.js';
 export { H as heightFn };
 import { makeTree, makeColumn, makeTemple,
          makeSpiralPlant, makeMirror, makeStairway, makeScreen, makeColorBall } from '../objects.js';
@@ -8,7 +8,7 @@ import { setPlayerFrozen } from '../player.js';
 import * as race from '../minigames/race.js';
 import { triggerMonologue, clearAmbientPool } from '../monologue.js';
 import { initSonar, disposeSonar, addSonarTextNodes } from '../minigames/sonar.js';
-import { makeMonolith, makeBuriedSphere, removeVestige, readStele } from '../vestiges.js';
+import { makeMonolith, makeBuriedSphere, removeVestige, readStele, setSteleHidden } from '../vestiges.js';
 import { makeDirector } from '../director.js';
 import { makeJukebox } from '../jukebox.js';
 import { makeDancer } from '../minigames/dance.js';
@@ -19,7 +19,7 @@ import { queueMonolithFlashback } from '../cinematics/monolithFlashback.js';
 import { isCinematicQueued } from '../cinematics/index.js';
 import { unlockLevel, isSonarCollected } from '../idle.js';
 import { refreshPortalLocks, stashPortals } from '../portals.js';
-import { getLastMainLevel, currentLevel } from '../levelManager.js';
+import { getLastMainLevel, currentLevel, getLevelSeed } from '../levelManager.js';
 import { save } from '../saveManager.js';
 import { LV, storyNext } from '../levelIds.js';
 
@@ -33,6 +33,10 @@ function _onSonarComplete() {
   save(currentLevel);
 }
 
+// Graine de la forêt (world.js seedRandom) : même forêt à chaque chargement, cadrage de la
+// cinématique d'arrivée réglé dessus. Touche N en dev pour en essayer d'autres.
+export const defaultSeed = 1;
+
 export const atmosphere = {
   fogColor:     0xFF9977,
   fogNear:      40,
@@ -44,7 +48,6 @@ export const atmosphere = {
 const treePositions = [];
 let _treeObjects    = [];
 export const getForestTrees = () => _treeObjects; // cinématique d'arrivée : les arbres ploient sous l'onde de choc
-export const getForestObstacles = () => [..._treeObjects.map(o => o.position), ..._decorObjects.map(d => d.obj.position)]; // et sa caméra évite troncs et colonnes
 let _ballObjects    = [];
 const _decorObjects = [];
 let _rocksMesh      = null;
@@ -79,11 +82,35 @@ function _pickClearings() {
   }
 }
 
+// Dock près de l'entrée : au hasard parmi les arbres, le kiosque finissait dans un bosquet,
+// invisible de l'entrée comme de près. Graine par défaut : emplacement choisi en jeu, dégagé
+// et visible de l'entrée, sans clairière (elle découvrait le premier plan de la cinématique
+// d'arrivée) — juste de quoi ne rien faire pousser sur le kiosque. Autres graines : clairière.
+const DOCK_R = 6;
+const DOCK_SPOT_DEFAULT = { x: -5.4, z: -27.2, r: 2.5 };
+let _dockSpot = null;
+function _pickDockSpot() {
+  if (getLevelSeed(LV.FOREST) === defaultSeed) {
+    _dockSpot = DOCK_SPOT_DEFAULT;
+    _clearingZones.push(registerExclusionZone(_dockSpot.x, _dockSpot.z, _dockSpot.r));
+    return;
+  }
+  for (let tries = 0; tries < 200; tries++) {
+    const a = rand() * Math.PI * 2, r = rr(14, 22);
+    const x = Math.cos(a) * r, z = Math.sin(a) * r;
+    if (_clearings.some(c => Math.hypot(x - c.x, z - c.z) < CLEARING_R + DOCK_R + 2)) continue;
+    _dockSpot = { x, z, r: DOCK_R };
+    _clearingZones.push(registerExclusionZone(x, z, DOCK_R));
+    return;
+  }
+}
+
 // Le point d'apparition (0, 0) compte comme une clairière : la sonde y tombe du
 // ciel dans la cinématique d'arrivée, il faut voir l'impact.
 const ARRIVAL_R = 8;
 function _inClearing(x, z, margin = 0) {
   return Math.hypot(x, z) < ARRIVAL_R + margin ||
+         (_dockSpot && Math.hypot(x - _dockSpot.x, z - _dockSpot.z) < _dockSpot.r + margin) ||
          _clearings.some(c => Math.hypot(x - c.x, z - c.z) < CLEARING_R + margin);
 }
 
@@ -105,6 +132,7 @@ function _setPast(on) {
     });
   }
   stashPortals(on);
+  setSteleHidden(_monolithNPC, on); // la borne aussi : elle dénotait dans le passé
 }
 
 
@@ -162,7 +190,12 @@ export function load(_scene) {
   if (!isCinematicQueued('arrivee')) triggerMonologue(MONOLOGUES.l1_arrival, 'l1_arrival');
 
   occupiedPositions.push({ x: 0, z: 0 }); // temples, déesse : pas sur le point d'impact
+  randStream('clairieres');
   _pickClearings();
+  randStream('dock');
+  _pickDockSpot();
+
+  randStream('temples');
 
   for (let i = 0; i < 4; i++) {
     let tx, tz;
@@ -171,20 +204,23 @@ export function load(_scene) {
     track(makeTemple(tx, tz, H), tx, tz);
   }
 
+  randStream('sphere');
   _redBallNPC = makeRedBall(rr(-40, 40), rr(-40, 40), 0);
 
+  randStream('arbres');
   for (let c = 0; c < 8; c++) {
     const cx = rr(-58, 58), cz = rr(-58, 58);
-    for (let i = 0; i < 14 + Math.floor(Math.random() * 14); i++) {
-      const r = Math.random() * 16, a = Math.random() * Math.PI * 2;
+    for (let i = 0; i < 14 + Math.floor(rand() * 14); i++) {
+      const r = rand() * 16, a = rand() * Math.PI * 2;
       spawnTree(cx + Math.cos(a) * r, cz + Math.sin(a) * r);
     }
   }
   for (let i = 0; i < 40; i++) spawnTree(rr(-68, 68), rr(-68, 68));
 
+  randStream('decor');
   for (let c = 0; c < 5; c++) {
     const cx = rr(-55, 55), cz = rr(-55, 55);
-    for (let i = 0; i < 5 + Math.floor(Math.random() * 6); i++) {
+    for (let i = 0; i < 5 + Math.floor(rand() * 6); i++) {
       const px = cx + rr(-12, 12), pz = cz + rr(-12, 12);
       if (_inClearing(px, pz, 1.5)) continue;
       track(makeColumn(px, pz, H), px, pz);
@@ -203,14 +239,18 @@ export function load(_scene) {
   scatterDecor(10, 65, makeScreen);
   scatterDecor(30, 68, makeSpiralPlant);
 
+  randStream('deesse');
   {
+    // Place libre la plus proche de (8, 12) : plusieurs angles par rayon. Un seul angle
+    // par pas faisait dériver la spirale, jusqu'à sortir de la carte (r 79, vu le 20/10).
     let gx = 8, gz = 12;
-    let r = 0;
-    while (!isFreeSpot(gx, gz, 10)) {
-      r += 2;
-      const a = Math.random() * Math.PI * 2;
-      gx = 8 + Math.cos(a) * r;
-      gz = 12 + Math.sin(a) * r;
+    search: for (let r = 2; !isFreeSpot(gx, gz, 10) && r <= 56; r += 2) {
+      for (let k = 0; k < 16; k++) {
+        const a = rand() * Math.PI * 2;
+        gx = 8 + Math.cos(a) * r;
+        gz = 12 + Math.sin(a) * r;
+        if (isFreeSpot(gx, gz, 10)) break search;
+      }
     }
     occupiedPositions.push({ x: gx, z: gz });
     _goddessNPC = makeGoddess(gx, gz, null);
@@ -219,13 +259,14 @@ export function load(_scene) {
     };
   }
 
+  randStream('vegetation');
   const outsideClearing = (x, z) => !_inClearing(x, z, 1);
   _rocksMesh    = scatterRocks(50, H, outsideClearing);
   _grassMesh    = scatterGrass(750, H);
   _fernsMeshes  = scatterFerns(400, H, outsideClearing);
   // Toujours acceptées en clairière, 1 sur 4 ailleurs : même densité qu'avant
   // en sous-bois (~370), tapis de fleurs ~3× plus dense dans les clairières.
-  _flowerMeshes = scatterFlowers(1600, H, (x, z) => _inClearing(x, z) || Math.random() < 0.25);
+  _flowerMeshes = scatterFlowers(1600, H, (x, z) => _inClearing(x, z) || rand() < 0.25);
 
   initSonar({
     heightFn: H,
@@ -241,10 +282,13 @@ export function load(_scene) {
     onComplete: _onSonarComplete,
     spots: _clearings,
   });
-  _director = makeDirector(1, { near: true }); // circuit Forêt
-  _jukebox  = makeJukebox(0, { far: true });
-  _dancer   = makeDancer(H);
+  // Chacun son flux : leur présence ou leur nombre de tirages peut dépendre de la progression.
+  randStream('directeur'); _director = makeDirector(1, { near: true }); // circuit Forêt
+  // Dock près de l'entrée, dans sa clairière (il porte la boutique), Danseur plus loin : échangés le 20/10.
+  randStream('jukebox');   _jukebox  = makeJukebox(LV.FOREST, _dockSpot ?? { far: true, minR: 14, boundR: 26 });
+  randStream('danseur');   _dancer   = makeDancer(H, { minR: 25, maxR: 52 });
 
+  randStream('vestiges');
   addSonarTextNodes(SONAR_NODES.forest);
   _monolithNPC = makeMonolith(22, 15, H, VESTIGES.l1_monolith);
   // Première lecture : flash du passé, une fois la stèle refermée.
@@ -274,6 +318,9 @@ function disposeGroup(obj) {
 }
 
 export function unload(_scene) {
+  // Gelée à la lecture de la stèle, la sonde n'est dégelée que par la fin du flash :
+  // parti avant qu'il démarre, la file le jette et personne ne la libère.
+  if (isCinematicQueued('monolithe-foret')) setPlayerFrozen(false);
   clearAmbientPool();
   disposeSonar();
   _treeObjects.forEach(o => disposeGroup(o));
@@ -310,6 +357,7 @@ export function unload(_scene) {
   if (_dancer)   { _dancer.dispose();   _dancer   = null; }
   _clearingZones.forEach(unregister => unregister());
   _clearingZones.length = 0;
+  _dockSpot             = null;
   _clearings.length     = 0;
   occupiedPositions.length = 0;
 }

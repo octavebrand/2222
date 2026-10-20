@@ -179,6 +179,8 @@ window.addEventListener('keydown', e => {
   if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(e.key)) e.preventDefault();
 });
 window.addEventListener('keyup', e => keys[e.code] = false);
+// keyup relâché hors de la fenêtre (alt-tab) : jamais reçu, la touche resterait enfoncée
+window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
 
 export let mDown = false;
 let mX = 0, mY = 0;
@@ -611,7 +613,7 @@ export function movePlayer(dt) {
     }
   } else {
     player.position.y = groundY;
-    jumpsLeft = 1 + upgrades.extraJumps;
+    jumpsLeft = 1 + upgrades.extraJumps + getJumpBuff();
   }
 
   // ── SHADOW ──────────────────────────────────────────────────────────────────

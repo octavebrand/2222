@@ -435,7 +435,12 @@ export function showSporeResult(r, onDismiss) {
   }
   refresh();
 
+  // Validé au clic avant les 400 ms : l'écouteur s'ajoutait après coup, et la
+  // première touche Espace en exploration redonnait les spores.
+  let closed = false;
   const done = () => {
+    if (closed) return;
+    closed = true;
     document.removeEventListener('keydown', onKey);
     for (const [id, n] of Object.entries(picked)) for (let i = 0; i < n; i++) grantSpore(+id);
     el.remove();
@@ -452,5 +457,5 @@ export function showSporeResult(r, onDismiss) {
   });
   el.addEventListener('mouseleave', () => { lastHover = null; });
   el.addEventListener('click', e => { if (e.target.closest('#sp-grid > div, #sp-ok')) playValidateClick(); });
-  setTimeout(() => document.addEventListener('keydown', onKey), 400);
+  setTimeout(() => { if (!closed) document.addEventListener('keydown', onKey); }, 400);
 }

@@ -37,7 +37,7 @@ function _makeEl() {
         <div id="rshop-balance" style="font-size:0.75em;color:rgba(255,240,200,0.7)"></div>
       </div>
       <div id="rshop-grid" style="display:flex;flex-direction:column;gap:8px"></div>
-      <div style="margin-top:48px;font-size:0.5em;opacity:0.2;letter-spacing:0.3em;text-align:center">[R] FERMER</div>
+      <div style="margin-top:48px;font-size:0.5em;opacity:0.2;letter-spacing:0.3em;text-align:center">[TAB] FERMER</div>
     </div>
   `;
 

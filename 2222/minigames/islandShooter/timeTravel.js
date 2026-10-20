@@ -45,6 +45,7 @@ function _dotTexture() {
 }
 
 export function playTimeTravel(onDone, { back = false } = {}) {
+  if (_g) return; // déjà en cours : la radio reste à portée pendant la cinématique
   _onDone = onDone; _back = back; _T = back ? BACK : GO; _t = 0; _tickT = 0;
   // Appelée au clic sur « écouter » : seul moment où le navigateur accepte de capturer la souris.
   if (!back && ![...(navigator.getGamepads?.() ?? [])].some(g => g?.connected)) {

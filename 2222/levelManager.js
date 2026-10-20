@@ -1,9 +1,10 @@
-import { scene, H, BOUND, setWireframe, setCurrentAtmosphere, clearStairColliders } from './world.js';
-import { npcs, setLevelCallbacks } from './npc.js';
+import { scene, H, BOUND, setWireframe, setCurrentAtmosphere, clearStairColliders, seedRandom } from './world.js';
+import { npcs, setLevelCallbacks, closeDialogue } from './npc.js';
 import { upgrades } from './idle.js';
-import { getPlayer, snapCamera } from './player.js';
-import { setActiveLevel, setPortalsVisible } from './portals.js';
-import { save, isExplorationMode } from './saveManager.js';
+import { getPlayer, snapCamera, gameStarted } from './player.js';
+import { setActiveLevel, setPortalsVisible, setPortalsBlocked } from './portals.js';
+import { save } from './saveManager.js';
+import { skipCinematic } from './cinematics/index.js';
 import { audioManager } from './audio/AudioManager.js';
 import { getCircuit } from './minigames/runner/circuits.js';
 import { cueManager }   from './audio/CueManager.js';
@@ -92,6 +93,16 @@ function wait(ms)  { return new Promise(r => setTimeout(r, ms)); }
 // charge normalement. Ne sert qu'à débloquer un chargement réellement figé.
 const AUDIO_LOAD_TIMEOUT = 20_000;
 
+// Graines des niveaux (world.js seedRandom) : un niveau qui exporte defaultSeed est
+// généré à l'identique à chaque chargement. Le joueur peut en tirer une autre
+// (sauvegardée), et revenir à celle par défaut. Les autres niveaux restent au hasard.
+let _levelSeeds = {};
+export function getLevelSeed(index)       { return _levelSeeds[index] ?? LEVELS[index].defaultSeed ?? null; }
+export function getDefaultLevelSeed(index) { return LEVELS[index].defaultSeed ?? null; }
+export function setLevelSeed(index, seed) { if (seed === null) delete _levelSeeds[index]; else _levelSeeds[index] = seed; }
+export function getLevelSeeds()           { return { ..._levelSeeds }; }
+export function restoreLevelSeeds(s)      { _levelSeeds = { ...(s ?? {}) }; }
+
 function applyAtmosphere(atm) {
   setCurrentAtmosphere(atm);
   scene.fog.color.setHex(atm.fogColor);
@@ -102,6 +113,10 @@ function applyAtmosphere(atm) {
 export async function loadLevel(index) {
   if (_loading) return;
   _loading = true;
+  // Avant le fondu : la fermeture auto d'un dialogue (Sphère rouge → race.start)
+  // ou la fin d'une cinématique agiraient sinon sur le niveau suivant.
+  closeDialogue();
+  skipCinematic();
   try {
     audioManager.fadeOut(0.65);
     fadeIn();
@@ -114,6 +129,7 @@ export async function loadLevel(index) {
       npcs.length = 0;
       clearStairColliders();
     }
+    setPortalsBlocked(false); // un mini-jeu quitté sans sa propre fin (course, pacte…) les laisserait bloqués
 
     currentLevel  = index;
     currentModule = LEVELS[index];
@@ -123,7 +139,8 @@ export async function loadLevel(index) {
     activeBoundCZ    = currentModule.boundCenter?.z ?? 0;
     activeBoundR     = currentModule.bound ?? BOUND;
     activeBoundShape = currentModule.boundShape ?? 'square';
-    currentModule.load(scene);
+    seedRandom(getLevelSeed(index));
+    try { currentModule.load(scene); } finally { seedRandom(null); }
     applyAtmosphere(currentModule.atmosphere);
     if (upgrades.wireframe === 2) setWireframe(true);
     setPortalsVisible(index !== LV.RUNNER && index !== LV.CAVE && index !== LV.ANTENNA && index !== LV.RESTAURANT && index !== LV.ARENA && index !== LV.GLACIER);
@@ -151,9 +168,11 @@ export async function loadLevel(index) {
       }
     }
 
-    if (!isExplorationMode()) save(currentLevel);
-    fadeOut();
+    if (gameStarted) save(currentLevel);
+  } catch (e) {
+    console.error(e); // niveau dégradé plutôt qu'écran noir définitif
   } finally {
+    fadeOut();
     _loading = false;
   }
 }

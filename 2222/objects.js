@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { scene, rr, rp, mat, enableShadows, occupiedPositions, registerStairway } from './world.js';
+import { scene, rand, rr, rp, mat, enableShadows, occupiedPositions, registerStairway } from './world.js';
 
 function putA(obj, x, z, dy, hFn) {
   obj.position.set(x, hFn(x, z) + (dy || 0), z);
@@ -18,21 +18,21 @@ export function makeTree(x, z, heightFn) {
   trunk.position.y = tH * .5;
   g.add(trunk);
 
-  const blobCount = 4 + Math.floor(Math.random() * 5);
+  const blobCount = 4 + Math.floor(rand() * 5);
   for (let i = 0; i < blobCount; i++) {
     const br   = rr(1.3, 3.0);
     const blob = new THREE.Mesh(new THREE.IcosahedronGeometry(br, 1), mat(col));
     blob.position.set(
-      (Math.random() - .5) * tH * .5,
-      tH * (.65 + Math.random() * .45),
-      (Math.random() - .5) * tH * .5
+      (rand() - .5) * tH * .5,
+      tH * (.65 + rand() * .45),
+      (rand() - .5) * tH * .5
     );
-    blob.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, 0);
+    blob.rotation.set(rand() * Math.PI, rand() * Math.PI, 0);
     blob.scale.set(1, rr(.65, 1.05), rr(.75, 1.2));
     g.add(blob);
   }
 
-  const leafCount = 2 + Math.floor(Math.random() * 4);
+  const leafCount = 2 + Math.floor(rand() * 4);
   for (let i = 0; i < leafCount; i++) {
     const lr   = rr(.9, 2.4);
     const leaf = new THREE.Mesh(
@@ -43,10 +43,10 @@ export function makeTree(x, z, heightFn) {
     const angle = (i / leafCount) * Math.PI * 2;
     leaf.position.set(
       Math.cos(angle) * rr(.4, tH * .35),
-      tH * (.50 + Math.random() * .40),
+      tH * (.50 + rand() * .40),
       Math.sin(angle) * rr(.4, tH * .35)
     );
-    leaf.rotation.set(rr(-.8, .3), Math.random() * Math.PI * 2, rr(-.4, .4));
+    leaf.rotation.set(rr(-.8, .3), rand() * Math.PI * 2, rr(-.4, .4));
     g.add(leaf);
   }
 
@@ -73,7 +73,7 @@ export function makeColorBall(x, z, heightFn) {
 export function makeColumn(x, z, heightFn) {
   const g      = new THREE.Group();
   const h      = rr(3, 9), r = rr(.22, .55);
-  const broken = Math.random() > .45;
+  const broken = rand() > .45;
   const realH  = broken ? h * rr(.25, .75) : h;
   const colMat = mat(rp([0xD8D0C0, 0xC8C0B0, 0xE0D8C8]));
 
@@ -89,7 +89,7 @@ export function makeColumn(x, z, heightFn) {
     base.position.y = r * .2;
     g.add(base);
   }
-  g.rotation.y = Math.random() * Math.PI * 2;
+  g.rotation.y = rand() * Math.PI * 2;
   putA(g, x, z, 0, heightFn);
   enableShadows(g);
   return g;
@@ -124,7 +124,7 @@ export function makePortal(x, z, color, heightFn) {
   pl.position.set(0, H2 / 2, 1.8);
   g.add(pl);
 
-  g.rotation.y = Math.random() * Math.PI * 2;
+  g.rotation.y = rand() * Math.PI * 2;
   putA(g, x, z, 0, heightFn);
   enableShadows(g);
   return { group: g, plane, pl };
@@ -133,9 +133,9 @@ export function makePortal(x, z, color, heightFn) {
 // ── RUINED TEMPLES ────────────────────────────────────────────────────────────
 export function makeTemple(cx, cz, heightFn) {
   const g       = new THREE.Group();
-  const cols    = 4 + Math.floor(Math.random() * 3);
+  const cols    = 4 + Math.floor(rand() * 3);
   const rows    = 2;
-  const spacing = 2.8 + Math.random() * 1.2;
+  const spacing = 2.8 + rand() * 1.2;
   const colH    = rr(5, 9);
   const colR    = rr(.28, .48);
   const stoneMat = () => mat(rp([0xD8D0C0, 0xC8C0B0, 0xDDD5C5, 0xC5BDB0]));
@@ -155,10 +155,10 @@ export function makeTemple(cx, cz, heightFn) {
 
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
-      if (Math.random() < .15) continue;
+      if (rand() < .15) continue;
       const px = (c - (cols - 1) / 2) * spacing;
       const pz = (r - (rows - 1) / 2) * spacing;
-      const broken = Math.random() < .45;
+      const broken = rand() < .45;
       const h = broken ? colH * rr(.25, .75) : colH;
       const shaft = new THREE.Mesh(new THREE.CylinderGeometry(colR * .88, colR, h, 8), stoneMat());
       shaft.position.set(px, baseY + h * .5, pz);
@@ -168,12 +168,12 @@ export function makeTemple(cx, cz, heightFn) {
         cap.position.set(px, baseY + h + colR * .22, pz);
         g.add(cap);
       }
-      if (Math.random() < .25) {
+      if (rand() < .25) {
         const fallen = new THREE.Mesh(
           new THREE.CylinderGeometry(colR * .85, colR * .85, colH * rr(.4, .9), 8), stoneMat()
         );
-        fallen.rotation.z = Math.PI / 2 + (Math.random() - .5) * .3;
-        fallen.rotation.y = Math.random() * Math.PI * 2;
+        fallen.rotation.z = Math.PI / 2 + (rand() - .5) * .3;
+        fallen.rotation.y = rand() * Math.PI * 2;
         fallen.position.set(px + rr(-2, 2), baseY + colR * .8, pz + rr(-2, 2));
         g.add(fallen);
       }
@@ -182,7 +182,7 @@ export function makeTemple(cx, cz, heightFn) {
 
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols - 1; c++) {
-      if (Math.random() < .4) continue;
+      if (rand() < .4) continue;
       const px = (c - (cols - 1) / 2) * spacing + spacing / 2;
       const pz = (r - (rows - 1) / 2) * spacing;
       const lintel = new THREE.Mesh(new THREE.CylinderGeometry(.18, .18, spacing + .1, 7), stoneMat());
@@ -192,16 +192,16 @@ export function makeTemple(cx, cz, heightFn) {
     }
   }
 
-  for (let i = 0; i < 6 + Math.floor(Math.random() * 8); i++) {
+  for (let i = 0; i < 6 + Math.floor(rand() * 8); i++) {
     const r2 = rr(.15, .9);
     const d  = new THREE.Mesh(new THREE.IcosahedronGeometry(r2, 0), stoneMat());
     d.position.set(rr(-cols * spacing * .7, cols * spacing * .7), r2 * .5, rr(-spacing * 2, spacing * 2));
-    d.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, Math.random() * Math.PI * .4);
+    d.rotation.set(rand() * Math.PI, rand() * Math.PI, rand() * Math.PI * .4);
     d.scale.y = rr(.3, .7);
     g.add(d);
   }
 
-  g.rotation.y = Math.random() * Math.PI * 2;
+  g.rotation.y = rand() * Math.PI * 2;
   g.position.set(cx, heightFn(cx, cz), cz);
   scene.add(g);
   enableShadows(g);
@@ -211,7 +211,7 @@ export function makeTemple(cx, cz, heightFn) {
 // ── SPIRAL PLANT ──────────────────────────────────────────────────────────────
 export function makeSpiralPlant(x, z, heightFn) {
   const g     = new THREE.Group();
-  const turns = 3 + Math.floor(Math.random() * 3);
+  const turns = 3 + Math.floor(rand() * 3);
   const col   = rp([0x2A7A30, 0x3A8A20, 0x1A6A25, 0x4A9A30]);
   for (let i = 0; i < turns * 8; i++) {
     const t    = i / (turns * 8);
@@ -234,7 +234,7 @@ export function makeSpiralPlant(x, z, heightFn) {
 // ── MIRROR ────────────────────────────────────────────────────────────────────
 export function makeMirror(x, z, heightFn) {
   const g    = new THREE.Group();
-  const aged = Math.random() > .5;
+  const aged = rand() > .5;
   const W    = rr(1.2, 2.2), H2 = rr(1.8, 3.2);
   const frameMat = new THREE.MeshPhongMaterial({
     color: aged ? rp([0x8B7355, 0x6B5535, 0x9B8365]) : rp([0xCCBB99, 0xDDCCAA, 0xC8B890]),
@@ -267,12 +267,12 @@ export function makeMirror(x, z, heightFn) {
         new THREE.CircleGeometry(rr(.1, .25), 5),
         new THREE.MeshPhongMaterial({ color: 0x2A6A20, side: THREE.DoubleSide, flatShading: true })
       );
-      lf.position.set((Math.random()-.5)*W*.8, Math.random()*H2*.9, .07);
-      lf.rotation.set((Math.random()-.5)*.5, 0, Math.random()*Math.PI*2);
+      lf.position.set((rand()-.5)*W*.8, rand()*H2*.9, .07);
+      lf.rotation.set((rand()-.5)*.5, 0, rand()*Math.PI*2);
       g.add(lf);
     }
   }
-  g.rotation.y = Math.random() * Math.PI * 2;
+  g.rotation.y = rand() * Math.PI * 2;
   putA(g, x, z, 0, heightFn);
   return g;
 }
@@ -280,9 +280,9 @@ export function makeMirror(x, z, heightFn) {
 // ── STAIRWAY ──────────────────────────────────────────────────────────────────
 export function makeStairway(x, z, heightFn) {
   const g      = new THREE.Group();
-  const steps  = 6 + Math.floor(Math.random() * 8);
+  const steps  = 6 + Math.floor(rand() * 8);
   const sw     = rr(2, 4), sh = rr(.22, .38), sd = rr(.45, .7);
-  const aged   = Math.random() > .4;
+  const aged   = rand() > .4;
   const smat   = () => new THREE.MeshPhongMaterial({
     color: aged ? rp([0xB8A888, 0xA89878, 0xC8B898]) : rp([0xD8D0C0, 0xCCC4B4, 0xE0D8C8]),
     flatShading: true
@@ -291,25 +291,25 @@ export function makeStairway(x, z, heightFn) {
     const step = new THREE.Mesh(new THREE.BoxGeometry(sw, sh, sd), smat());
     step.position.set(0, sh * .5 + i * sh, i * sd);
     g.add(step);
-    if (aged && Math.random() < .3) {
+    if (aged && rand() < .3) {
       const chip = new THREE.Mesh(new THREE.IcosahedronGeometry(rr(.08, .22), 0), smat());
-      chip.position.set((Math.random()-.5)*sw*.7, sh*.5+i*sh+.1, i*sd+(Math.random()-.5)*sd*.4);
+      chip.position.set((rand()-.5)*sw*.7, sh*.5+i*sh+.1, i*sd+(rand()-.5)*sd*.4);
       g.add(chip);
     }
   }
   if (aged) {
     for (let i = 0; i < 4; i++) {
-      const s    = Math.floor(Math.random() * steps);
+      const s    = Math.floor(rand() * steps);
       const fern = new THREE.Mesh(
         new THREE.CircleGeometry(rr(.2, .5), 5),
         new THREE.MeshPhongMaterial({ color: rp([0x2A7A20, 0x3A8A28]), side: THREE.DoubleSide, flatShading: true })
       );
-      fern.position.set((Math.random()-.5)*sw*.6, sh*.5+s*sh+.15, s*sd+(Math.random()-.5)*sd*.3);
-      fern.rotation.set(rr(-.4,.1), Math.random()*Math.PI*2, 0);
+      fern.position.set((rand()-.5)*sw*.6, sh*.5+s*sh+.15, s*sd+(rand()-.5)*sd*.3);
+      fern.rotation.set(rr(-.4,.1), rand()*Math.PI*2, 0);
       g.add(fern);
     }
   }
-  const rotY = Math.random() * Math.PI * 2;
+  const rotY = rand() * Math.PI * 2;
   g.rotation.y = rotY;
   g.rotation.x = rr(-.05, .05);
   putA(g, x, z, 0, heightFn);
@@ -343,7 +343,7 @@ export function makeBuriedArch(x, z, heightFn) {
     g.add(seg);
   }
 
-  g.rotation.y = Math.random() * Math.PI * 2;
+  g.rotation.y = rand() * Math.PI * 2;
   g.position.set(x, heightFn(x, z) - 1.5, z);
   scene.add(g);
   return g;
@@ -376,7 +376,7 @@ export function makeMedusa(x, z, heightFn) {
 
   const baseY = heightFn(x, z) + rr(2, 6);
   g.position.set(x, baseY, z);
-  g.userData.floatPhase = Math.random() * Math.PI * 2;
+  g.userData.floatPhase = rand() * Math.PI * 2;
   g.userData.floatSpeed = rr(0.3, 0.7);
   g.userData.floatAmp   = rr(0.3, 0.8);
   g.userData.baseY      = baseY;
@@ -394,7 +394,7 @@ export function makeCoral(x, z, heightFn) {
   stem.position.y = stemH * 0.5;
   g.add(stem);
 
-  const branchCount = 4 + Math.floor(Math.random() * 2);
+  const branchCount = 4 + Math.floor(rand() * 2);
   for (let i = 0; i < branchCount; i++) {
     const bLen   = rr(0.7, 1.6);
     const branch = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.09, bLen, 5), cMat());
@@ -413,7 +413,7 @@ export function makeCoral(x, z, heightFn) {
 export function makeAnemone(x, z, heightFn) {
   const g        = new THREE.Group();
   const cols     = [0xFF6633, 0xFFAA22, 0xFF4422];
-  const petalCount = 8 + Math.floor(Math.random() * 3);
+  const petalCount = 8 + Math.floor(rand() * 3);
   const radius   = rr(0.5, 1.4);
 
   for (let i = 0; i < petalCount; i++) {
@@ -443,7 +443,7 @@ export function makeAnemone(x, z, heightFn) {
 // ── SCREEN ────────────────────────────────────────────────────────────────────
 export function makeScreen(x, z, heightFn) {
   const g    = new THREE.Group();
-  const aged = Math.random() > .5;
+  const aged = rand() > .5;
   const W    = rr(.8, 2.2), H2 = rr(.6, 1.6), d = rr(.15, .35);
   const body = new THREE.Mesh(
     new THREE.BoxGeometry(W, H2, d),
@@ -479,12 +479,12 @@ export function makeScreen(x, z, heightFn) {
         new THREE.CircleGeometry(rr(.12, .3), 5),
         new THREE.MeshPhongMaterial({ color: rp([0x2A7A20, 0x3A8A28, 0x1A5A18]), side: THREE.DoubleSide, flatShading: true })
       );
-      lf.position.set((Math.random()-.5)*W, H2*(Math.random()*.9+.05), d*.5+.02);
-      lf.rotation.set(rr(-.3,.3), 0, Math.random()*Math.PI*2);
+      lf.position.set((rand()-.5)*W, H2*(rand()*.9+.05), d*.5+.02);
+      lf.rotation.set(rr(-.3,.3), 0, rand()*Math.PI*2);
       g.add(lf);
     }
   }
-  g.rotation.y = Math.random() * Math.PI * 2;
+  g.rotation.y = rand() * Math.PI * 2;
   putA(g, x, z, 0, heightFn);
   return g;
 }

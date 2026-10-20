@@ -16,6 +16,7 @@ Album-jeu : chaque morceau = un niveau. Techno/trance → circuits de course (ru
   snow.js          — neige qui tombe autour du joueur (glacier), sur le modèle de rain.js : startSnow/setSnow (densité, vent, chute)/updateSnow/stopSnow
   idle.js          — économie data/gauge, upgrades, buyUpgrade(), addData(), shop Tab
   npc.js           — npcs[], openDialogue(), openDialogueRaw(), closeDialogue(), TALK_DIST=4.5u
+  jukebox.js       — dock de chaque niveau (borne) : onglets Musique / Paysage (graine du niveau) + la boutique (shop.js, même panneau #shop)
   raceLobby.js     — lobby des courses (ouvert par le Directeur) : tuiles de circuits, tracé animé, portrait 3D, records
   vicieux.js       — fantôme du Vicieux (ex-prêtre), visible seulement en mode photo : apparitions furtives (mountains), traque en 3 clichés qui libère les créatures (space)
   worldHint.js     — bulle de texte ancrée sur un point du monde (tuto, « Touche P… », cinématiques)
@@ -51,6 +52,7 @@ Album-jeu : chaque morceau = un niveau. Techno/trance → circuits de course (ru
       track.js     — Circuit 0 Neon
       track2.js    — Circuit 1 Forêt
       track7.js    — Circuit 5 Espace (mode 'shoot', façon Rez) : décor filaire, route en shader
+      track8.js    — Circuit 6 Lagon (island) : plages de cocotiers, ponton, tunnel de verre sous le lagon (fog sous-marin via applyRaceAtmosphere, après updateDayNight)
       path.js      — path-based terrain
       camera.js    — caméra de course
       obstacles.js
@@ -116,6 +118,9 @@ Tous trois dans world.js. Convention à respecter partout :
   if (_unregisterZone) { _unregisterZone(); _unregisterZone = null; }
   ```
 - `occupiedPositions.length = 0` dans `unload()` — les zones d'exclusion sont nettoyées par leur propre callback, pas par ce reset.
+
+### Graines des niveaux (seedRandom)
+Un niveau qui exporte `defaultSeed` est généré à l'identique à chaque chargement : `levelManager` pose la graine (`seedRandom`, world.js) le temps de `load()`. Dans ces niveaux et dans `objects.js`/`vegetation.js`/`vestiges.js`, **tout tirage de placement passe par `rand()`/`rr()`/`rp()`, jamais `Math.random`** (hors chargement, ils retombent sur `Math.random`). `randStream('nom')` avant chaque bloc de placement : un bloc dont le nombre de tirages dépend de la progression ne décale pas les autres. Graine choisie par niveau sauvegardée (`levelSeeds`). Dev : N = nouvelle graine, Maj+N = retour au défaut (affichée en bas à droite). Convertis : forest, mountains.
 
 ### npcs[]
 Array global dans npc.js. Vidé dans levelManager : `npcs.length = 0`.

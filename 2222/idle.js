@@ -278,6 +278,7 @@ export function resetGame() {
 }
 
 export function _restoreFromSave(save) {
+  resetGame(); // un champ absent d'une vieille save ne doit pas garder la valeur de la session
   // support anciens saves avec clé "tokens"
   if (save.data    != null) data      = save.data;
   else if (save.tokens != null) data  = save.tokens;
@@ -325,7 +326,7 @@ function _rawUpgradePrice(id) {
   if (id === 'startSpeedLevel')  return Math.round(Math.max(200, _peakData * 0.287 * Math.pow(1.149, upgrades.startSpeedLevel)));
   if (id === 'runnerSpeed')      return Math.round(Math.max(200, _peakData * 0.287 * Math.pow(1.149, upgrades.runnerSpeed)));
   if (id === 'dataRateLevel')    return Math.round(5000  * Math.pow(4, upgrades.dataRateLevel));
-  if (id === 'shieldRun')    return Math.max(2000,  Math.floor(_peakData * 0.08));
+  if (id === 'shieldRun')    return Math.max(2000,  Math.floor(data * 0.08));
   if (id === 'fps')        return 10000000;
   if (id === 'wireframe')  return 30000000;
   if (id === 'vortexFloor') return 1000000;
@@ -334,9 +335,8 @@ function _rawUpgradePrice(id) {
   if (id === 'antTxLevel')           return Math.round(5000 * Math.pow(1.6, upgrades.antTxLevel));
   if (id === 'antShopDiscountLevel') return upgrades.antShopDiscountLevel >= 10 ? Infinity : Math.round(3000 * Math.pow(1.6, upgrades.antShopDiscountLevel));
   if (id === 'antSignalLevel')       return Math.round(4000 * Math.pow(1.6, upgrades.antSignalLevel));
-  // DEV TEMPORAIRE — prix à 0 pour tester, remettre un vrai prix avant prod
-  if (id === 'timeWatch')    return 0;
-  if (id === 'rainUmbrella') return 0;
+  if (id === 'timeWatch')    return 50000;
+  if (id === 'rainUmbrella') return 50000;
 
   return BASE_PRICES[id] ?? Infinity;
 }

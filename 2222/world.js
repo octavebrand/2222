@@ -2,8 +2,19 @@ import * as THREE from 'three';
 import { isLite, pixelRatio } from './quality.js';
 
 export const lerp = (a, b, t) => a + (b - a) * t;
-export const rr   = (a, b)    => a + Math.random() * (b - a);
-export const rp   = a         => a[Math.floor(Math.random() * a.length)];
+// Hasard des niveaux. Pendant le load() d'un niveau qui exporte defaultSeed, levelManager
+// pose sa graine : rand/rr/rp deviennent reproductibles (même forêt à chaque chargement).
+// Hors chargement : Math.random. Le placement doit passer par eux, jamais par Math.random.
+// randStream(nom) : un sous-flux par bloc de placement — sur un flux unique, un bloc dont
+// le nombre de tirages varie (progression, mode léger) décalerait tout ce qui le suit.
+let _rand = Math.random, _seed = null;
+const _mulberry = s => () => { s |= 0; s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+const _hash = str => { let h = 2166136261; for (let i = 0; i < str.length; i++) h = Math.imul(h ^ str.charCodeAt(i), 16777619); return h >>> 0; };
+export function seedRandom(seed) { _seed = seed; _rand = seed === null ? Math.random : _mulberry(_hash(`${seed}`)); }
+export function randStream(name) { if (_seed !== null) _rand = _mulberry(_hash(`${_seed}:${name}`)); }
+export const rand = () => _rand();
+export const rr   = (a, b)    => a + _rand() * (b - a);
+export const rp   = a         => a[Math.floor(_rand() * a.length)];
 
 export function mat(color) {
   return new THREE.MeshPhongMaterial({ color, flatShading: true });
@@ -147,6 +158,7 @@ export let terrainMesh_ = null;
 }
 
 window.addEventListener('resize', () => {
+  if (document.body.classList.contains('crt-mode')) return; // 320×240 fixé par _applyCRT (main.js)
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);

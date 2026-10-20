@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { scene, rr, renderer } from '../world.js';
 import { skyMesh, sun, ambLight, hemiLight, sunDisc, sunHalo } from '../sky.js';
-import { getData, addData } from '../idle.js';
+import { upgrades, addDataFlat, getMultiplicateur, getTransmissionCount } from '../idle.js';
 import { triggerMonologue } from '../monologue.js';
 import { MONOLOGUES } from '../dialogues.js';
 import { LV } from '../levelIds.js';
@@ -24,6 +24,12 @@ const CEILING  = 4.5;
 
 // ── Mini-jeu ─────────────────────────────────────────────────────────────────
 const MG_DURATION = 60;
+// Même règle que les courses : gain = perf × taux de progression, jamais indexé sur la
+// fortune, versé en data (la jauge plafonnée écrêtait tout). CAVE_PAR provisoire.
+const CAVE_PAR       = 40;
+const PERF_CAP       = 2.0;
+const BASE_DATA_RATE = 3000;
+const RATE_PER_TX    = 0.35;
 const GEM_COUNT   = 9;
 
 const GEM_TYPES = [
@@ -36,7 +42,9 @@ const GEM_TYPES = [
 let _mgActive   = false;
 let _mgExiting  = false;
 let _mgTimeLeft = 0;
-let _mgScore    = 0;
+let _mgScore    = 0;   // points (diamant 4 … saphir 1) : base de la récompense
+let _mgCount    = 0;   // gemmes ramassées : ce qu'on affiche
+let _startTimer = 0, _exitTimer = 0;
 const _mgGems   = [];
 
 function _spawnGem() {
@@ -71,7 +79,7 @@ function _hudUpdate() {
   const t = document.getElementById('cave-timer');
   const s = document.getElementById('cave-score');
   if (t) t.textContent = Math.ceil(_mgTimeLeft) + 's';
-  if (s) s.textContent = _mgScore + ' gemme' + (_mgScore !== 1 ? 's' : '');
+  if (s) s.textContent = _mgCount + ' gemme' + (_mgCount !== 1 ? 's' : '');
 }
 
 function _startMinigame() {
@@ -79,6 +87,7 @@ function _startMinigame() {
   _mgExiting  = false;
   _mgTimeLeft = MG_DURATION;
   _mgScore    = 0;
+  _mgCount    = 0;
   _clearGems();
   for (let i = 0; i < GEM_COUNT; i++) _spawnGem();
   document.getElementById('cave-hud').style.display    = 'block';
@@ -91,18 +100,19 @@ function _endMinigame() {
   _mgExiting = true;
   _clearGems();
 
-  const multiplier = getData() * 0.015;
-  const earned     = Math.floor(_mgScore * multiplier);
-  addData(earned);
-  triggerMonologue(MONOLOGUES.l8_cave_win(_mgScore), 'cave_win_1');
+  const perf   = Math.min(PERF_CAP, _mgScore / CAVE_PAR);
+  const rate   = BASE_DATA_RATE * Math.pow(1.5, upgrades.dataRateLevel) * (1 + RATE_PER_TX * getTransmissionCount());
+  const earned = Math.round(perf * rate * getMultiplicateur());
+  addDataFlat(earned);
+  triggerMonologue(MONOLOGUES.l8_cave_win(_mgCount), 'cave_win_1');
 
   const fmt = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
   document.getElementById('cave-hud').style.display       = 'none';
-  document.getElementById('cave-result-score').textContent   = `${_mgScore} gemmes collectées`;
+  document.getElementById('cave-result-score').textContent   = `${_mgCount} gemme${_mgCount !== 1 ? 's' : ''} collectée${_mgCount !== 1 ? 's' : ''}`;
   document.getElementById('cave-result-candies').textContent = `+ ${fmt(earned)} DATA`;
   document.getElementById('cave-result').style.display    = 'block';
 
-  setTimeout(() => {
+  _exitTimer = setTimeout(() => {
     document.getElementById('cave-result').style.display = 'none';
     window._loadLevel?.(LV.CITY);
   }, 3500);
@@ -290,7 +300,7 @@ export function load() {
   }
 
   // Démarrage du mini-jeu après le fade-in
-  setTimeout(_startMinigame, 900);
+  _startTimer = setTimeout(_startMinigame, 900);
 }
 
 // ── PHYSIQUE + MINI-JEU ───────────────────────────────────────────────────────
@@ -331,6 +341,7 @@ export function animateCave8(player, setVelocityY, dt) {
     const dx = px - g.x, dz = pz - g.z;
     if (dx * dx + dz * dz < 1.0 * 1.0) {
       _mgScore += g.mesh.userData.pts;
+      _mgCount++;
       g.mesh.geometry.dispose();
       g.mesh.material.dispose();
       scene.remove(g.mesh);
@@ -341,6 +352,9 @@ export function animateCave8(player, setVelocityY, dt) {
 }
 
 export function unload() {
+  // Quitté avant le départ ou pendant le bilan : le mini-jeu démarrait dans le niveau
+  // suivant, ou le bilan renvoyait de force vers la ville.
+  clearTimeout(_startTimer); clearTimeout(_exitTimer);
   _mgActive  = false;
   _mgExiting = false;
   _clearGems();

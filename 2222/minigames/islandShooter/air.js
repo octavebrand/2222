@@ -20,7 +20,7 @@ const DRONE_N    = 48;
 const SPEED      = 10;
 const TURN_AT    = 60;       // au-delà de cette distance après le passage, demi-tour
 const ALT        = [12, 17];
-const FIRE_RANGE = [12, 55];
+const FIRE_RANGE = [12, 48]; // sous la portée de verrouillage (50) : un drone qui tire peut être abattu
 const FIRE_EVERY = [1.4, 2.2];
 const CHARGE_T   = 0.45;
 const BOLT_SPEED = 20;
@@ -136,7 +136,7 @@ export function updateAir(dt, p) {
   // Un drone qui plonge quitte la formation pour de bon ; un oiseau, lui, revient à sa place.
   for (let i = _forms.length - 1; i >= 0; i--) {
     const f = _forms[i];
-    f.members = f.members.filter(d => d.alive && (_bird || !d.diving));
+    f.members = f.members.filter(d => d.alive && d.form === f && (_bird || !d.diving)); // form : drone recyclé par une autre escouade
     if (!f.members.length) { _forms.splice(i, 1); continue; }
     f.t += dt; f.spin += dt * 1.2;
     if (f.shape === 'gyre') { _gyre(f, dt, p); continue; }

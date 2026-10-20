@@ -10,6 +10,7 @@ import { getWorldTime, restoreWorldTime } from './worldClock.js';
 import { getSeenMonologues, initSeenMonologues } from './monologue.js';
 import { getIslandShooterSave, setIslandShooterSave } from './minigames/islandShooter/index.js';
 import { STORY_ORDER } from './levelIds.js';
+import { getLevelSeeds, restoreLevelSeeds } from './levelManager.js';
 
 const KEY     = 'softbody_save';
 const VERSION = 3;
@@ -47,6 +48,7 @@ export function setExplorationMode(v) { _explorationMode = v; }
 export function isExplorationMode()   { return _explorationMode; }
 
 export function save(currentLevel) {
+  if (_explorationMode) return; // les niveaux appellent save() directement (sonar, appareil photo)
   const payload = {
     version: VERSION,
     data: getData(),
@@ -74,6 +76,7 @@ export function save(currentLevel) {
     giftOfferCounter:   getGiftOfferCounter(),
     giftOfferLastRoll:  getGiftOfferLastRoll(),
     monologuesSeen:     getSeenMonologues(),
+    levelSeeds:         getLevelSeeds(),
     npc:    {},
   };
   localStorage.setItem(KEY, JSON.stringify(payload));
@@ -106,6 +109,7 @@ export function applyLoad(data) {
   const last = STORY_ORDER.findLastIndex(lv => isLevelUnlocked(lv));
   for (let i = 0; i < last; i++) unlockLevel(STORY_ORDER[i]);
   initSeenMonologues(data.monologuesSeen);
+  restoreLevelSeeds(data.levelSeeds);
   restoreWorldTime(data.worldTime, data.lastSeenTs);
   const elapsedRealSec = data.lastSeenTs ? Math.max(0, (Date.now() - data.lastSeenTs) / 1000) : 0;
   const harvest = applyOfflineHarvest(elapsedRealSec);
@@ -113,7 +117,7 @@ export function applyLoad(data) {
   // ⚠️ TEMPORAIRE — force le rang 12 pour tester les trois zones (Antenne/
   // Matrice/Éclipse) sans avoir à les gagner une par une. À retirer une fois
   // les zones validées : demander le retrait, ou juste effacer cette ligne.
-  setVeilleeRank(12);
+  if (import.meta.env.DEV) setVeilleeRank(12);
   if (data.veilleeSeenEnemies) setSeenEnemies(data.veilleeSeenEnemies);
   if (data.veilleeFragments) setFragmentsSave(data.veilleeFragments);
   if (data.islandShooter) setIslandShooterSave(data.islandShooter);

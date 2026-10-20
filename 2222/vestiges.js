@@ -1,17 +1,33 @@
 import * as THREE from 'three';
-import { scene, isFreeSpot, occupiedPositions } from './world.js';
+import { scene, rand, isFreeSpot, occupiedPositions } from './world.js';
 import { npcs, openDialogue } from './npc.js';
 import { isSonarCollected, markSonarCollected } from './idle.js';
 import { playTone } from './audio/sfx.js';
 
-// Stèles actives (updateVestiges) : un filet de lumière les signale de loin tant
-// qu'elles n'ont pas été lues, et elles s'éveillent à l'approche de la sonde —
+// Stèles actives (updateVestiges) : elles s'éveillent à l'approche de la sonde —
 // inscription qui s'allume en cyan, balayage, bourdonnement (choix du 20/10 : la
 // dalle seule s'intégrait trop bien au décor, on passait à côté).
 const _steles = [];
 const WAKE_FAR = 12, WAKE_NEAR = 4;
-const _COLD = new THREE.Color(0x3A3428), _CYAN = new THREE.Color(0x6FF0FF);
-const _AMBER = new THREE.Color(0xDDCC88);
+const _CYAN = new THREE.Color(0x6FF0FF), _RED = new THREE.Color(0xFF2A1A), _DARK = new THREE.Color(0x0A1414);
+
+// Texture de glyphes de l'écran, partagée par toutes les bornes (jamais libérée :
+// material.dispose() ne touche pas à sa map).
+let _glyphs = null;
+function _glyphTexture() {
+  if (_glyphs) return _glyphs;
+  const c = document.createElement('canvas'); c.width = 128; c.height = 256;
+  const x = c.getContext('2d');
+  x.fillStyle = '#000'; x.fillRect(0, 0, 128, 256); x.fillStyle = '#fff';
+  for (let row = 0; row < 32; row++) {
+    let px = 8;
+    while (px < 116) { const w = 3 + Math.random() * 9; if (Math.random() < 0.8) x.fillRect(px, row * 8 + 2, w, 4); px += w + 2 + Math.random() * 4; }
+  }
+  _glyphs = new THREE.CanvasTexture(c);
+  _glyphs.wrapT = THREE.RepeatWrapping;
+  _glyphs.repeat.set(1, 0.5);
+  return _glyphs;
+}
 
 // Emplacement libre le plus proche du point voulu (spirale) : posées à des
 // coordonnées fixes, la stèle et la capsule tombaient parfois dans un arbre ou un
@@ -38,87 +54,69 @@ export function makeMonolith(x, z, heightFn, text) {
   [x, z] = _freeNear(x, z, 4);
   const g = new THREE.Group();
 
-  // Dalle unique large et mince — ratio 6:1 en largeur/profondeur = impossible naturellement
-  const W = 1.35, H = 3.9, D = 0.22;
-  const stoneMat = new THREE.MeshPhongMaterial({
-    color: 0xCC5500,
-    flatShading: true,
-  });
-  const slab = new THREE.Mesh(new THREE.BoxGeometry(W, H, D), stoneMat);
-  slab.position.y = H * 0.5;
-  g.add(slab);
+  // Borne en veille (choix du 20/10 sur la planche « La stèle de la forêt ») :
+  // obélisque d'obsidienne à toit plat, écran fêlé éteint sur chaque face et voyant
+  // rouge qui clignote — un appareil en veille donne envie d'aller voir. À l'approche
+  // de la sonde, le voyant passe au cyan, l'écran démarre et des glyphes défilent.
+  const W = 1.25, H = 3.8, D = 0.55;
+  const obsMat = new THREE.MeshPhongMaterial({ color: 0x15181C, shininess: 60, flatShading: true });
+  const body = new THREE.Mesh(new THREE.BoxGeometry(W, H, D), obsMat);
+  body.position.y = H * 0.5;
+  g.add(body);
+  const cap = new THREE.Mesh(new THREE.BoxGeometry(W + 0.12, 0.14, D + 0.12), obsMat);
+  cap.position.y = H + 0.07;
+  g.add(cap);
 
-  // Inscription gravée sur les deux faces — sombre au repos, cyan quand la stèle s'éveille
-  const groomMat = new THREE.MeshBasicMaterial({ color: 0x3A3428, depthWrite: false });
-  const bandGeo = new THREE.PlaneGeometry(W * 0.72, 0.045);
-  for (const side of [1, -1]) for (let i = 0; i < 4; i++) {
-    const band = new THREE.Mesh(bandGeo, groomMat);
-    band.position.set(0, H * 0.35 + i * 0.18, side * (D * 0.5 + 0.003));
-    band.rotation.y = side < 0 ? Math.PI : 0;
-    g.add(band);
+  const screenMat = new THREE.MeshBasicMaterial({ map: _glyphTexture(), color: 0x0A1414 });
+  const ledMat  = new THREE.MeshBasicMaterial({ color: 0xFF2A1A });
+  const haloMat = new THREE.MeshBasicMaterial({ color: 0xFF3A1A, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending });
+  const crackMat = new THREE.MeshBasicMaterial({ color: 0x99AAAA });
+  for (const side of [1, -1]) {
+    const face = new THREE.Group();
+    face.rotation.y = side < 0 ? Math.PI : 0;
+    const scr = new THREE.Mesh(new THREE.PlaneGeometry(W * 0.76, H * 0.45), screenMat);
+    scr.position.set(0, H * 0.57, D * 0.5 + 0.004);
+    face.add(scr);
+    const crack = new THREE.Mesh(new THREE.PlaneGeometry(0.02, 0.9), crackMat);
+    crack.position.set(0.18, H * 0.63, D * 0.5 + 0.006);
+    crack.rotation.z = 0.5;
+    face.add(crack);
+    const led = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 8), ledMat);
+    led.position.set(0, H * 0.9, D * 0.5 + 0.02);
+    face.add(led);
+    const halo = new THREE.Mesh(new THREE.SphereGeometry(0.32, 12, 8), haloMat);
+    halo.position.copy(led.position);
+    face.add(halo);
+    g.add(face);
   }
-  // Ligne de balayage qui parcourt les faces, de haut en bas, quand elle est éveillée
-  const scanMat = new THREE.MeshBasicMaterial({ color: 0x6FF0FF, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending });
-  const scans = [1, -1].map(side => {
-    const sc = new THREE.Mesh(new THREE.PlaneGeometry(W * 0.96, 0.06), scanMat);
-    sc.position.z = side * (D * 0.5 + 0.006);
-    sc.rotation.y = side < 0 ? Math.PI : 0;
-    g.add(sc);
-    return sc;
-  });
 
-  // Filet de lumière au-dessus de la canopée : la repère de loin. Hors brouillard
-  // pour rester visible à l'autre bout de la carte ; s'efface vers le haut.
-  const BEAM_H = 34;
-  const beamGeo = new THREE.CylinderGeometry(0.04, 0.13, BEAM_H, 8, 6, true);
-  const bp = beamGeo.attributes.position, bc = new Float32Array(bp.count * 3);
-  for (let i = 0; i < bp.count; i++) {
-    const k = Math.pow(1 - (bp.getY(i) / BEAM_H + 0.5), 1.6); // 1 en bas, 0 en haut
-    bc.set([k, k, k], i * 3);
-  }
-  beamGeo.setAttribute('color', new THREE.BufferAttribute(bc, 3));
-  const beamMat = new THREE.MeshBasicMaterial({ color: 0x8FF4FF, vertexColors: true, transparent: true, opacity: 0.45,
-    depthWrite: false, blending: THREE.AdditiveBlending, fog: false, side: THREE.DoubleSide });
-  const beam = new THREE.Mesh(beamGeo, beamMat);
-  beam.position.y = H + BEAM_H / 2;
-  g.add(beam);
-  // Quelques éclats qui montent le long du filet
-  const MOTES = 14, mp = new Float32Array(MOTES * 3);
-  const motes = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(mp, 3)),
-    new THREE.PointsMaterial({ color: 0xBFF8FF, size: 0.18, transparent: true, opacity: 0.8, depthWrite: false,
-      blending: THREE.AdditiveBlending, fog: false }));
-  motes.userData.seeds = Array.from({ length: MOTES }, () => ({ y: Math.random() * 14, a: Math.random() * 6.3, s: 0.8 + Math.random() * 1.4 }));
-  motes.frustumCulled = false;
-  g.add(motes);
-
-  // Moitié inférieure brisée / ébréchée — coin cassé
+  // Coin ébréché au pied
   {
-    const chipMat = new THREE.MeshPhongMaterial({ color: 0x8C8070, flatShading: true });
-    const chip = new THREE.Mesh(new THREE.BoxGeometry(W * 0.38, 0.30, D + 0.04), chipMat);
-    chip.position.set(W * 0.28, 0.14, 0);
-    chip.rotation.z = 0.18;
+    const chip = new THREE.Mesh(new THREE.BoxGeometry(W * 0.36, 0.3, D + 0.04), obsMat);
+    chip.position.set(W * 0.3, 0.12, 0);
+    chip.rotation.z = 0.2;
     g.add(chip);
   }
 
   // Débris à la base
   const debrisMat = new THREE.MeshPhongMaterial({ color: 0x706858, flatShading: true });
   for (let i = 0; i < 5; i++) {
-    const s = 0.06 + Math.random() * 0.10;
+    const s = 0.06 + rand() * 0.10;
     const d = new THREE.Mesh(new THREE.BoxGeometry(s, s * 0.38, s * 0.70), debrisMat);
-    const a = Math.random() * Math.PI * 2, dr = 0.5 + Math.random() * 0.8;
+    const a = rand() * Math.PI * 2, dr = 0.5 + rand() * 0.8;
     d.position.set(Math.cos(a) * dr, 0.04, Math.sin(a) * dr);
-    d.rotation.y = Math.random() * Math.PI;
+    d.rotation.y = rand() * Math.PI;
     g.add(d);
   }
 
-  // Lueur ambre très discrète — repérable de loin
-  const light = new THREE.PointLight(0xDDCC88, 0.5, 12);
-  light.position.y = H + 0.5;
+  // Lumière du voyant : rouge et clignotante en veille, cyan quand elle est éveillée.
+  const light = new THREE.PointLight(0xFF3A1A, 0, 7);
+  light.position.y = H * 0.9;
   g.add(light);
 
   // Légère inclinaison — la dalle est ancienne, le sol a bougé
-  g.rotation.z = (Math.random() - 0.5) * 0.12;
-  g.rotation.y = Math.random() * Math.PI * 2;
+  g.rotation.z = (rand() - 0.5) * 0.12;
+  g.rotation.y = rand() * Math.PI * 2;
   // Point le plus bas du pied : une dalle dressée doit s'enfoncer côté amont
   // plutôt que flotter côté aval (max = monolithe en lévitation sur les pentes).
   const r = 0.6;
@@ -133,14 +131,11 @@ export function makeMonolith(x, z, heightFn, text) {
   npc.onDialogueEnd = () => {};
   npc.customOpen = () => readStele(npc);
   npcs.push(npc);
-  const read = isSonarCollected(`stele:${text}`);
-  beamMat.opacity = read ? 0 : 0.45;
-  motes.visible = beam.visible = !read;
-  _steles.push({ npc, g, groomMat, scanMat, scans, beam, beamMat, motes, light, H, wake: 0, awake: false, t: Math.random() * 10, read });
+  _steles.push({ npc, g, screenMat, ledMat, haloMat, light, wake: 0, awake: false, t: rand() * 10, read: isSonarCollected(`stele:${text}`) });
   return npc;
 }
 
-// Lire une stèle : dialogue + marquée lue (son filet de lumière s'éteint, pour de bon).
+// Lire une stèle : dialogue + marquée lue (sauvegardé).
 // Un niveau qui remplace customOpen (flash du passé de la forêt) passe par ici.
 export function readStele(npc) {
   openDialogue(npc);
@@ -150,40 +145,43 @@ export function readStele(npc) {
   markSonarCollected(`stele:${npc.lines[0]}`);
 }
 
+// Flash du passé : la borne n'existait pas sous cette forme (« dénote trop »).
+// Maillages masqués, lumière à 0 sans la retirer (en changer le nombre recompilerait
+// tous les shaders) ; updateVestiges la laisse tranquille tant qu'elle est masquée.
+export function setSteleHidden(npc, on) {
+  const st = _steles.find(s => s.npc === npc);
+  if (!st) return;
+  st.hidden = on;
+  st.g.traverse(c => { if (c.isMesh) c.visible = !on; });
+  if (on) st.light.intensity = 0;
+}
+
 // Appelé chaque image par main.js.
 export function updateVestiges(dt, playerPos) {
   for (const st of _steles) {
+    if (st.hidden) continue;
     st.t += dt;
     const p = st.g.position;
     const dist = Math.hypot(playerPos.x - p.x, playerPos.z - p.z);
     const target = Math.min(1, Math.max(0, (WAKE_FAR - dist) / (WAKE_FAR - WAKE_NEAR)));
     st.wake += (target - st.wake) * (1 - Math.exp(-dt * 4));
     const w = st.wake;
-    const pulse = 0.85 + 0.15 * Math.sin(st.t * 3);
-    st.groomMat.color.copy(_COLD).lerp(_CYAN, w * pulse);
-    st.light.color.copy(_AMBER).lerp(_CYAN, w);
-    st.light.intensity = 0.5 + 1.3 * w;
-    // Balayage : descend la face en 1,6 s, en boucle
-    const u = (st.t % 1.6) / 1.6;
-    for (const sc of st.scans) sc.position.y = st.H * (0.95 - 0.9 * u);
-    st.scanMat.opacity = 0.75 * w * Math.sin(Math.PI * u);
+    // Veille : le voyant rouge clignote (0,18 s toutes les 1,4 s). Éveillée : voyant
+    // cyan fixe, écran qui démarre en vacillant puis fait défiler ses glyphes.
+    const on = w > 0.2;
+    const blink = (st.t % 1.4) < 0.18 ? 1 : 0;
+    const k = on ? 1 : blink;
+    st.ledMat.color.copy(on ? _CYAN : _RED).multiplyScalar(on ? 1 : 0.25 + 0.75 * blink);
+    st.haloMat.color.copy(on ? _CYAN : _RED);
+    st.haloMat.opacity = 0.45 * k;
+    st.light.color.copy(on ? _CYAN : _RED);
+    st.light.intensity = on ? 0.8 + 1.4 * w : 0.9 * blink;
+    const flick = w > 0.05 && w < 0.4 && Math.random() < 0.3 ? 0.4 : 0;
+    st.screenMat.color.copy(_DARK).lerp(_CYAN, Math.min(1, w + flick));
+    st.screenMat.map.offset.y = -st.t * 0.25;
     // Bourdonnement à l'éveil (une fois par approche)
     if (!st.awake && w > 0.5) { st.awake = true; playTone(98, { dur: 1.2, vol: 0.07, type: 'sine', to: 147 }); playTone(1470, { dur: 0.5, vol: 0.02, type: 'sine', to: 1960 }); }
     if (st.awake && w < 0.15) st.awake = false;
-    // Filet de lumière : s'éteint une fois la stèle lue
-    if (st.read && st.beamMat.opacity > 0) {
-      st.beamMat.opacity = Math.max(0, st.beamMat.opacity - dt * 0.4);
-      if (st.beamMat.opacity === 0) st.beam.visible = st.motes.visible = false;
-    }
-    if (st.motes.visible) {
-      const P = st.motes.geometry.attributes.position.array;
-      st.motes.userData.seeds.forEach((m, i) => {
-        m.y = (m.y + dt * m.s) % 14;
-        P.set([Math.cos(m.a + m.y) * 0.3, st.H + 0.3 + m.y * 2.2, Math.sin(m.a + m.y) * 0.3], i * 3);
-      });
-      st.motes.geometry.attributes.position.needsUpdate = true;
-      st.motes.material.opacity = 0.8 * (st.beamMat.opacity / 0.45);
-    }
   }
 }
 
@@ -202,8 +200,8 @@ export function makeBuriedSphere(x, z, heightFn, text) {
   });
   const disc = new THREE.Mesh(new THREE.TorusGeometry(0.88, 0.15, 18, 48), discMat);
   // TorusGeometry est dans le plan XY par défaut — on le couche à l'horizontal
-  disc.rotation.x = Math.PI * 0.5 + (Math.random() - 0.5) * 0.22;
-  disc.rotation.z = (Math.random() - 0.5) * 0.18;
+  disc.rotation.x = Math.PI * 0.5 + (rand() - 0.5) * 0.22;
+  disc.rotation.z = (rand() - 0.5) * 0.18;
   g.add(disc);
 
   // Sphère jaune — posée dans l'anneau, centre légèrement au-dessus du plan du disque

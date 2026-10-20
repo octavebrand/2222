@@ -9,11 +9,12 @@ import { openRaceLobby } from './raceLobby.js';
 import { LV } from './levelIds.js';
 
 // LEVELS[] index → circuit id  (-1 = pas encore de course pour ce level)
-export const LEVEL_CIRCUIT = [1, 2, 4, 5, 3, 0, -1];
-//                             0  1  2  3  4  5   6
+export const LEVEL_CIRCUIT = [1, 2, 4, 5, 3, 0, 6];
+//                             0  1  2  3  4  5  6
 // 0=LEVELS[0]=forest(forêt)=Forêt, 1=LEVELS[1]=ocean(océan)=Océan,
 // 2=LEVELS[2]=mountains(Madère)=Madère, 3=LEVELS[3]=space(espace)=Espace,
-// 4=LEVELS[4]=desert(désert)=Désert, 5=LEVELS[5]=city(ville)=Neon
+// 4=LEVELS[4]=desert(désert)=Désert, 5=LEVELS[5]=city(ville)=Neon,
+// 6=LEVELS[6]=island=Lagon
 
 function _discoveredCircuits() {
   const visited = new Set(getVisitedLevels());

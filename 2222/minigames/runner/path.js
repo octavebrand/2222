@@ -249,6 +249,39 @@ export function buildMaderePts() {
   return { pts: xz.map(([px, pz], i) => new THREE.Vector3(px, y[i], pz)), crestIdx, marks, planarLen };
 }
 
+// Circuit Lagon (island) : la terre est à l'ouest (x < côte, cf _coastX dans
+// track8.js), la mer à l'est. Plage de départ, crochet par le village, ponton,
+// puis plongée dans le tunnel de verre sous le lagon (y < 0) et remontée par
+// un banc de sable au sud. Vérifié hors jeu : rayon mini ≈ 31, ≥ 98u entre deux
+// tronçons non voisins, pente max ~21 % (la plongée, qui pousse : cf index.js).
+export function buildIslandPts() {
+  const raw = [
+    [ -20,   1,  105],  // start/finish — plage, cap nord
+    [ -22,   1,   58],
+    [ -38, 2.5,   22],  // crochet par le village
+    [ -60,   5,  -12],
+    [ -62,   5,  -52],
+    [ -36, 2.5,  -90],
+    [ -18,   1, -125],
+    [   2, 1.2, -162],
+    [  38, 1.6, -176],  // ponton
+    [  74, 1.6, -172],
+    [ 104,  -4, -155],  // plongée
+    [ 126, -12, -118],
+    [ 134, -14,  -60],  // tunnel : S sous le lagon
+    [ 120, -14,   -8],
+    [ 134, -14,   45],
+    [ 128, -12,  100],
+    [ 110,  -7,  142],  // remontée
+    [  78,-2.5,  168],  // banc de sable
+    [  40, 0.5,  180],
+    [   4,   1,  172],
+    [ -16,   1,  146],
+  ];
+  const ctrl = raw.map(([x, y, z]) => new THREE.Vector3(x, y, z));
+  return new THREE.CatmullRomCurve3(ctrl, true, 'centripetal').getPoints(1600);
+}
+
 // Circuit Espace : boucle flottante, deux longues lignes droites pour viser.
 // Vérifié hors jeu : rayon mini ≈ 32 (> 27, cf buildOvalPts), ≥ 74u entre deux
 // tronçons non voisins. Altitude en deux houles par tour — sans effet sur la

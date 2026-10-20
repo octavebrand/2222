@@ -10,7 +10,7 @@
 // par      — score visé pour une bonne course. Sert à normaliser la performance
 //            entre des circuits incomparables. Contre la montre : temps visé (s),
 //            perf = par / temps. Longueurs : Neon 410u, Océan 538u, Désert 728u,
-//            Forêt 1206u, Madère 1640u (Espace 1326u).
+//            Forêt 1206u, Madère 1640u (Espace 1326u, Lagon 915u).
 // duration — durée de la course, en repli si le morceau n'est pas encore décodé.
 // rain     — true : la pluie tombe pendant la course (main.js, shouldRain du niveau 7).
 // drones   — true : couche de rail shooter sur un circuit aux tours (vagues de
@@ -33,6 +33,10 @@ export const CIRCUITS = [
   // par provisoire : pilote auto (14/10, relâché libre) ~30 000 pts/min, course de
   // 199 s (durée du morceau). À recaler une fois joué à la main.
   { id: 5, name: 'Circuit Espace', audio: 'space-circuit',  mode: 'shoot',  par: 90000, duration: 199 },
+  // Course libre en attendant le choix du mode : tours bouclés sur la durée du
+  // morceau (provisoire : island.mp3, 209 s). par ≈ 7 tours de 915u à ~36 u/s
+  // de moyenne, non calibré.
+  { id: 6, name: 'Circuit Lagon',  audio: 'island-circuit', mode: 'laps',   par: 7, duration: 209 },
 ];
 
 export function getCircuit(id) { return CIRCUITS[id] ?? CIRCUITS[0]; }

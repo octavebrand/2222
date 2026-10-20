@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { scene, rr, _dummy } from './world.js';
+import { scene, rand, rr, _dummy } from './world.js';
 import { beatSin } from './beat.js';
 
 // Références aux meshes pour l'animation beat
@@ -35,15 +35,15 @@ export function scatterGrass(count, heightFn, avoidFn = null) {
     const px = rr(-68, 68), pz = rr(-68, 68);
     if (avoidFn && !avoidFn(px, pz)) continue;
     const py = heightFn(px, pz);
-    const n  = 5 + Math.floor(Math.random() * 10);
+    const n  = 5 + Math.floor(rand() * 10);
     for (let b = 0; b < n && idx < BLADES; b++) {
       const h = rr(.25, 1.15);
-      _dummy.position.set(px + (Math.random()-.5)*1.2, py + h*.5, pz + (Math.random()-.5)*1.2);
-      _dummy.rotation.set(0, Math.random()*Math.PI*2, (Math.random()-.5)*.55);
+      _dummy.position.set(px + (rand()-.5)*1.2, py + h*.5, pz + (rand()-.5)*1.2);
+      _dummy.rotation.set(0, rand()*Math.PI*2, (rand()-.5)*.55);
       _dummy.scale.set(1, h, 1);
       _dummy.updateMatrix();
       mesh.setMatrixAt(idx, _dummy.matrix);
-      mesh.setColorAt(idx, new THREE.Color(grassCols[Math.floor(Math.random()*grassCols.length)]));
+      mesh.setColorAt(idx, new THREE.Color(grassCols[Math.floor(rand()*grassCols.length)]));
       idx++;
     }
   }
@@ -68,14 +68,14 @@ export function scatterFerns(count, heightFn, avoidFn = null) {
     const px = rr(-68, 68), pz = rr(-68, 68);
     if (avoidFn && !avoidFn(px, pz)) continue;
     const py = heightFn(px, pz);
-    const n  = 3 + Math.floor(Math.random() * 6);
+    const n  = 3 + Math.floor(rand() * 6);
     for (let l = 0; l < n && idx < LEAVES; l++) {
       const lr  = rr(.5, 1.8) * 0.54;
       const ang = (l / n) * Math.PI * 2;
       const bx  = px + Math.cos(ang) * rr(.2, 1.0);
       const by  = py + rr(.1, .7);
       const bz  = pz + Math.sin(ang) * rr(.2, 1.0);
-      const col = new THREE.Color(fernCols[Math.floor(Math.random() * fernCols.length)]);
+      const col = new THREE.Color(fernCols[Math.floor(rand() * fernCols.length)]);
       ANGLES.forEach((ry, mi) => {
         _dummy.position.set(bx, by, bz);
         _dummy.rotation.set(-0.3, ry, 0);
@@ -115,8 +115,8 @@ export function scatterFlowers(count, heightFn, avoidFn = null) {
     if (avoidFn && !avoidFn(fx, fz)) continue;
     const fy = heightFn(fx, fz);
     const h    = rr(.3, 1.1);
-    const pCol = new THREE.Color(petalCols[Math.floor(Math.random()*petalCols.length)]);
-    const pc   = 4 + Math.floor(Math.random() * 4);
+    const pCol = new THREE.Color(petalCols[Math.floor(rand()*petalCols.length)]);
+    const pc   = 4 + Math.floor(rand() * 4);
     const pr   = rr(.08, .25);
     _dummy.position.set(fx, fy + h*.5, fz);
     _dummy.rotation.set(0,0,0); _dummy.scale.set(1, h, 1);
@@ -165,9 +165,9 @@ export function scatterSeaweed(count, heightFn, avoidFn = null, range = 68) {
     const py = heightFn(px, pz);
     const h  = rr(0.5, 2.8);
     const w  = rr(0.10, 0.42);
-    const ry = Math.random() * Math.PI * 2;
-    data.push({ px, py, pz, h, w, ry, speed: rr(0.3, 1.1), phase: Math.random() * Math.PI * 2 });
-    const col = new THREE.Color(cols[Math.floor(Math.random() * cols.length)]);
+    const ry = rand() * Math.PI * 2;
+    data.push({ px, py, pz, h, w, ry, speed: rr(0.3, 1.1), phase: rand() * Math.PI * 2 });
+    const col = new THREE.Color(cols[Math.floor(rand() * cols.length)]);
     _dummy.position.set(px, py, pz);
     _dummy.rotation.set(0, ry, 0);
     _dummy.scale.set(w, h, 1);
@@ -233,16 +233,16 @@ export function scatterSeagrass(count, heightFn, avoidFn = null, range = 68) {
     const px = rr(-range, range), pz = rr(-range, range);
     if (avoidFn && !avoidFn(px, pz)) continue;
     const py = heightFn(px, pz);
-    const n  = 7 + Math.floor(Math.random() * 9); // touffe dense
+    const n  = 7 + Math.floor(rand() * 9); // touffe dense
     for (let b = 0; b < n && idx < BLADES; b++) {
-      const bx = px + (Math.random() - .5) * 1.3;
-      const bz = pz + (Math.random() - .5) * 1.3;
+      const bx = px + (rand() - .5) * 1.3;
+      const bz = pz + (rand() - .5) * 1.3;
       const h  = rr(.22, .55);
       const w  = rr(.10, .20);
-      const ry = Math.random() * Math.PI * 2;
-      phaseArr[idx] = Math.random() * Math.PI * 2;
+      const ry = rand() * Math.PI * 2;
+      phaseArr[idx] = rand() * Math.PI * 2;
       speedArr[idx] = rr(.5, 1.4);
-      const col = new THREE.Color(cols[Math.floor(Math.random() * cols.length)]);
+      const col = new THREE.Color(cols[Math.floor(rand() * cols.length)]);
       _dummy.position.set(bx, py, bz);
       _dummy.rotation.set(0, ry, 0);
       _dummy.scale.set(w, h, 1);
@@ -272,15 +272,15 @@ export function scatterBubbles(spotCount, heightFn, avoidFn = null, range = 65) 
     const sx = rr(-range, range), sz = rr(-range, range);
     if (avoidFn && !avoidFn(sx, sz)) continue;
     const sy = heightFn(sx, sz);
-    const n  = 7 + Math.floor(Math.random() * 5);
+    const n  = 7 + Math.floor(rand() * 5);
     for (let b = 0; b < n && data.length < TOTAL; b++) {
       data.push({
-        sx:    sx + (Math.random() - 0.5) * 0.9,
-        sz:    sz + (Math.random() - 0.5) * 0.9,
+        sx:    sx + (rand() - 0.5) * 0.9,
+        sz:    sz + (rand() - 0.5) * 0.9,
         sy,
         speed: rr(0.03, 0.12),
         riseH: rr(3, 10),
-        phase: Math.random(),
+        phase: rand(),
         size:  rr(0.025, 0.09)
       });
     }
@@ -318,7 +318,7 @@ export function scatterPlankton(count, heightFn, avoidFn = null, range = 70) {
     positions[i * 3 + 1] = py;
     positions[i * 3 + 2] = pz;
     baseY[i]  = py;
-    phases[i] = Math.random() * Math.PI * 2;
+    phases[i] = rand() * Math.PI * 2;
     speeds[i] = rr(0.07, 0.32);
   }
 
@@ -355,21 +355,21 @@ export function scatterAmphoras(count, heightFn, avoidFn = null) {
     if (avoidFn && !avoidFn(px, pz)) continue;
     const py    = heightFn(px, pz);
     const scale = rr(0.5, 1.2);
-    const col   = new THREE.Color(stoneCols[Math.floor(Math.random() * stoneCols.length)]);
-    const roll  = Math.random();
+    const col   = new THREE.Color(stoneCols[Math.floor(rand() * stoneCols.length)]);
+    const roll  = rand();
 
     if (roll < 0.28) {
       // Couchée sur le côté
       _dummy.position.set(px, py + scale * 0.18, pz);
-      _dummy.rotation.set(Math.PI / 2 + rr(-0.4, 0.4), Math.random() * Math.PI * 2, 0);
+      _dummy.rotation.set(Math.PI / 2 + rr(-0.4, 0.4), rand() * Math.PI * 2, 0);
     } else if (roll < 0.58) {
       // Très enfouie — seul le col dépasse
       _dummy.position.set(px, py - scale * rr(0.50, 0.70), pz);
-      _dummy.rotation.set(rr(-0.30, 0.30), Math.random() * Math.PI * 2, rr(-0.30, 0.30));
+      _dummy.rotation.set(rr(-0.30, 0.30), rand() * Math.PI * 2, rr(-0.30, 0.30));
     } else {
       // Partiellement dressée, bien inclinée
       _dummy.position.set(px, py - scale * rr(0.15, 0.40), pz);
-      _dummy.rotation.set(rr(-0.40, 0.40), Math.random() * Math.PI * 2, rr(-0.40, 0.40));
+      _dummy.rotation.set(rr(-0.40, 0.40), rand() * Math.PI * 2, rr(-0.40, 0.40));
     }
     _dummy.scale.setScalar(scale);
     _dummy.updateMatrix();
@@ -404,16 +404,16 @@ export function scatterFilaments(clusterCount, heightFn, avoidFn = null) {
     const cx  = rr(-65, 65), cz = rr(-65, 65);
     if (avoidFn && !avoidFn(cx, cz)) continue;
     const cy  = heightFn(cx, cz);
-    const n   = 5 + Math.floor(Math.random() * 5);
-    const mi  = Math.floor(Math.random() * PALETTE.length); // couleur du cluster
+    const n   = 5 + Math.floor(rand() * 5);
+    const mi  = Math.floor(rand() * PALETTE.length); // couleur du cluster
 
     for (let f = 0; f < n && counts[mi] < PER; f++) {
-      const h      = Math.random() < 0.25 ? rr(2.5, 6.0) : rr(0.3, 1.8);
+      const h      = rand() < 0.25 ? rr(2.5, 6.0) : rr(0.3, 1.8);
       const spread = 0.8 + h * 0.15;
-      const ox     = (Math.random() - 0.5) * spread * 2;
-      const oz     = (Math.random() - 0.5) * spread * 2;
+      const ox     = (rand() - 0.5) * spread * 2;
+      const oz     = (rand() - 0.5) * spread * 2;
       _dummy.position.set(cx + ox, cy + h * 0.5, cz + oz);
-      _dummy.rotation.set(rr(-0.20, 0.20), Math.random() * Math.PI * 2, rr(-0.20, 0.20));
+      _dummy.rotation.set(rr(-0.20, 0.20), rand() * Math.PI * 2, rr(-0.20, 0.20));
       _dummy.scale.set(rr(0.6, 1.5), h, rr(0.6, 1.5));
       _dummy.updateMatrix();
       meshes[mi].setMatrixAt(counts[mi], _dummy.matrix);
@@ -444,7 +444,7 @@ export function scatterCorals(count, heightFn, avoidFn = null, range = 65) {
     if (avoidFn && !avoidFn(px, pz)) continue;
     const py     = heightFn(px, pz);
     const stemH  = rr(1.5, 3.5);
-    const col    = new THREE.Color(coralCols[Math.floor(Math.random() * coralCols.length)]);
+    const col    = new THREE.Color(coralCols[Math.floor(rand() * coralCols.length)]);
 
     _dummy.position.set(px, py + stemH * 0.5, pz);
     _dummy.rotation.set(0, 0, 0);
@@ -454,7 +454,7 @@ export function scatterCorals(count, heightFn, avoidFn = null, range = 65) {
     stemMesh.setColorAt(si, col);
     si++;
 
-    const branchCount = 4 + Math.floor(Math.random() * 3);
+    const branchCount = 4 + Math.floor(rand() * 3);
     for (let b = 0; b < branchCount && bi < MAX_BR; b++) {
       const bLen = rr(0.7, 1.6);
       const a    = (b / branchCount) * Math.PI * 2;
@@ -499,8 +499,8 @@ export function scatterAnemones(count, heightFn, avoidFn = null, range = 65) {
     if (avoidFn && !avoidFn(px, pz)) continue;
     const py         = heightFn(px, pz);
     const radius     = rr(0.5, 1.4);
-    const petalCount = 8 + Math.floor(Math.random() * 3);
-    const col        = new THREE.Color(anemCols[Math.floor(Math.random() * anemCols.length)]);
+    const petalCount = 8 + Math.floor(rand() * 3);
+    const col        = new THREE.Color(anemCols[Math.floor(rand() * anemCols.length)]);
 
     for (let p = 0; p < petalCount && pi < MAX_PT; p++) {
       const a = (p / petalCount) * Math.PI * 2;
@@ -661,7 +661,7 @@ export function scatterFish(schoolCount, heightFn, avoidFn = null, range = 65) {
     // (bord du lagon), un offset fixe pousserait le banc au-dessus de la
     // surface — proche du fond, l'offset doit rester proportionnellement petit.
     const cy  = seafloorY + Math.min(rr(1.5, 5), -seafloorY * 0.6);
-    const n = 8 + Math.floor(Math.random() * 9); // deux fois plus de poissons par banc
+    const n = 8 + Math.floor(rand() * 9); // deux fois plus de poissons par banc
     // Même logique de plafond pour le battement vertical : sinon un banc posé
     // en eau peu profonde ressort quand même de la surface à mi-oscillation.
     const bobCap = Math.max(0.05, -cy * 0.3);
@@ -671,15 +671,15 @@ export function scatterFish(schoolCount, heightFn, avoidFn = null, range = 65) {
       aCenter[idx * 3 + 1] = cy;
       aCenter[idx * 3 + 2] = cz;
       aRadius[idx]    = rr(2.4, 8); // banc moins serré (distance doublée)
-      aBaseAngle[idx] = Math.random() * Math.PI * 2;
-      aSpeed[idx]     = rr(.35, .85) * (Math.random() < .5 ? 1 : -1);
-      aBobPhase[idx]  = Math.random() * Math.PI * 2;
+      aBaseAngle[idx] = rand() * Math.PI * 2;
+      aSpeed[idx]     = rr(.35, .85) * (rand() < .5 ? 1 : -1);
+      aBobPhase[idx]  = rand() * Math.PI * 2;
       aBobAmp[idx]    = Math.min(rr(.15, .5), bobCap);
-      aFlapPhase[idx] = Math.random() * Math.PI * 2;
+      aFlapPhase[idx] = rand() * Math.PI * 2;
       aScale[idx]     = rr(.4, .8);
       // Couleur tirée par poisson (pas par banc) — un banc mélange plusieurs
       // couleurs au lieu d'être uniforme.
-      const col = new THREE.Color(cols[Math.floor(Math.random() * cols.length)]);
+      const col = new THREE.Color(cols[Math.floor(rand() * cols.length)]);
       bodyMesh.setColorAt(idx, col);
       tailMesh.setColorAt(idx, col);
       idx++;
@@ -734,7 +734,7 @@ export function scatterPalms(count, heightFn, avoidFn = null) {
     if (avoidFn && !avoidFn(px, pz)) continue;
     const py      = heightFn(px, pz);
     const th      = rr(4, 13);
-    const leanDir = Math.random() * Math.PI * 2;
+    const leanDir = rand() * Math.PI * 2;
     const lean    = rr(.10, .28);
 
     _dummy.position.set(px, py + th * .5, pz);
@@ -753,15 +753,15 @@ export function scatterPalms(count, heightFn, avoidFn = null) {
     // Décalage angulaire propre à chaque palmier — sans lui, la fronde n°0 de
     // chaque arbre démarre au même angle absolu et toute la palmeraie semble
     // "soufflée" dans la même direction vue d'un angle de caméra donné.
-    const treeRot = Math.random() * Math.PI * 2;
-    const frondCount = 6 + Math.floor(Math.random() * 3);
-    const col   = new THREE.Color(frondCols[Math.floor(Math.random() * frondCols.length)]);
+    const treeRot = rand() * Math.PI * 2;
+    const frondCount = 6 + Math.floor(rand() * 3);
+    const col   = new THREE.Color(frondCols[Math.floor(rand() * frondCols.length)]);
     for (let f = 0; f < frondCount && fi < FRONDS; f++) {
       const a = treeRot + (f / frondCount) * Math.PI * 2 + rr(-.28, .28); // écartement moins régulier
       // Jeune pousse (1 sur 5) : plus courte, plus dressée — sinon toutes les
       // palmes retombent avec le même angle et la couronne a l'air trop
       // "peignée"/uniforme au lieu d'un vrai bouquet de tailles/angles.
-      const isShoot = Math.random() < .2;
+      const isShoot = rand() < .2;
       const fr      = isShoot ? crown * rr(.35, .55) : crown * rr(.65, 1.3);
       const droop   = isShoot ? rr(-.55, -.2) : -1.15 + rr(-.35, .85);
       const hJitter = rr(-.15, .15) * th;
@@ -776,9 +776,9 @@ export function scatterPalms(count, heightFn, avoidFn = null) {
       fi++;
     }
 
-    const nutCount = 2 + Math.floor(Math.random() * 3);
+    const nutCount = 2 + Math.floor(rand() * 3);
     for (let n = 0; n < nutCount && ni < NUTS; n++) {
-      const a = Math.random() * Math.PI * 2;
+      const a = rand() * Math.PI * 2;
       _dummy.position.set(topX + Math.cos(a) * .3, topY - .3, topZ + Math.sin(a) * .3);
       _dummy.rotation.set(0, 0, 0);
       _dummy.scale.setScalar(rr(.16, .26));
@@ -810,15 +810,15 @@ export function scatterRocks(count, heightFn, avoidFn = null, range = 68) {
     const px = rr(-range, range), pz = rr(-range, range);
     if (avoidFn && !avoidFn(px, pz)) continue;
     const py = heightFn(px, pz);
-    const n = 1 + Math.floor(Math.random() * 3);
+    const n = 1 + Math.floor(rand() * 3);
     for (let r = 0; r < n && idx < PIECES; r++) {
       const rs = rr(.3, 1.8);
-      _dummy.position.set(px+(Math.random()-.5)*1.5, py+rs*.65, pz+(Math.random()-.5)*1.5);
-      _dummy.rotation.set(Math.random()*Math.PI, Math.random()*Math.PI, (Math.random()-.5)*.4);
+      _dummy.position.set(px+(rand()-.5)*1.5, py+rs*.65, pz+(rand()-.5)*1.5);
+      _dummy.rotation.set(rand()*Math.PI, rand()*Math.PI, (rand()-.5)*.4);
       _dummy.scale.set(rs, rs*rr(.5,.9), rs*rr(.7,1.2));
       _dummy.updateMatrix();
       mesh.setMatrixAt(idx, _dummy.matrix);
-      mesh.setColorAt(idx, new THREE.Color(rockCols[Math.floor(Math.random()*rockCols.length)]));
+      mesh.setColorAt(idx, new THREE.Color(rockCols[Math.floor(rand()*rockCols.length)]));
       idx++;
     }
   }

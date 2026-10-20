@@ -15,6 +15,7 @@ const HOVER = 11;
 let _s = null, _t = 0, _from = null, _to = null, _flash = null, _onDone = null, _raf = 0, _last = 0, _y0 = 0;
 
 export function playAbduction(onDone) {
+  if (_s) return; // déjà en cours : la radio reste à portée pendant la cinématique
   _onDone = onDone; _t = 0;
   // Appelée au clic sur « écouter » : c'est le seul moment où le navigateur accepte de capturer
   // la souris ; elle le reste jusque dans l'arène (sans manette branchée).

@@ -25,7 +25,7 @@ import { getPlayer, launchPlayer, setSurfaceFn } from '../player.js';
 import { getSfxContext, playNoise } from '../audio/sfx.js';
 import { startSnow, setSnow, updateSnow, stopSnow } from '../snow.js';
 import { LV } from '../levelIds.js';
-import { startIslandShooter, isIslandShooterActive, takePendingMission } from '../minigames/islandShooter/index.js';
+import { startIslandShooter, isIslandShooterActive, takePendingMission, disposeIslandShooter } from '../minigames/islandShooter/index.js';
 import { playTimeTravel } from '../minigames/islandShooter/timeTravel.js';
 import { returnToRadio } from '../minigames/islandShooter/radio.js';
 import { G } from '../minigames/islandShooter/state.js';
@@ -450,6 +450,7 @@ export function load() {
 }
 
 export function unload() {
+  disposeIslandShooter(); // quitté sans passer par le bilan : le mode restait actif (Tab, photo, cinématiques bloqués)
   for (const o of _decor) {
     scene.remove(o);
     o.geometry?.dispose();

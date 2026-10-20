@@ -36,14 +36,27 @@ export async function playSfxOr(name, fallback, volume = 1) {
   }
 }
 
-async function loadBuffer(name) {
-  if (_buffers[name]) return _buffers[name];
-  if (!_ctx) _ctx = new (window.AudioContext || window.webkitAudioContext)();
-  const res  = await fetch(`/audio/sfx/${name}.mp3`);
-  const data = await res.arrayBuffer();
-  const buf  = await _ctx.decodeAudioData(data);
-  _buffers[name] = buf;
-  return buf;
+// Un son absent est retenu dans _missing : sans ça, chaque déclenchement (ou chaque
+// frame pour une boucle) relançait un fetch + un décodage voué à l'échec.
+const _pending = {};
+function loadBuffer(name) {
+  if (_buffers[name]) return Promise.resolve(_buffers[name]);
+  if (_missing.has(name)) return Promise.reject(new Error(`sfx absent : ${name}`));
+  return _pending[name] ??= (async () => {
+    try {
+      if (!_ctx) _ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const res  = await fetch(`/audio/sfx/${name}.mp3`);
+      if (!res.ok) throw new Error(`sfx absent : ${name}`);
+      const buf  = await _ctx.decodeAudioData(await res.arrayBuffer());
+      _buffers[name] = buf;
+      return buf;
+    } catch (e) {
+      _missing.add(name);
+      throw e;
+    } finally {
+      delete _pending[name];
+    }
+  })();
 }
 
 // ── LIMITEUR DE RAFALES ──────────────────────────────────────────────────────

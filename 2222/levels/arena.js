@@ -19,7 +19,7 @@ import { burst } from '../minigames/railshooter/shots.js';
 import { playTone, playNoise } from '../audio/sfx.js';
 import { LV } from '../levelIds.js';
 import { isLite } from '../quality.js';
-import { startIslandShooter, isIslandShooterActive, takePendingMission } from '../minigames/islandShooter/index.js';
+import { startIslandShooter, isIslandShooterActive, takePendingMission, disposeIslandShooter } from '../minigames/islandShooter/index.js';
 import { returnToRadio } from '../minigames/islandShooter/radio.js';
 
 const R          = 40;          // rayon du terrain
@@ -538,6 +538,7 @@ export function load() {
 }
 
 export function unload() {
+  disposeIslandShooter(); // quitté sans passer par le bilan : le mode restait actif (Tab, photo, cinématiques bloqués)
   for (const o of _decor) {
     o.traverse?.(c => { if (c.geometry) c.geometry.dispose(); if (c.material) [].concat(c.material).forEach(m => m.dispose()); });
     scene.remove(o);

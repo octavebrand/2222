@@ -4,6 +4,7 @@
 // les pousse de côté (blizzard). Le fog du niveau, lui, reste à la charge du niveau.
 import * as THREE from 'three';
 import { scene } from './world.js';
+import { isLite } from './quality.js';
 
 const COUNT  = 3200;
 const RADIUS = 38;
@@ -48,18 +49,21 @@ export function startSnow(p) {
 }
 
 // density : part des flocons visibles (0-1) ; wind : u/s ; fall : vitesse de chute moyenne ; size : taille d'un flocon.
+// Mode léger : 40 % des flocons.
+function _visible() { return Math.round(COUNT * (isLite() ? 0.4 : 1) * Math.max(0, Math.min(1, _density))); }
+
 export function setSnow({ density = 0.4, windX = 1.2, windZ = 0.4, fall = 2.5, size = 0.32 }) {
   _density = density; _windX = windX; _windZ = windZ; _fall = fall;
   if (!_points) return;
   _points.material.size = size;
-  _points.geometry.setDrawRange(0, Math.round(COUNT * Math.max(0, Math.min(1, density))));
+  _points.geometry.setDrawRange(0, _visible());
 }
 
 export function updateSnow(dt, p) {
   if (!_points) return;
   _t += dt;
   const arr = _points.geometry.attributes.position.array;
-  const n = Math.round(COUNT * _density);
+  const n = _visible();
   for (let i = 0; i < n; i++) {
     const ix = i * 3, s = _speed[i];
     let x = arr[ix] + (_windX * s + Math.sin(_t * 1.3 + _phase[i]) * 0.7) * dt;
