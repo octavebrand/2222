@@ -95,7 +95,7 @@ export function placeTower(node, def) {
   mesh.position.set(node.x, 0, node.z);
   scene.add(mesh);
   const tower = { mesh, def, level: 1, branch: null, cooldown: 0, rings: [],
-                  disabledLeft: 0, boosted: 0 };
+                  disabledLeft: 0, boosted: 0, overclockLeft: 0, overclockBoost: 0, kick: 0 };
   _placed.push(tower);
   return tower;
 }
@@ -150,6 +150,49 @@ export function applySabotage(saboteurs) {
   }
 }
 
+// Capacité overclock du joueur : cadence majorée pour les tourelles dans le
+// rayon, pendant `seconds`. Relancée sur une tourelle déjà surcadencée, elle
+// garde le plus fort des deux effets plutôt que de les cumuler.
+export function overclockTowers(pos, radius, boost, seconds) {
+  const r2 = radius * radius;
+  for (const t of _placed) {
+    const dx = pos.x - t.mesh.position.x, dz = pos.z - t.mesh.position.z;
+    if (dx * dx + dz * dz > r2) continue;
+    t.overclockLeft  = Math.max(t.overclockLeft, seconds);
+    t.overclockBoost = Math.max(t.overclockBoost, boost);
+  }
+}
+
+// Anneau au sol qui montre la portée d'une capacité au moment où elle part.
+export function flashRing(at, radius, color) { _groundRing(at, radius, color); }
+
+// Aperçu de portée : anneau + disque très léger posés sur le sol, autour d'une
+// tourelle qu'on s'apprête à améliorer ou d'un nœud où l'on va poser celle qu'on
+// porte. Depuis que la portée a été réduite (elle ne couvre plus tout le
+// plateau), c'est la donnée qui décide où poser — elle doit se voir.
+let _range = null; // { group, ringMat, discMat }
+
+export function showRange(at, radius, color) {
+  if (!(radius > 0)) { hideRange(); return; }
+  if (!_range) {
+    const ringMat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthWrite: false });
+    const discMat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.12, side: THREE.DoubleSide, depthWrite: false });
+    const group = new THREE.Group();
+    group.add(new THREE.Mesh(new THREE.RingGeometry(0.965, 1, 72), ringMat));
+    group.add(new THREE.Mesh(new THREE.CircleGeometry(1, 48), discMat));
+    group.rotation.x = -Math.PI / 2;
+    scene.add(group);
+    _range = { group, ringMat, discMat };
+  }
+  _range.ringMat.color.setHex(color);
+  _range.discMat.color.setHex(color);
+  _range.group.scale.set(radius, radius, 1);
+  _range.group.position.set(at.x, 0.05, at.z);
+  _range.group.visible = true;
+}
+
+export function hideRange() { if (_range) _range.group.visible = false; }
+
 export function towerNear(pos) {
   for (const t of _placed) {
     const dx = pos.x - t.mesh.position.x, dz = pos.z - t.mesh.position.z;
@@ -168,6 +211,11 @@ export function disposeTowers() {
   });
   _placed.length = 0;
   clearBeams();
+  if (_range) {
+    scene.remove(_range.group);
+    _range.group.children.forEach(m => { m.geometry.dispose(); m.material.dispose(); });
+    _range = null;
+  }
   // Sans les tourelles, plus aucun front descendant ne passera par
   // updateTowers() pour arrêter le bourdon — quitter en pleine amplification
   // le laisserait tourner indéfiniment.
@@ -256,6 +304,16 @@ export function updateTowers(dt, enemies, onKill) {
   else            stopSfxLoop('obs-bourdon-ampli');
 
   _placed.forEach(t => {
+    // Recul au tir : la tourelle « gonfle » un instant puis revient — on voit
+    // qui tire, même quand le trait est court.
+    if (t.kick > 0) {
+      t.kick = Math.max(0, t.kick - dt * 7);
+      t.mesh.scale.setScalar(1 + 0.16 * t.kick);
+    }
+    if (t.overclockLeft > 0) {
+      t.overclockLeft -= dt;
+      if (t.overclockLeft <= 0) t.overclockBoost = 0;
+    }
     if (t.disabledLeft > 0) {           // sabotée : éteinte quelques secondes
       t.disabledLeft -= dt;
       t.mesh.visible = Math.sin(t.disabledLeft * 18) > -0.3; // grésille
@@ -268,7 +326,8 @@ export function updateTowers(dt, enemies, onKill) {
     const st     = towerStats(t.def, t.level, t.branch);
     const target = _pickTarget(t, st, enemies);
     if (!target) return;
-    t.cooldown = 1 / st.fireRate;
+    t.cooldown = 1 / (st.fireRate * (1 + t.overclockBoost));
+    t.kick = 1;
 
     // Le Brouilleur ne blesse pas : il arrose tout ce qui est à portée. C'est ce
     // qui en fait une tourelle de contrôle et non un tir de plus.
@@ -323,6 +382,7 @@ export function updateTowers(dt, enemies, onKill) {
     for (const { e, mult } of hit) {
       // Le bouclier du Porteur réduit les dégâts de ses voisins tant qu'il vit.
       e.hp -= st.damage * mult * (1 + t.boosted) * (1 - (e.shielded ?? 0));
+      e.flash = 0.09;
       if (e.hp <= 0) { e.alive = false; onKill(e); }
     }
   });

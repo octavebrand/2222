@@ -30,7 +30,13 @@ export function buildPath(pts) {
 }
 
 // Analytical oval: two straights of length L connected by two semicircles of radius R.
-export function buildOvalPts(L = 120, R = 22, res = 4) {
+// R=27 (était 22, 30/09) : à R=22 le taux de virage max du joueur
+// (TURN_RATE/(1+speed*TURN_SPEED_K) dans runner/index.js) devenait
+// mathématiquement insuffisant pour suivre la courbure dès ~38 u/s — sous
+// SPEED_MAX de base (42), donc TOUJOURS obligé de ralentir en virage même en
+// jouant bien. R=27 repousse ce seuil à ~44 u/s, au-dessus du plafond de
+// base. Cf ROAD_W élargi en parallèle dans track.js pour la marge restante.
+export function buildOvalPts(L = 120, R = 27, res = 4) {
   const pts = [];
   const nS  = Math.round(L * res);
   const nT  = Math.round(Math.PI * R * res);
@@ -103,4 +109,159 @@ export function buildForestPts() {
   ];
   const ctrl = raw.map(([x, y, z]) => new THREE.Vector3(x, y, z));
   return new THREE.CatmullRomCurve3(ctrl, true, 'centripetal').getPoints(3000);
+}
+
+// Circuit désert : boucle de dunes, 3 crêtes servent de rampe de lancement
+// automatique (cf RAMP_FRACS dans track5.js — mêmes fractions de tracé).
+export function buildDesertPts() {
+  const raw = [
+    [  90, 0, -150],  // start/finish
+    [  55, 2, -195],
+    [   5, 9, -210],  // crête dune 1
+    [ -35, 2, -185],
+    [ -75, 0, -135],
+    [-100, 1,  -75],
+    [ -85, 8,  -15],  // crête dune 2
+    [ -45, 2,   30],
+    [   5, 0,   48],
+    [  55, 2,   30],
+    [  95, 9,  -15],  // crête dune 3
+    [ 115, 3,  -70],
+    [ 108, 0, -120],
+  ];
+  const ctrl = raw.map(([x, y, z]) => new THREE.Vector3(x, y, z));
+  return new THREE.CatmullRomCurve3(ctrl, true, 'centripetal').getPoints(1400);
+}
+
+// Circuit Madère : col de montagne en lacets. Segments droits + arcs de rayon
+// exact (≥ 27 partout, cf buildOvalPts) plutôt qu'une spline : un Catmull-Rom
+// rogne les épingles et ferait descendre le rayon sous le seuil suivable à
+// SPEED_MAX. Convention de cap θ : direction = (sin θ, cos θ) en (x, z) ;
+// virage à gauche = θ croissant.
+// Pseudo-segments : ['mark', nom] note l'abscisse courante (repère pour le
+// profil d'altitude et le décor), ['crest', hauteur] pose une bosse de crête
+// (le moteur y déclenche un lancement, cf checkCrestLaunch dans track6.js).
+// Double S de ±40° à R27 : 139 m de corde, ±12,6 m d'amplitude, cap et
+// décalage latéral rendus à zéro — remplace une droite de 140 m sans toucher
+// à la géométrie des lacets autour.
+const _dS = (a, R) => [['a', a, R], ['a', -2 * a, R], ['a', a, R], ['a', -a, R], ['a', 2 * a, R], ['a', -a, R]];
+const _MAD_SEGS = [
+  ['mark', 'start'], ['s', 60],
+  ['a', 90, 30],
+  ['mark', 'zig1'], ['s', 0.6], ..._dS(40, 27), ['s', 0.6],
+  ['a', -180, 30],
+  ['mark', 'zig2'], ['s', 140],
+  // Épingle qui se referme : R55 puis R27. Le décalage latéral (68 m) fixe
+  // l'écart entre zig2 et zig3.
+  ['mark', 'hp2'], ['a', 60, 55], ['a', 120, 27],
+  ['mark', 'zig3'], ['s', 0.6], ..._dS(-40, 27), ['s', 0.6],
+  ['a', -180, 30],
+  // Crête aveugle 48 m avant un virage à R27 : on retombe dedans.
+  ['mark', 'zig4'], ['s', 202], ['crest', 2.6], ['s', 48],
+  ['mark', 'desc'], ['a', -90, 27], ['s', 20],
+  ['a', -60, 35], ['a', 120, 35], ['crest', 1.6], ['a', -120, 35], ['crest', 1.6], ['a', 120, 35], ['a', -60, 35],
+  ['mark', 'approach'],
+];
+// Retour au départ : la fin de la descente (cap sud) fixe la longueur des deux
+// droites finales pour que la boucle se referme exactement.
+const _MAD_START = [70, 20, Math.PI];
+// [repère, décalage (m), altitude (m)] — interpolé linéairement puis lissé.
+const _MAD_PROFILE = [
+  ['start', 0, 0], ['zig1', 0, 0], ['zig2', 0, 15], ['hp2', 0, 24], ['zig3', 0, 28],
+  ['zig4', 0, 40], ['zig4', 202, 46], ['desc', 0, 45.2], ['desc', 25, 44.8],
+  ['approach', 0, 6], ['approach', 85, 0],
+];
+
+function _madWalk(segs, st) {
+  let [x, z, th] = st, s = 0;
+  const xz = [], marks = {}, crests = [];
+  for (const g of segs) {
+    if (g[0] === 'mark') { marks[g[1]] = s; continue; }
+    if (g[0] === 'crest') { crests.push({ s, h: g[1] }); continue; }
+    if (g[0] === 's') {
+      const n = Math.max(1, Math.round(g[1]));
+      for (let i = 0; i < n; i++) { xz.push([x, z]); x += Math.sin(th) * g[1] / n; z += Math.cos(th) * g[1] / n; }
+      s += g[1];
+    } else {
+      const R = g[2], d = g[1] * Math.PI / 180, k = Math.sign(d) / R;
+      const n = Math.max(2, Math.round(Math.abs(d) * R));
+      const x0 = x, z0 = z, t0 = th;
+      for (let i = 0; i < n; i++) {
+        const t = t0 + d * i / n;
+        xz.push([x0 + (Math.cos(t0) - Math.cos(t)) / k, z0 + (Math.sin(t) - Math.sin(t0)) / k]);
+      }
+      th = t0 + d;
+      x = x0 + (Math.cos(t0) - Math.cos(th)) / k;
+      z = z0 + (Math.sin(th) - Math.sin(t0)) / k;
+      s += Math.abs(d) * R;
+    }
+  }
+  return { xz, marks, crests, end: [x, z, th], s };
+}
+
+export function buildMaderePts() {
+  const main = _madWalk(_MAD_SEGS, _MAD_START);
+  const [xe, ze] = main.end;
+  const tail = [['a', -90, 30], ['s', xe - 130], ['a', -90, 30], ['s', ze - 20]];
+  const rest = _madWalk(tail, main.end);
+  const xz = main.xz.concat(rest.xz);
+  const marks = main.marks, crests = main.crests;
+
+  const N = xz.length;
+  // Abscisse planaire réelle de chaque point (les segments ne tombent pas
+  // tous sur un pas de 1 m exact).
+  const s = new Float32Array(N);
+  for (let i = 1; i < N; i++) s[i] = s[i - 1] + Math.hypot(xz[i][0] - xz[i - 1][0], xz[i][1] - xz[i - 1][1]);
+
+  const prof = _MAD_PROFILE.map(([m, off, y]) => [marks[m] + off, y]);
+  const interp = (q) => {
+    for (let k = 1; k < prof.length; k++) {
+      if (q <= prof[k][0] || k === prof.length - 1) {
+        const [a, ya] = prof[k - 1], [b, yb] = prof[k];
+        return ya + (yb - ya) * Math.min(1, Math.max(0, (q - a) / (b - a)));
+      }
+    }
+    return 0;
+  };
+  let y = Float32Array.from(s, interp);
+  // Deux passes de moyenne glissante (±40 m, bords bouclés) : arrondit les
+  // cassures de pente sans écraser la hauteur du col.
+  for (let pass = 0; pass < 2; pass++) {
+    const out = new Float32Array(N);
+    for (let i = 0; i < N; i++) {
+      let acc = 0;
+      for (let o = -40; o <= 40; o++) acc += y[(i + o + N) % N];
+      out[i] = acc / 81;
+    }
+    y = out;
+  }
+  const crestIdx = [];
+  for (const c of crests) {
+    let best = 0;
+    for (let i = 1; i < N; i++) if (Math.abs(s[i] - c.s) < Math.abs(s[best] - c.s)) best = i;
+    crestIdx.push(best);
+    for (let i = 0; i < N; i++) {
+      const dd = s[i] - s[best];
+      y[i] += c.h * Math.exp(-(dd * dd) / (2 * 8 * 8));
+    }
+  }
+  const planarLen = s[N - 1] + Math.hypot(xz[0][0] - xz[N - 1][0], xz[0][1] - xz[N - 1][1]);
+  return { pts: xz.map(([px, pz], i) => new THREE.Vector3(px, y[i], pz)), crestIdx, marks, planarLen };
+}
+
+// Circuit Espace : boucle flottante, deux longues lignes droites pour viser.
+// Vérifié hors jeu : rayon mini ≈ 32 (> 27, cf buildOvalPts), ≥ 74u entre deux
+// tronçons non voisins. Altitude en deux houles par tour — sans effet sur la
+// vitesse (la pente ne joue que sur Madère), c'est la caméra qui la fait sentir.
+export function buildSpacePts() {
+  const raw = [
+    [-117, -117], [-117,   65], [-104,  169], [ -52,  234], [  39,  247],
+    [ 104,  195], [ 111,  104], [  65,   39], [  91,  -52], [ 143, -117],
+    [ 130, -208], [  52, -247], [ -39, -234],
+  ];
+  const ctrl = raw.map(([x, z]) => new THREE.Vector3(x, 0, z));
+  const pts  = new THREE.CatmullRomCurve3(ctrl, true, 'centripetal').getPoints(1600);
+  const n    = pts.length;
+  pts.forEach((p, i) => { p.y = 7 - 6 * Math.cos(i / n * Math.PI * 4); });
+  return pts;
 }

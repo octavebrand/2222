@@ -7,17 +7,26 @@ import { save, isExplorationMode } from './saveManager.js';
 import { audioManager } from './audio/AudioManager.js';
 import { getCircuit } from './minigames/runner/circuits.js';
 import { cueManager }   from './audio/CueManager.js';
-import * as level1  from './levels/level1.js';
-import * as level2  from './levels/level2.js';
-import * as level3  from './levels/level3.js';
-import * as level4  from './levels/level4.js';
-import * as level5  from './levels/level5.js';
-import * as level6  from './levels/level6.js';
-import * as level8         from './levels/level8.js';
-import * as level9         from './levels/level9.js';
+import { LV, STORY_ORDER } from './levelIds.js';
+import * as forest  from './levels/forest.js';
+import * as ocean   from './levels/ocean.js';
+import * as mountains from './levels/mountains.js';
+import * as space   from './levels/space.js';
+import * as desert  from './levels/desert.js';
+import * as city    from './levels/city.js';
+import * as island  from './levels/island.js';
+import * as cave           from './levels/cave.js';
 import * as levelAntenna   from './levels/levelAntenna.js';
 import * as levelRestaurant from './levels/levelRestaurant.js';
+import * as arena           from './levels/arena.js';
+import * as glacier         from './levels/glacier.js';
+
+// Glob plutôt qu'un import() à chemin variable : Vite n'embarque pas un import
+// marqué @vite-ignore, les cues manquaient donc en prod (404 → HTML → plus de musique).
+// Slug absent du glob → TypeError, avalée par les catch des sites d'appel.
+export const CUE_MODULES = import.meta.glob('./audio/cues/*.js');
 import * as runner        from './minigames/runner/index.js';
+import { exitPhotoMode } from './minigames/photo.js';
 
 export let activeHeightFn = H;
 function setHeightFn(fn) { activeHeightFn = fn ?? H; }
@@ -32,35 +41,36 @@ export let activeBoundCZ    = 0;
 export let activeBoundR     = BOUND;
 export let activeBoundShape = 'square';
 
-// level2↔level4 inversés (index 1=méduses, 3=espace) ; level5↔level6 inversés (index 4=piscine, 5=ville)
-// index 6 = level9 (île déserte) ; index 9 = antenne (hub narratif)
-// index 10 = restaurant des droids (accès via porte dans level5) — pas de
-// portail dans la chaîne principale (cf portals.js). Le "minijeu" vue de haut
-// n'est pas un niveau à part : l'Hôte du restaurant recharge juste level5
-// (index 5) avec la caméra basculée en mode GTA (cf level5.js/enterGtaView).
-const LEVELS = [level1, level4, level3, level2, level6, level5, level9, runner, level8, levelAntenna, levelRestaurant];
+// Ordre = index de LV (levelIds.js) — les deux doivent rester alignés.
+// Restaurant des droids : accès via porte dans city.js — pas de portail dans la
+// chaîne principale (cf portals.js). Le "minijeu" vue de haut n'est pas un niveau
+// à part : l'Hôte du restaurant recharge juste city.js avec la caméra basculée
+// en mode GTA (cf city.js/enterGtaView).
+const LEVELS = [forest, ocean, mountains, space, desert, city, island, runner, cave, levelAntenna, levelRestaurant, arena, glacier];
 
 setLevelCallbacks(
   () => loadLevel((currentLevel + 1) % LEVELS.length),
   () => loadLevel((currentLevel - 1 + LEVELS.length) % LEVELS.length)
 );
 
-// Audio — slug par level, indépendant de l'index (ajouter/réordonner les levels sans casser les noms)
-// null = pas de musique pour ce level. Exporté : le jukebox de chaque level s'en
-// sert pour retrouver la piste "par défaut" sans dupliquer la table.
+// Audio — slug par level = nom du mp3 (public/audio/) et du fichier de cues
+// (audio/cues/). null = pas de musique pour ce level. Exporté : le jukebox de
+// chaque level s'en sert pour retrouver la piste "par défaut" sans dupliquer la table.
 export function getAudioSlug(index) {
   const AUDIO_SLUG = [
-    'level1',        // 0 — level1  forêt/lobby
-    'level4',        // 1 — level4  méduses (swap)
-    'level3',        // 2 — level3  Madère
-    'level2',        // 3 — level2  espace (swap)
-    'level6',        // 4 — level6  piscine (swap)
-    'level5',        // 5 — level5  ville (swap)
-    'level9',        // 6 — level9  île déserte
-    getCircuit(window._runnerCircuit ?? 0).audio,  // 7 — runner
-    null,            // 8 — level8  caverne d'Ali Baba
-    'levelAntenna',  // 9 — antenne
-    null,            // 10 — restaurant des droids (pas de musique pour l'instant)
+    'forest',        // FOREST
+    'ocean',         // OCEAN
+    'mountains',     // MOUNTAINS
+    'space',         // SPACE
+    'desert',        // DESERT
+    'city',          // CITY
+    'island',        // ISLAND
+    getCircuit(window._runnerCircuit ?? 0).audio,  // RUNNER
+    null,            // CAVE
+    'antenna',       // ANTENNA
+    null,            // RESTAURANT (pas de musique pour l'instant)
+    null,            // ARENA (le mode de tir lance sa propre musique)
+    null,            // GLACIER (idem)
   ];
   return AUDIO_SLUG[index];
 }
@@ -68,8 +78,9 @@ export function getAudioSlug(index) {
 export let currentLevel = 0;
 let currentModule       = null;
 let _loading            = false;
-let _lastMainLevel      = 0;  // dernier niveau principal (0-5) visité — pour le portail runner lobby
+let _lastMainLevel      = LV.FOREST;  // dernier niveau principal (FOREST..ISLAND) visité — pour le portail runner lobby
 export function getLastMainLevel() { return _lastMainLevel; }
+export function isLevelLoading()   { return _loading; }
 
 const fadeEl = document.getElementById('fade-overlay');
 
@@ -96,8 +107,9 @@ export async function loadLevel(index) {
     fadeIn();
     await wait(650);
 
+    exitPhotoMode(); // vue FPS forcée : le runner et les autres caméras ne doivent pas en hériter
     if (currentModule) {
-      if (currentLevel <= 6) _lastMainLevel = currentLevel;
+      if (STORY_ORDER.includes(currentLevel)) _lastMainLevel = currentLevel;
       currentModule.unload(scene);
       npcs.length = 0;
       clearStairColliders();
@@ -114,23 +126,25 @@ export async function loadLevel(index) {
     currentModule.load(scene);
     applyAtmosphere(currentModule.atmosphere);
     if (upgrades.wireframe === 2) setWireframe(true);
-    setPortalsVisible(index !== 7 && index !== 8 && index !== 9 && index !== 10);
+    setPortalsVisible(index !== LV.RUNNER && index !== LV.CAVE && index !== LV.ANTENNA && index !== LV.RESTAURANT && index !== LV.ARENA && index !== LV.GLACIER);
     setActiveLevel(currentLevel, _lastMainLevel);
 
     const player = getPlayer();
-    player.position.set(0, activeHeightFn(0, 0), 0);
+    const sp = currentModule.spawnPoint ?? { x: 0, z: 0 };
+    player.position.set(sp.x, activeHeightFn(sp.x, sp.z), sp.z);
     snapCamera(currentModule.spawnFacing ?? 0);
 
     audioManager.stop();
     const slug = getAudioSlug(index);
     if (slug) {
       try {
-        const { track } = await import(/* @vite-ignore */ `./audio/cues/${slug}.js`);
+        const { track } = await CUE_MODULES[`./audio/cues/${slug}.js`]();
         cueManager.loadTrack(track);
         // Plafond de patience : load() avale ses propres erreurs, mais une
         // promesse qui ne se résout jamais (fetch suspendu, decode bloqué)
         // laisserait _loading à true et figerait le jeu dans ce niveau.
-        await Promise.race([audioManager.load(track.file), wait(AUDIO_LOAD_TIMEOUT)]);
+        await Promise.race([audioManager.load(track.playlist ?? track.file), wait(AUDIO_LOAD_TIMEOUT)]);
+        audioManager.setVolume(track.volume ?? 1);
         audioManager.play();
       } catch (e) {
         // Fichier audio ou cues manquants — le jeu continue sans son

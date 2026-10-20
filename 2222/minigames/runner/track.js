@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { scene } from '../../world.js';
 import { buildPath, buildOvalPts } from './path.js';
 
-export const ROAD_W    = 12;
+export const ROAD_W    = 16; // était 12 (30/09, "plus arcade") — plus de marge en virage, cf path.js buildOvalPts
 export const ROAD_HALF = ROAD_W / 2 - 0.7;
 export let   circuitPath = null;
 

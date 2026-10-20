@@ -2,7 +2,7 @@
 // - le MOMENT dans la journée vient du soleil VISIBLE (sky.js/dayTime) : c'est
 //   le seul indice donné au joueur, qui peut donc apprendre l'heure d'un
 //   événement en observant le ciel. `getDayPhase()` de worldClock ne
-//   conviendrait pas — worldTime est désynchronisé du soleil (level6
+//   conviendrait pas — worldTime est désynchronisé du soleil (desert
 //   repositionne dayTime à son chargement), l'événement tomberait à une heure
 //   apparente aléatoire.
 // - le JOUR vient de l'horloge globale (worldClock) : invisible, il avance
@@ -11,6 +11,7 @@
 // couper par un changement de jour. À revoir si ça se voit en jeu.
 import { dayTime, CYCLE } from './sky.js';
 import { getWorldDay } from './worldClock.js';
+import { LV } from './levelIds.js';
 
 function _phase() { return (dayTime % CYCLE) / CYCLE; }
 
@@ -41,10 +42,10 @@ const EVENTS = {
   // pas un rendez-vous à guetter seconde par seconde. sporeRain tombant tous
   // les jours, une fenêtre weatherRain finira toujours par en chevaucher une —
   // des spores qui tombent sous une vraie pluie, tant mieux.
-  // Pour les niveaux à soleil mobile (level1, level6, level9).
+  // Pour les niveaux à soleil mobile (desert, island).
   weatherRain: { ...RAIN_DAYS, from: 0.15, to: 0.65 },
 
-  // Même pluie, pour level5 (ville) — dont le ciel est figé en permanence au
+  // Même pluie, pour city (ville) — dont le ciel est figé en permanence au
   // crépuscule (lockDayTime(DUSK_TIME) dans son load(), DUSK_TIME = 0.71×CYCLE,
   // jamais libéré tant qu'on y est). Une fenêtre normale ne matcherait jamais :
   // celle-ci n'a besoin que d'englober 0.71, sa largeur n'a pas de sens ici —
@@ -54,11 +55,11 @@ const EVENTS = {
   weatherRainDusk: { ...RAIN_DAYS, from: 0.69, to: 0.73 },
 };
 
-// Niveaux où rain.js peut être piloté par le calendrier — Madère (LEVELS[2])
+// Niveaux où rain.js peut être piloté par le calendrier — Madère
 // n'en fait partie : sa pluie est permanente, gérée dans son propre
 // load()/unload(), sans lien avec le calendrier ni avec le parapluie magique.
-const WEATHER_LEVELS      = new Set([0, 4, 6]); // level1, level6, level9 — soleil mobile
-const WEATHER_DUSK_LEVELS = new Set([5]);       // level5 (ville) — soleil figé, cf weatherRainDusk
+const WEATHER_LEVELS      = new Set([LV.DESERT, LV.ISLAND]); // soleil mobile — forest suit sa musique, cf getMusicRainTrack
+const WEATHER_DUSK_LEVELS = new Set([LV.CITY]); // soleil figé, cf weatherRainDusk
 
 // Quel événement pluie s'applique à ce niveau, ou null si aucun. Point d'entrée
 // unique pour main.js (déclenchement) ET shop.js (le parapluie ne fait rien
@@ -69,18 +70,25 @@ export function getRainEventForLevel(levelIndex) {
   return null;
 }
 
-// Madère (LEVELS[2], level3.js) — pluie PERMANENTE, démarrée/arrêtée par son
+// Forêt — pas de calendrier : il pleut pendant forest-2.mp3, le morceau
+// « pluie » de sa playlist (forest.mp3 ne colle pas à la pluie). La playlist
+// alterne les deux, donc il pleut environ une fois sur deux. main.js pose une
+// bruine sur les premières/dernières secondes du morceau, en transition.
+const MUSIC_RAIN = { [LV.FOREST]: '/audio/forest-2.mp3' };
+export function getMusicRainTrack(levelIndex) { return MUSIC_RAIN[levelIndex] ?? null; }
+
+// Madère (mountains.js) — pluie PERMANENTE, démarrée/arrêtée par son
 // propre load()/unload(), jamais par le calendrier. Le parapluie peut quand
 // même y agir (un de ses intérêts : c'est le seul endroit où l'arrêter) —
 // exposé séparément de getRainEventForLevel() puisque ce n'est pas un
 // événement calendaire.
-const MADERE_LEVEL_INDEX = 2;
-export function hasPermanentRain(levelIndex) { return levelIndex === MADERE_LEVEL_INDEX; }
+export function hasPermanentRain(levelIndex) { return levelIndex === LV.MOUNTAINS; }
 
 // Le parapluie n'a d'effet que là où il y a une pluie à inverser — un
-// événement calendaire, ou la pluie permanente de Madère.
+// événement calendaire, la pluie musicale de la forêt, ou la pluie permanente de Madère.
 export function isUmbrellaEligible(levelIndex) {
-  return getRainEventForLevel(levelIndex) !== null || hasPermanentRain(levelIndex);
+  return getRainEventForLevel(levelIndex) !== null || getMusicRainTrack(levelIndex) !== null
+      || hasPermanentRain(levelIndex);
 }
 
 export function isEventActive(id) {

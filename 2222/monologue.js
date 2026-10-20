@@ -109,7 +109,10 @@ const _seen = new Set();
 export function getSeenMonologues()     { return [..._seen]; }
 export function initSeenMonologues(arr) { _seen.clear(); for (const k of arr ?? []) _seen.add(k); }
 
+export function isMonologueShowing() { return _busy || _queue.length > 0; }
+
 export function triggerMonologue(text, key) {
+  if (!text) return; // texte vidé dans dialogues/ = pas de monologue (sinon « undefined » à l'écran)
   if (key) {
     if (_seen.has(key)) return;
     _seen.add(key);
@@ -169,3 +172,7 @@ export function updateMonologue(dt) {
   _show(_ambientPool[idx]);
   _ambientTimer = _randomInterval();
 }
+
+// Réutilisés par transmissionScreen.js : les répliques de la sonde y gardent la
+// même voix que les monologues en jeu.
+export { _playVoice as playMonologueVoice, _fadeVoice as fadeMonologueVoice };

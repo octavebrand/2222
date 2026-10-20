@@ -24,16 +24,17 @@ Elles ont été tranchées en R&D et ne doivent pas être réintroduites autreme
 
 ## Plateau
 
-La plaza est un réseau : 10 rayons × 4 anneaux. Les ennemis suivent les lignes, jamais la ligne droite.
+La plaza est un réseau : 10 rayons × 5 anneaux. Les ennemis suivent les lignes, jamais la ligne droite.
 
 | Anneau | Rayon | Rôle |
 |---|---|---|
-| extérieur | 21,75 | portes de spawn (stèles, à retravailler en portes) |
-| intermédiaire haut | 15,75 | nœuds de pose |
-| intermédiaire bas | 10,75 | nœuds de pose |
+| extérieur | 27,75 | portes de spawn (stèles) |
+| pose extérieure | 21,75 | nœuds de pose (ajouté le 2026-09-27, ancien anneau des portes) |
+| pose médiane | 15,75 | nœuds de pose |
+| pose intérieure | 10,75 | nœuds de pose |
 | intérieur | 5,75 | réservé, collé au socle du mât |
 
-20 nœuds au total, 10 par anneau de pose. Centre = la base à défendre.
+30 nœuds au total, 10 par anneau de pose. Centre = la base à défendre.
 
 **Itinéraires** : tirés au début de chaque partie, fixes ensuite. Un itinéraire part d'une porte, descend son rayon, peut faire un détour d'un ou deux segments le long d'un anneau, puis reprend un rayon vers le centre. 2 à 4 par partie. Deux itinéraires ne partagent jamais le même tronçon final, sinon un unique carrefour intérieur couvre tout et la décision disparaît.
 
@@ -74,7 +75,21 @@ Amélioration : se placer à côté et appuyer sur E. Le niveau se lit à des an
 
 Le Nerveux (accélère à chaque coup reçu) est en réserve pour les rangs élevés.
 
-Les PV d'un type valent `waveEnemyHP(rang, vague) × hpMul` : la difficulté ne monte que d'un seul endroit. Un nouveau type apparaît toujours **seul dans sa vague d'introduction** (Parasite vague 1, Bruit vague 2, Écho vague 3) avant d'être mélangé — jamais deux nouveautés à la fois. Les fragments d'Écho repartent du point où le parent est tombé, avec 40 % de ses PV, et ne se scindent plus.
+Les PV d'un type valent `waveEnemyHP(rang, vague) × hpMul` : la difficulté ne monte que d'un seul endroit. Les fragments d'Écho repartent du point où le parent est tombé, avec 40 % de ses PV, et ne se scindent plus.
+
+**Progression de découverte (depuis le 2026-09-28)** — deux nouveaux ennemis par zone, et on maîtrise un duo jusqu'à une épreuve avant d'en voir un troisième :
+
+| Rangs | Zone | Ennemis | Itinéraires |
+|---|---|---|---|
+| 1-3 | Antenne | Parasite + Bruit | 2 |
+| **4** | Antenne | **épreuve** (mêmes ennemis, PV ×1,45) | 3 |
+| 5-7 | Matrice | + Écho (5), + Porteur (7) | 3 |
+| **8** | Matrice | **épreuve** | 4 |
+| 9-11 | Éclipse | + Spectre (9), + Saboteur (11) | 4 |
+| **12** | Éclipse | **épreuve** | 4 |
+| 13+ | Éclipse | tous, une épreuve tous les 4 rangs | 4 |
+
+Vague 1 = toujours la reconnaissance (Parasites, un par itinéraire). Un nouveau type arrive **seul en vague 2 du rang qui le présente — une seule fois dans toute la progression**, puis il est toujours mélangé (avant, sa vague solo revenait à chaque rang, même longtemps après l'avoir appris).
 
 Chaque type a son pool `InstancedMesh` : les formes diffèrent, une seule ne peut pas les porter.
 
@@ -126,6 +141,21 @@ Trois affordances qui ne coûtent rien à un TD classique mais que SOFTBODY peut
 - **Vue d'ensemble — touche C maintenue.** La caméra s'élève le temps qu'on la tient, **sans figer le personnage** : on peut marcher en regardant de haut. Elle réutilise les surcharges de `player.js` (`setCamPhi` / `setPhiRangeOverride` / `setCamDistOverride`), les mêmes que la vue de ville, et rend au joueur l'angle exact qu'il avait au relâchement grâce à `getCamPhi()`. Sans elle, l'annonce des portes ne sert à rien : au sol on ne voit qu'un secteur de la plaza.
 - **Sonar — touche Q.** Révèle 3,5 s les tronçons **déjà empruntés** par un ennemi, et seulement ceux à moins de 16 unités du joueur. Jamais ce qui va venir : c'est un rattrapage pour qui a oublié, pas un remplacement de la mémoire. Recharge de 22 s, **non consommée si rien n'est révélé** — un tir dans le vide ne punit pas.
 - **Loot.** 16 % des ennemis tués laissent une gemme dorée : du signal (fréquent) ou de la data (rare). Elle clignote de plus en plus vite et disparaît au bout de 8 s. Comme les ennemis meurent le long des itinéraires, ramasser oblige à circuler ; camper au mât coûte du signal.
+
+### Contrôles
+
+| Action | Clavier | Manette |
+|---|---|---|
+| Se déplacer / caméra | ZQSD-WASD / souris | stick gauche / stick droit |
+| Poser, améliorer (à côté d'un nœud ou d'une tourelle) | E | Rond (B) |
+| Lancer ou appeler la vague (bref) · pause (maintenu) | Espace | Croix (A) |
+| Sonar | Q | Triangle (Y) |
+| Vue d'ensemble (maintenue) | C | R1 |
+| Capacités, emplacements 1 à 4 | 1 2 3 4 (`&é"'` en AZERTY) ou pavé numérique | croix directionnelle ↑ → ↓ ← |
+| Quitter la partie | Tab | Start |
+| Menus (antenne, Observatoire, choix de voie) | souris | croix/stick pour se déplacer, Croix valider, Rond retour/fermer |
+
+Côté manette, les boutons **rejouent les touches du clavier** (`index.js/_pollGamepad` pour Croix/R1/croix directionnelle, `player.js` pour Rond/Triangle/Start) plutôt que de dupliquer la logique. Un appui déjà consommé par un menu manette ouvert n'est pas relayé (`isGamepadMenuActive`) : sinon valider un choix de voie avec Croix lançait aussi la vague. Les menus de l'antenne sont déclarés dans `player.js/_GP_MENUS` (ajoutés le 2026-09-28 : ils n'y étaient pas, d'où « la manette ne marche pas dans le menu antenne ») ; Rond n'y envoie plus de « E », qui rouvrait aussitôt le menu qu'on venait de fermer.
 
 ## Design visuel
 
@@ -352,6 +382,15 @@ Format court, décodé une fois puis rejoué en buffer (voir `2222/audio/sfx.js`
 | Sonar : rien à montrer | `VEILLEE.sonarNothing` | `obs-sonar-vide` | Un retour "vide", pas un échec |
 | Sonar : en recharge | `VEILLEE.sonarRecharging` | `obs-refus` ✅ câblé | Réutilise le refus des tourelles, même famille de sens |
 | Vue d'ensemble (C) | maintien/relâchement de la touche | `obs-vue-ensemble` | Un whoosh d'entrée/sortie de la vue surélevée |
+| Capacité impulse | touche de l'emplacement | `obs-impulse` câblé, fichier à produire | Onde de choc qui part du joueur |
+| Capacité freeze | touche de l'emplacement | `obs-freeze` câblé, fichier à produire | Gel net, cristallin |
+| Capacité overclock | touche de l'emplacement | `obs-overclock` câblé, fichier à produire | Montée en régime électrique |
+| Capacité cashflow | touche de l'emplacement | `obs-cashflow` câblé, fichier à produire | Caisse enregistreuse / pluie de pièces, ~10 s d'effet |
+| Boss : annonce à la porte | remplace l'annonce normale pour un boss | `obs-boss-annonce` câblé, fichier à produire | Grave, menaçant, nettement plus lourd que `obs-porte-annonce` |
+| Boss : Fragment lâché | 1 chance sur 2 à la mort d'un boss | `obs-fragment-drop` câblé, fichier à produire | Cristallin, précieux — distinct de `obs-loot-drop` |
+| Fragment ramassé | `VEILLEE.lootFragment` | `obs-loot-fragment` câblé, fichier à produire | Récompense rare, plus marquante que le signal |
+| Fin de vague tenue | `VEILLEE.waveCleared` | `obs-vague-tenue` câblé, fichier à produire | Petite fanfare, distincte de `obs-victoire` (fin de partie) |
+| Capacité en recharge | `VEILLEE.abilityRecharging` | `obs-refus` ✅ câblé | Même refus que « signal insuffisant ». Volontairement AUCUN son quand une capacité redevient prête (choix du joueur : sinon trop facile) |
 
 ---
 
@@ -430,7 +469,7 @@ Vérifié en jeu : rang 1 → `170,238,255` (cyan), rang 7 → `110,255,140` (ve
 
 **Le sol restait bleu foncé en Matrice malgré `setPlazaGroundColor`.** La plaza a deux surfaces distinctes empilées : les fins anneaux décoratifs de `_buildPlaza` (`_groundMat`, déjà retintés) et le grand cylindre `_floor` posé dessous (`topMat`/`sideMat`), qui est la surface réellement dominante à l'écran et n'était jamais touchée. `setPlazaGroundColor` retinte maintenant les trois matériaux d'un coup (`_groundMat`, `_floorTopMat`, `_floorSideMat`, ces deux derniers désormais conservés en variables de module comme `_floor` l'est déjà).
 
-**Sol « vertex » en zone Éclipse.** Nouvelle fonction `setPlazaWireframe(on)`, qui bascule `.wireframe` sur ces trois mêmes matériaux — volontairement distincte du wireframe global de `world.js` (`setWireframe`, qui recolore toute la scène) et du shader spirale de `level5.js` (`vortexFloor`) : ici seul le sol de la plaza Observatoire passe en fil de fer, rien d'autre dans la scène.
+**Sol « vertex » en zone Éclipse.** Nouvelle fonction `setPlazaWireframe(on)`, qui bascule `.wireframe` sur ces trois mêmes matériaux — volontairement distincte du wireframe global de `world.js` (`setWireframe`, qui recolore toute la scène) et du shader spirale de `city.js` (`vortexFloor`) : ici seul le sol de la plaza Observatoire passe en fil de fer, rien d'autre dans la scène.
 
 **Ciel et étoiles reteintables par zone.** `setStarsColor(hex)` retinte le nuage de points du champ d'étoiles. `setSkyOverride(hex)` remplace les trois couleurs du dégradé de ciel (`skyMat.uniforms.topColor/midColor/botColor`) par une teinte plate quand `hex` n'est pas `null`, et restaure le dégradé d'origine sinon — c'est ce qui donne à la Matrice son ciel noir uni plutôt que le dégradé bleu nuit habituel.
 
@@ -442,7 +481,7 @@ Vérifié en jeu par inspection directe des matériaux (pas seulement visuelle, 
 
 ## Zones, suite : vrai vortex violet, antenne en fil de fer teinté, menu en colonnes
 
-**Le sol Éclipse n'était pas le vortex du shop.** La première version de la zone Éclipse se contentait de passer `.wireframe = true` sur les matériaux du sol déjà en place (teinte orange) — pas le vrai shader spirale violet de l'item du shop (`upgrades.vortexFloor`, cf `level5.js/_makeVortexMaterial`). Or c'est explicitement ce qui avait été demandé (« exactement comme l'item du shop qui modifie le sol »). Corrigé en dupliquant ce shader dans `levelAntenna.js` (aucune dépendance commune entre les deux niveaux à créer pour si peu) et en l'appliquant réellement en échangeant le matériau du dessus de la grande plateforme (`_floor.material[1]`), plutôt qu'en le teintant : `setPlazaVortex(on)` remplace `setPlazaWireframe(on)`. Le champ correspondant dans `ZONES` (`defs.js`) est renommé `wireframe` → `vortex` pour éviter toute confusion — la zone Matrice ne l'active pas, seule Éclipse.
+**Le sol Éclipse n'était pas le vortex du shop.** La première version de la zone Éclipse se contentait de passer `.wireframe = true` sur les matériaux du sol déjà en place (teinte orange) — pas le vrai shader spirale violet de l'item du shop (`upgrades.vortexFloor`, cf `city.js/_makeVortexMaterial`). Or c'est explicitement ce qui avait été demandé (« exactement comme l'item du shop qui modifie le sol »). Corrigé en dupliquant ce shader dans `levelAntenna.js` (aucune dépendance commune entre les deux niveaux à créer pour si peu) et en l'appliquant réellement en échangeant le matériau du dessus de la grande plateforme (`_floor.material[1]`), plutôt qu'en le teintant : `setPlazaVortex(on)` remplace `setPlazaWireframe(on)`. Le champ correspondant dans `ZONES` (`defs.js`) est renommé `wireframe` → `vortex` pour éviter toute confusion — la zone Matrice ne l'active pas, seule Éclipse.
 
 **L'antenne elle-même passe en fil de fer teinté par zone.** Nouvelle fonction `setAntennaWireframe(on, hex)` dans `antenna.js`, qui traverse le groupe 3D de l'antenne et bascule `.wireframe` sur chaque matériau, en mémorisant sa couleur d'origine (`userData._origColor`, écrite une seule fois) pour pouvoir revenir en mode normal sans reconstruire la structure. Piloté par un nouveau champ `antennaWire` dans `ZONES` (`false` en Antenne, `true` en Matrice et Éclipse), toujours avec `z.seam` comme couleur — vert en Matrice, orange en Éclipse, cohérent avec le reste du décor de la zone. `_applyZone()` en `index.js` l'appelle en dernier, après les sept autres surfaces déjà pilotées.
 
@@ -450,7 +489,7 @@ Vérifié en jeu par inspection directe des matériaux (pas seulement visuelle, 
 
 Vérifié en jeu (Playwright, inspection directe des matériaux + captures d'écran) : rang 1 → antenne solide (pas de fil de fer), pas de vortex, planètes visibles, cyan inchangé ; rang 7 → antenne en fil de fer vert, sol toujours pierre unie noire (pas de vortex en Matrice) ; rang 12 → antenne en fil de fer orange, sol de la grande plateforme en spirale violette animée (identique au shader du shop). Menu de sélection : 3 colonnes Antenne/Matrice/Éclipse avec 5/5/2 rangs respectivement à la frontière 12, chacune titrée et bordée dans la couleur de sa zone.
 
-**Centre de la spirale recalé sur le hub.** Le shader vortex de `level5.js` calcule `r`/`a` directement à partir des coordonnées monde, en supposant implicitement un centre à l'origine (0,0) — vrai pour ce niveau-là, faux pour l'Observatoire dont la plaza est décalée en `(HUB_X, HUB_Z) = (0, -20)`. Le cœur de la spirale tombait donc hors de la plateforme, visible seulement sur un bord. Ajout d'un uniform `uCenter` (fixé à `HUB_X, HUB_Z` à la création du matériau) soustrait des coordonnées avant de calculer `r`/`a` — le cœur de la spirale est maintenant sous l'antenne, comme le reste du décor centré sur elle.
+**Centre de la spirale recalé sur le hub.** Le shader vortex de `city.js` calcule `r`/`a` directement à partir des coordonnées monde, en supposant implicitement un centre à l'origine (0,0) — vrai pour ce niveau-là, faux pour l'Observatoire dont la plaza est décalée en `(HUB_X, HUB_Z) = (0, -20)`. Le cœur de la spirale tombait donc hors de la plateforme, visible seulement sur un bord. Ajout d'un uniform `uCenter` (fixé à `HUB_X, HUB_Z` à la création du matériau) soustrait des coordonnées avant de calculer `r`/`a` — le cœur de la spirale est maintenant sous l'antenne, comme le reste du décor centré sur elle.
 
 ## Zones, suite : les planètes reviennent en Éclipse, en fil de fer
 
@@ -490,6 +529,159 @@ Moins de redondance entre tourelles voisines veut dire moins de fenêtres de tir
 **Retour : le début de partie est devenu le vrai point dur.** Confirmé par le joueur après avoir testé la réduction de portée — une fois le board construit, la défense devient nettement plus forte (accumulation des niveaux + du nombre de tourelles), mais les toutes premières vagues, avec 2-3 tourelles non montées en niveau, sont nettement plus tendues qu'avant. Cohérent avec la cause structurelle (moins de redondance entre tourelles proches) : elle pèse proportionnellement plus quand on a PEU de tourelles qu'une fois le board dense.
 
 **Ajustement : `ECONOMY.baseSignal` 300 → 340.** Une dotation de départ plus large finance soit une quatrième pose partielle, soit une première amélioration dès la vague 1 — exactement le levier qui compte le plus tôt dans la partie, puisque le budget de départ pèse proportionnellement moins à mesure que le rang (et sa dotation par itinéraire) grossit. Mesuré au simulateur (mixte, 200 parties/rang) : rang 1 quasi inchangé (80→83 %, le prix des tourelles rend la dotation discontinue), rang 2-3 nettement adouci (79→89 %, 47→56-69 %), rang 5-7 quasiment pas affecté (22-28 % contre 22-28 % avant) — l'ajustement cible bien le début sans re-buffer la fin de partie déjà jugée assez forte.
+
+## Troisième anneau de pose (2026-09-27)
+
+Première étape du plan de méta-progression (ordre fixé par le joueur : 3e anneau → Fragments + branches verrouillées → capacités joueur). Demande : plus de richesse stratégique et des chemins ennemis plus longs, en acceptant que la plaza change de physionomie.
+
+**Géométrie.** `routes.js` : `RING_RADII` gagne un rayon à 27,75 (même écart de 6 que le précédent) et `TOWER_RINGS` passe à `[1, 2, 3]` — l'ancien anneau des portes (21,75) devient le 3e anneau de pose, les portes reculent sur le nouveau. Rien d'autre à réécrire côté logique : `routes.js`, `board.js` et le simulateur dérivent tout de `RING_RADII.length`/`TOWER_RINGS`, aucun nombre d'anneaux n'y était codé en dur. Effet de bord voulu : les détours peuvent maintenant aussi longer le 3e anneau (boucle `ring > 0` de `_buildVerts`), donc les itinéraires s'allongent à la fois par la distance radiale et par les détours.
+
+**Décor qui suit.** `levelAntenna.js` : 5e anneau visuel dans `_buildPlaza`, stèles (`VIGIL_RADIUS`) 22 → 28 pour rester au pied des portes, `bound` 23 → 29 (la plateforme `FLOOR_R = bound + 1` suit automatiquement). Vue d'ensemble (touche C, `index.js`) : `OVERVIEW_DIST` 30 → 38, même rapport distance/rayon qu'avant. Le portail de retour (19, −14) reste sur la plateforme — il est de toute façon masqué pendant une partie.
+
+**Équilibrage : neutre.** Simulateur, 200 parties/rang, avant → après (mixte) : rang 1 83→84 %, rang 3 52→44 %, rang 5 25→19 %, rang 7 7→9 % — dans le bruit. Les chemins plus longs donnent plus de temps de tir, mais les allers-retours jusqu'aux nœuds extérieurs sont plus longs et le plateau à couvrir plus large : les deux s'annulent à peu près. Pas de retouche de chiffres à cette étape — le durcissement voulu par le joueur (« je gagne systématiquement ») viendra du verrouillage des branches, étape suivante.
+
+## Fragments et voies verrouillées (2026-09-27)
+
+Deuxième étape du plan de méta-progression. Décisions du joueur : monnaie dédiée (pas la Data, « bizarre sinon »), défaite = jamais rien, victoire graduée selon sa netteté pour la rejouabilité, et **toutes** les voies verrouillées au départ — pas de voie gratuite, refusée explicitement (« il faut que ce soit difficile, pour l'instant je gagne systématiquement »).
+
+**Gain.** `defs.js/victoryStars` : 3 Fragments si la base finit à ≥ 90 % de ses PV, 2 si ≥ 40 %, 1 sinon (sur 10 PV : 9-10 → 3, 4-8 → 2, 1-3 → 1). Barème type étoiles de King Rush. `recordVictory(rang, étoiles)` ne crédite que la **différence avec le meilleur résultat déjà obtenu sur ce rang** : sans ça, le menu de sélection de rang (qui permet de rejouer gratuitement un rang tenu) aurait permis de farmer le rang 1. Plafond de fait : 3 Fragments par rang, soit 36 sur les 12 rangs actuels. La Data de fin de partie est inchangée — les deux coexistent.
+
+**Dépense.** 14 voies au total (Tourelle 4, Torpilleur 3, Brouilleur 3, Amplificateur 2, Capteur 2), `BRANCH_PRICE = 2` chacune, soit 28 Fragments pour tout débloquer — atteignable, mais seulement en tenant proprement la plupart des rangs. Prix uniforme pour ce premier jet, l'équilibrage viendra. Une voie est propre à SA tourelle (clé `relay:damage`) : les Dégâts de la Tourelle ne débloquent pas ceux du Torpilleur.
+
+**En partie** (`index.js/_tryUpgrade`) : seules les voies débloquées sont proposées. Aucune → montée de niveau sèche (stat principale seulement) ; une seule → appliquée d'office, un panneau à un seul choix n'en est pas un ; deux ou plus → le panneau habituel, filtré.
+
+**Menu.** Dans le menu de sélection de rang (« menu principal de l'Observatoire ») : solde de Fragments sous le titre, bouton **voies** qui bascule le même panneau sur une vue par tourelle (une colonne par tourelle, teintée de sa couleur, chaque voie « débloquée » ou « débloquer · 2 », grisée si le solde ne suffit pas). Les rangs déjà gagnés affichent leurs meilleures étoiles (★★☆) — ce qui reste à gagner se lit d'un coup d'œil. Persisté dans la save (`veilleeFragments` : solde, meilleures étoiles par rang, voies débloquées).
+
+**Mesure.** Simulateur : nouveau drapeau `--sans-voies` (joueur qui débute). Rang 5 mixte : 19 % avec voies → 14 % sans ; rang 7 : 9 → 7 %. Écart modeste, mais le simulateur prend toujours la *première* voie de la liste (Portée, Rayon…) et monte rarement haut en niveau — un joueur qui choisit Dégâts ou Cadence au bon moment tire bien plus des voies, donc l'effet réel du verrouillage sur lui devrait être nettement plus fort. À confirmer en jeu.
+
+Vérifié en jeu (Playwright) : solde affiché, deux achats (5 → 1 Fragment), puis en partie un Torpilleur sans voie monte au niveau 2 sans panneau, et une Tourelle avec Dégâts + Cadence débloquées ouvre un panneau qui ne propose que ces deux-là. Règles testées unitairement en Node (différence au meilleur, rachat refusé, solde insuffisant, voies propres à chaque tourelle, aller-retour de sauvegarde).
+
+## Capacités du joueur (2026-09-28)
+
+Troisième étape du plan de méta-progression — un nouveau pan du jeu : le personnage agit lui-même en combat, plus seulement en posant et améliorant des tourelles. Décisions du joueur : recharge propre à chaque capacité et qui tourne en permanence, loadout limité, touches 1-4 façon sorts de RPG, pas de son quand une capacité redevient prête (« sinon c'est trop facile »), noms impulse / freeze / overclock / cashflow, et un arbre d'évolution du niveau 1 au 5.
+
+| Capacité | Effet (niv. 1 → niv. 5) | Recharge |
+|---|---|---|
+| **impulse** | onde de dégâts autour du joueur, rayon 5 → 6,8, dégâts ×1,5 → ×3,7 les PV de base de la vague en cours | 20 s |
+| **freeze** | ennemis figés net autour du joueur, rayon 6 → 8,2, 2,5 → 4,4 s | 30 s |
+| **overclock** | tourelles autour du joueur : cadence +50 → +104 %, rayon 7 → 9,5, pendant 8 s | 35 s |
+| **cashflow** | TOUS les ennemis tués rapportent double, où qu'ils meurent, 10 → 21 s | 45 s |
+
+Toutes centrées sur le personnage : pas de visée à la souris dans ce jeu, c'est la place qu'on occupe sur la plaza qui compte (cohérent avec « tout se joue à pied »). Chiffres dans `defs.js/ABILITY_DEFS`, montée par niveau via `abilityStats` (champ `growth`, même principe que `towerStats`).
+
+**Choix techniques qui comptent.**
+- **Dégâts d'impulse relatifs à la vague** (`waveEnemyHP`), pas une valeur fixe : sinon inutile dès que les PV ennemis montent avec le rang.
+- **Freeze a sa propre minuterie** (`enemies.js/freezeEnemy`, `frozenLeft`), surtout pas `slowEnemy(e, 0, …)` : le ralentissement garde le max des durées, donc un Brouilleur qui pulse sur un ennemi gelé aurait rafraîchi le gel à chaque tir — gel permanent dans toute zone de Brouilleur.
+- **Toutes les morts passent par `_onKill`** (`index.js`), extrait de la boucle des tourelles : une mort par impulse donne exactement le même son, loot, scission de l'Écho et gain qu'une mort par tourelle. C'est là que cashflow double le gain.
+- **Le bouclier du Porteur** réduit aussi les dégâts d'impulse.
+- **Touches par position physique** (`e.code` : `Digit1-4`, `Numpad1-4`) : `&é"'` sur AZERTY sans Maj, `1234` sur QWERTY. Vérifié : aucune n'était déjà utilisée dans le jeu.
+- **Recharge suspendue par la pause**, comme tout le reste de la partie ; tourne pendant les répits et avant la première vague. Toutes les capacités démarrent prêtes.
+
+**Méta-progression** (Fragments, comme les voies — une monnaie dédiée aux capacités ou un système d'XP restent envisagés plus tard) : débloquer une capacité 3, chaque niveau suivant 2 (11 par capacité jusqu'au niveau 5), emplacements 3 et 4 : 6 puis 8 (« cher, c'est l'achat de fin de progression »). Débloquer une capacité l'équipe d'office s'il reste un emplacement ; sinon on équipe/retire à la main, l'ordre d'équipement donne la touche. Loadout figé au lancement de la partie. Persisté dans le même bloc de save que les Fragments.
+
+**Menu.** Bouton **capacités** à côté de **voies** dans le menu de l'Observatoire (les deux passent à l'or et respirent quand un achat est possible — au moins 2 Fragments et quelque chose à acheter, pour ne pas promettre un achat impossible). Une ligne par capacité : niveau, effet, chiffres du niveau courant (du niveau 1 en aperçu si verrouillée), bouton améliorer/débloquer, bouton équiper (« équipée · touche N »).
+
+**HUD.** Barre de sorts en bas d'écran : une case par emplacement, numéro de touche, nom teinté de la couleur de la capacité, voile qui descend pendant la recharge et secondes restantes. Anneau au sol de la couleur de la capacité au lancement, pour lire son rayon.
+
+**Économie à reprendre.** Tout débloquer coûte maintenant 28 (voies) + 44 (capacités au niveau 5) + 14 (emplacements) = **86 Fragments**, pour 3 au plus par rang : il faudrait ~29 rangs parfaits. C'est voulu comme premier jet (« l'équilibrage viendra »), mais c'est le premier levier à reprendre — piste la plus simple : rapporter davantage par rang à mesure qu'on monte (par exemple un multiplicateur par zone), ou baisser les prix.
+
+**Non modélisé par le simulateur** — timing et placement dépendent du joueur ; l'équilibrage se fera en jouant.
+
+Vérifié en jeu (Playwright) : achats et équipement dans le menu (30 → 2 Fragments, 4 emplacements, touches 1-4) ; en vague, freeze fige un ennemi 2,5 s puis il repart, le pavé numérique déclenche bien l'emplacement, le refus « en recharge » s'affiche, overclock pose +50 % pendant 8 s sur la tourelle proche, impulse tue par le chemin normal et, sous cashflow, le gain de la mort est exactement doublé. Règles d'achat/équipement testées unitairement en Node (auto-équipement, emplacements pleins, capacité verrouillée, décalage des touches, plafond niveau 5, save bricolée filtrée).
+
+## Arbre toujours visible + Fragments par zone (2026-09-28)
+
+**« Je n'ai plus l'arbre d'évolution »** — pas un bug au sens strict, mais un vrai défaut : l'implémentation du verrouillage ne proposait que les voies débloquées (0 → montée sèche, 1 → appliquée d'office, panneau seulement à partir de 2). Tant qu'on n'avait rien acheté, l'arbre disparaissait purement et simplement du jeu, et avec lui la raison d'aller dépenser ses Fragments. Désormais l'arbre complet s'ouvre à chaque amélioration : voies débloquées cliquables, voies verrouillées grisées en pointillé avec « verrouillée · menu voies » (visibles, pas cliquables), et un choix **« Sans voie »** quand aucune n'est débloquée pour cette tourelle.
+
+**Fragments selon la zone.** Les étoiles (1 à 3, barème inchangé : ≥ 90 % des PV de base → 3, ≥ 40 % → 2, sinon 1) se convertissent désormais en Fragments selon la zone du rang, proposition du joueur : Antenne 1/2/3, **Matrice 1/3/5**, **Éclipse 2/4/6** (`ZONES.fragments`, `defs.js/fragmentsFor`). Le « meilleur résultat par rang » compte en Fragments de cette zone : passer de 1★ à 3★ en Matrice rapporte 5 − 1 = 4. Maximum sur les 12 premiers rangs : 4×3 + 4×5 + 4×6 = **56** (contre 36 avant), face à 86 Fragments de dépenses possibles — l'écart se resserre, et chaque rang au-delà de 12 (zone Éclipse, sans fin) rapporte jusqu'à 6. Les étoiles déjà enregistrées restent valides telles quelles (ce sont des étoiles, pas des Fragments).
+
+## Découverte des ennemis par zone, épreuves, dents de scie (2026-09-28)
+
+Constat du joueur : la découverte des ennemis n'était pas maîtrisée. Un nouveau type par rang, tout le bestiaire en place dès le rang 5, et la vague « solo » de chaque type rejouée à chaque rang. Demande : d'abord un niveau très difficile avec les deux premiers ennemis avant d'en introduire un troisième.
+
+**Ce qui a changé** (`defs.js`) :
+- `INTRO_RANK` remplace `TYPES_BY_RANK`/`INTRO_WAVE` : deux nouveaux types par zone (Écho 5, Porteur 7, Spectre 9, Saboteur 11), ordre validé par le joueur « pour l'instant, je vais tester ».
+- Vague solo d'un type seulement au rang qui le présente (vague 2), jamais ensuite.
+- `isChallengeRank` : tous les 4 rangs (dernier rang de chaque zone) — l'**épreuve**. Pas signalée par un libellé (choix du joueur), juste une teinte corail dans le menu des rangs. Prime **« défi remporté : 3 fragments bonus »** à la première victoire (`CHALLENGE_BONUS`, versée une seule fois, en plus des Fragments des étoiles).
+- `rankPressure` : **dents de scie**, validées par le joueur — PV des vagues ×1,45 à l'épreuve, ×0,8 au rang suivant (celui qui présente un nouvel ennemi).
+- `routeCount` : les paliers d'itinéraires (2 → 3 → 4) tombent maintenant sur les épreuves (rangs 4 et 8) au lieu des rangs 3 et 5.
+
+**Ce que le simulateur a appris en route.** Premier essai : effectif ET PV multipliés par la pression. Résultat : l'épreuve sortait presque aussi facile que le rang d'avant — plus d'ennemis, c'est plus de signal gagné, donc plus de tourelles, ça se compense. La pression ne porte donc que sur les PV. Deuxième constat : le soulagement du rang 5 était noyé par le passage à 4 itinéraires qui tombait pile dessus ; le vrai « mur » de difficulté venait des sauts d'itinéraires, pas de la pression. D'où l'alignement des paliers d'itinéraires sur les épreuves : c'est l'épreuve qui élargit le plateau, et le rang de découverte qui suit le garde tel quel.
+
+Courbe obtenue (stratégie mixte, 300 parties par rang — le simulateur reste un plancher : première voie toujours prise, aucune capacité joueur) :
+
+| Rang | 1 | 2 | 3 | **4** | 5 | 6 | 7 | **8** | 9 | 10 | 11 | **12** |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Victoires | 80 % | 81 % | 79 % | **46 %** | 47 % | 42 % | 25 % | **14 %** | 13 % | 10 % | 0 % | **0 %** |
+
+Trois rangs confortables pour apprendre le duo, un mur net à l'épreuve, puis le rang de découverte qui tient au niveau de l'épreuve au lieu de s'enfoncer. Le bas de la courbe (rangs 11-12 à 0 %) est à confirmer en jeu : le simulateur ignore les capacités et ne choisit jamais bien ses voies.
+
+**En réserve** : le Nerveux (accélère à chaque coup reçu), et une idée du joueur — une version **boss** de chaque ennemi (×3 taille, PV, dégâts), rare et impressionnante. Pas encore implémentée, placement à décider.
+
+Vérifié en jeu : épreuves 4/8/12 teintées dans le menu ; arbre de voie complet (Tourelle avec Dégâts débloquée : 1 cliquable + 3 grisées ; Torpilleur sans rien : 3 grisées + « Sans voie », qui fait bien monter au niveau 2). Règles testées en Node (types par rang, vague solo au seul rang d'introduction, pression, prime unique d'épreuve).
+
+## Boss (2026-09-28)
+
+Idée du joueur : chaque ennemi en version **boss** — ×3 taille, ×3 PV, ×3 dégâts à la base. « Si c'est dur tant mieux » : un boss Bruit qui passe coûte 9 PV, la base en a 13 au rang 4. Il garde la capacité de son type (boss Porteur protège ses voisins, boss Écho se scinde — ses fragments gardent 40 % de ses PV, donc plus solides que des fragments ordinaires).
+
+**Où** (`defs.js/waveBosses`, ajoutés en queue de la dernière vague — ils arrivent après le gros de la vague) :
+- **Épreuves** : toujours. Le type découvert le plus récemment, plus 1 ou 2 types des zones précédentes s'il y en a (choix du joueur). Rang 4 : Bruit géant seul ; rang 8 : Porteur + 1-2 de la zone Antenne ; rang 12 : Saboteur + 1-2 des zones Antenne/Matrice.
+- **Rangs normaux à partir de la Matrice** : 15 % de chances de finir sur un boss d'un type connu.
+
+**Récompense** : tué, un boss a 1 chance sur 2 de lâcher un **Fragment** au sol (`loot.js/dropFragment`, éclat étiré comme l'icône des menus, deux fois plus longtemps au sol que le loot ordinaire). Ramassé, il est **mis de côté et versé seulement si l'observatoire tient** — cohérent avec « une défaite ne rapporte jamais rien ». Le message de victoire l'affiche à part (« +N ramassés sur les boss »). Le joueur peut rejouer une épreuve pour retenter ces Fragments : c'est un petit farm possible, mais cher (épreuve difficile, 50 % par boss) — à surveiller.
+
+**Technique** : `BOSS` dans `defs.js` (une seule source, lue aussi par le simulateur) ; chaque ennemi porte maintenant ses propres dégâts (`e.damage`, ×3 pour un boss) plutôt que de relire `e.def.damage` ; la hauteur d'affichage suit l'échelle (`def.size × scale`) — sans ça, un boss s'enfonçait aux deux tiers dans la plaza (et les fragments d'Écho flottaient légèrement, corrigé au passage). Annonce à la porte avec son propre son et message « boss en approche — Bruit géant ».
+
+**Mesure** (simulateur, mixte, 300 parties) : épreuve rang 4 46 → **39 %**, rang 8 14 → **6 %** ; rangs normaux quasi inchangés (boss à 15 %).
+
+Vérifié en jeu : boss ×3 de taille posé au sol, 9 de dégâts contre 3 pour un Bruit normal ; tué par impulse, il lâche son Fragment, ramassé avec le message « fragment ramassé (1) — versé si l'observatoire tient », solde inchangé tant que la partie n'est pas gagnée.
+
+## Passe UI/UX — « un goût de reviens-y » (2026-09-29)
+
+Demande du joueur : rendre le jeu agréable et donner envie d'y revenir. Trois lots, tous validés (style : on garde la police pixel et les teintes par zone). Périmètre : l'Observatoire d'abord ; le menu principal et le hub restent à reprendre (le joueur en est « à peu près satisfait mais ça peut sûrement être mieux »).
+
+**Un faux positif à ne pas refaire** : le texte « Initialisation complète… touche A pour commencer » qui semblait rester affiché pendant la partie est le monologue d'arrivée du niveau 1 (`l1_arrival`, lu une seule fois par sauvegarde, il s'efface seul après ~10 s). Les tests headless sautaient au niveau de l'antenne juste après son chargement, d'où l'impression qu'il persistait.
+
+### Lot 1 — lisibilité et propreté
+- **Tailles** : avec la police pixel (`font-press`), les textes de l'Observatoire s'affichaient réellement à 6-7 px (la règle `font-press` écrase les tailles de base). Tous montés à 8 px minimum, titres à 12 px, barre de statut à 10 px.
+- **Messages** (`hud.js/toast`) : remplacent `showFlash` (idle.js) dans l'Observatoire. `showFlash` écrit dans UN élément posé sous la zone du HUD de mini-jeu : il chevauchait la barre de statut et un message en écrasait un autre. Les toasts s'empilent (trois au plus) sous la barre, glissent à l'entrée, s'effacent ; un message identique est rafraîchi plutôt que dupliqué. Variantes `gold` (gain) et `boss`.
+- **Panneau de voie** au-dessus du message central (z-index 70 contre 65) : « espace pour commencer » ne le traverse plus.
+- **Barre de boss** en haut : nom, vie, et une traîne claire qui rattrape lentement la vie réelle — chaque coup porté se voit.
+- **Aperçu de portée** (`towers.js/showRange`) : anneau + disque léger autour d'une tourelle qu'on s'apprête à améliorer, ou du nœud où l'on va poser celle qu'on porte. Depuis la réduction de portée c'est la donnée qui décide où poser.
+- **Périphérique** : la barre de capacités affiche les flèches de la croix directionnelle à la manette (chiffres au clavier), et les rappels du bas suivent (« Croix maintenu… Start » / « Espace maintenu… Tab »). Le mode suit le dernier périphérique réellement utilisé ; les touches que la manette rejoue sont des événements synthétiques (`isTrusted` faux), elles ne repassent donc pas en mode clavier.
+
+### Lot 2 — les sensations de jeu
+- **Impact** : l'ennemi touché flashe (couleur d'instance > 1, qui multiplie celle du matériau) ; la tourelle qui tire « gonfle » un instant.
+- **Mort** : gerbe d'éclats (`fx.js`, un seul `InstancedMesh` de 220 éclats) de la couleur de l'ennemi, et le gain en « +N » flottant là où il tombe (plafonné à 14 à l'écran ; plus gros sous cashflow et pour un boss). Un boss éclate en grand et fait trembler l'écran.
+- **Base touchée** : secousse de caméra (`player.js/addCameraShake`, proportionnelle aux dégâts, plafonnée à 1,4 — un boss ne doit pas rendre l'écran illisible), bord d'écran qui rougit, gerbe rouge sur l'antenne.
+- **PV de la base sur l'antenne** (`board.js/buildBaseRing`) : un anneau de segments autour du socle, un segment par PV, lisible de partout sur la plaza. Segment perdu = éteint ; à un tiers de vie ce qui reste bat comme une alarme ; un impact blanchit tout l'anneau.
+- **Compteur de signal** qui défile au lieu de sauter ; fin de vague : « vague N tenue » et « base intacte · +N signal ».
+
+### Lot 3 — le « reviens-y »
+- **Écran de fin de partie** (`hud.js/showEndScreen`) : étoiles qui apparaissent une à une, seuils rappelés, bilan (vague atteinte, ennemis abattus, PV, boss abattus, signal restant) et récompenses qui défilent (Fragments, prime de défi, Fragments de boss, Data). Le monde se fige derrière. Remplace l'ancien message d'une ligne.
+- **Rejouer / Menu** : **Rejouer** relance le même rang immédiatement (Entrée au clavier, Croix à la manette) ; **Rang suivant** après une victoire ; **Menu** (et non « Quitter ») ferme la partie et rouvre le menu de l'Observatoire, là où l'on dépense ses Fragments avant de relancer. Plus besoin de traverser la plaza et rouvrir les menus après une défaite. Compatible avec « défaite = rien gagné » : l'écran le dit (« une défaite ne rapporte rien — retente »).
+- **Record de vague par rang** (`defs.js/recordWave`, persisté) : la défaite affiche « nouveau record ! » ou le record à battre — le « presque » qui donne envie de retenter. Ne rapporte rien, c'est de la mémoire.
+- **Menu des rangs** : sous chaque rang, l'**objectif de l'étoile suivante** (« objectif ★★★ · au plus 1 PV perdu » — les seuils n'étaient écrits nulle part, le joueur avait dû les demander), ou la meilleure vague pour un rang jamais gagné. 
+
+**Retiré à la demande du joueur** : la ligne « encore N fragments pour débloquer X » (sous le solde de Fragments et sur l'écran de fin) — il n'aimait pas qu'on lui indique ce qui manque pour acheter. `nextFragmentGoal` supprimé. Les objectifs d'étoiles par rang (« au plus 1 PV perdu ») sont restés ; à retirer aussi si c'était visé.
+- **Manette** : l'écran de fin est déclaré dans `_GP_MENUS` (croix pour choisir, Croix valider, Rond quitter).
+
+Vérifié en jeu (Playwright) : une vraie défaite (écran, record de vague, Rejouer → base à 10/10), une vraie victoire forcée (3 étoiles, +3 Fragments, rang 2 débloqué, Rang suivant relance le rang 2), l'écran de fin à la manette, et chaque effet du lot 2 en capture. Le simulateur est inchangé (aucun chiffre de combat touché).
+
+### Performances (2026-09-29)
+Question du joueur : ces ajouts alourdissent-ils le jeu ? Mesuré avec Playwright + CDP (rendu logiciel, donc le fps brut est un mauvais juge — il fluctuait de 15 à 43 fps dans le hub seul, sans changement de code, selon la charge de la machine ; seules les mesures déterministes sont fiables). Profil CPU en pleine vague : **97 % du temps est du rendu natif, aucune de nos fonctions (HUD, effets, mise à jour) n'apparaît au-dessus de 0,1 %** ; script ≈ 20-30 ms par seconde (2-3 % d'un cœur), mise en page 1-3 ms/s.
+
+Le coût réel, ce sont les **appels de rendu** : 121 dans le hub, 206 en partie armée avant optimisation. Corrigé :
+- **Anneau de PV de la base** : 15 Mesh → **un seul InstancedMesh** (−14 appels), couleurs réécrites seulement quand la santé change, qu'un flash court ou qu'une alarme pulse.
+- **Couleur d'instance des ennemis créée au chargement** (`buildEnemyPool`) : mon flash d'impact la créait à la première apparition de chaque type, ce qui change la variante du shader et le fait recompiler en pleine partie (saccade au premier ennemi de chaque type). Idem pour les éclats (`fx.warm()`).
+- **Chiffres flottants** animés en `transform` et non plus `margin-top` (une marge animée recalcule la mise en page à chaque image).
+- **Flous d'arrière-plan permanents** (`backdrop-filter`) retirés de la barre de capacités et de la barre de statut, posées par-dessus le canvas WebGL : fond un peu plus opaque à la place, lisible pareil. Le flash de dégât n'utilise plus `filter`.
+
+Résultat : **206 → 178 appels en partie armée, 180 → 150 en vague** (~15 %), script 30 → 25 ms/s. Le hub, lui, est inchangé (121-123).
+
+**Ce qui reste coûteux et n'a pas été touché** : ~40 marqueurs de nœuds et portes sont des Mesh individuels (30 nœuds depuis le 3e anneau, 10 portes) — instanciables, mais l'état par nœud (occupé/libre) rend le refactor moins trivial ; et `towers.js/_fireBeam` crée une géométrie + un matériau par tir (existant avant cette passe). À faire si un vrai problème apparaît sur une machine modeste. **Non vérifié** : la saccade de début de vague (image la plus lente ~80-180 ms dans le test) — le correctif sur la couleur d'instance est logiquement fondé mais les mesures, trop bruitées par la charge de la machine, ne permettent pas de l'affirmer.
+
+**Restent** : menu principal et hub (pas encore repris) ; défi du jour (partie identique pour tous, prime de Fragments — nécessite un tirage d'itinéraires à graine, que `generateRoutes(hub, count, rng)` accepte déjà) ; sons à produire : `obs-vague-tenue` (+ les précédents).
 
 ## Débloquage temporaire pour test
 

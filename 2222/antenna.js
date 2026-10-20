@@ -1,15 +1,18 @@
 import * as THREE from 'three';
 import { scene, setGroupWireframe } from './world.js';
 import { npcs } from './npc.js';
-import { getGauge, getGaugeMax, getTransmissionCount, canTransmit, transmit, getSonarCollected,
+import { getGauge, getGaugeMax,
          getData, getUpgradePrice, buyUpgrade, upgrades } from './idle.js';
-import { triggerMonologue } from './monologue.js';
 import { openShop } from './shop.js';
 import { enterVeillee, isVeilleeMode, TOWER_DEFS, tryBuyTower, getSignal, towerLabel,
          getVeilleeRank, waveCount, routeCount, hasSeenEnemy, ENEMY_DEFS,
-         getZone, ZONES } from './minigames/veillee/index.js';
-import { ANTENNA_TRANSMISSIONS as TRANSMISSIONS, VEILLEE } from './dialogues.js';
+         getZone, ZONES, isChallengeRank, getFragments, getBestStars, isBranchUnlocked, tryUnlockBranch,
+         BRANCH_PRICE, ABILITY_DEFS, ABILITY_MAX_LEVEL, abilityStats, getAbilityLevel,
+         abilityUpgradePrice, tryUpgradeAbility, getSlots, nextSlotPrice, tryBuySlot,
+         getLoadout, toggleEquip, getBestWave, starGoal } from './minigames/veillee/index.js';
+import { VEILLEE } from './dialogues.js';
 import { playHoverClick, playValidateClick } from './audio/sfx.js';
+import { openTransmissionScreen, isTransmissionScreenOpen } from './transmissionScreen.js';
 
 // ── 3D ───────────────────────────────────────────────────────────────────────
 // Grand radiotélescope classique : socle en gradins, parabole inclinée, foyer
@@ -361,7 +364,7 @@ function _buildOverlay() {
       transition: width .3s ease;
     }
     #antenna-grid {
-      display: grid; grid-template-columns: repeat(3, 136px);
+      display: grid; grid-template-columns: repeat(2, 136px);
       gap: 14px; justify-content: center;
       margin-bottom: 10px;
     }
@@ -386,67 +389,6 @@ function _buildOverlay() {
       text-align: center;
     }
     .a-card-shop .a-card-label { color: rgba(255,220,150,0.75); }
-    #antenna-journal { display: none; }
-    #antenna-journal-list {
-      max-width: 380px; max-height: 260px; overflow-y: auto;
-      margin: 0 auto 18px; text-align: left;
-    }
-    .aj-row {
-      display: flex; align-items: baseline; gap: 10px;
-      padding: 10px 12px; margin-bottom: 6px;
-      background: rgba(170,238,255,0.05);
-      border: 1px solid rgba(170,238,255,0.14);
-      border-radius: 4px;
-      cursor: pointer;
-      font-size: 10px; letter-spacing: .05em; line-height: 1.5;
-      color: rgba(170,238,255,0.75);
-      transition: border-color .2s, background .2s;
-    }
-    .aj-row:hover { border-color: rgba(170,238,255,0.5); background: rgba(170,238,255,0.1); }
-    .aj-num { color: rgba(170,238,255,0.4); font-size: 9px; flex-shrink: 0; }
-    .aj-num-sonar { color: rgba(200,150,255,0.55); }
-    .aj-empty {
-      font-size: 10px; letter-spacing: .1em; color: rgba(170,238,255,0.3);
-      text-align: center; padding: 20px 0;
-    }
-    #antenna-journal-back {
-      font-size: 9px; letter-spacing: .5em;
-      color: rgba(170,238,255,0.2);
-      cursor: pointer;
-      text-transform: uppercase;
-      display: block;
-    }
-    #antenna-journal-back:hover { color: rgba(170,238,255,0.5); }
-    #antenna-journal-reader {
-      display: none;
-      max-width: 380px;
-      margin: 0 auto 18px;
-      text-align: left;
-      background: rgba(170,238,255,0.05);
-      border: 1px solid rgba(170,238,255,0.16);
-      border-radius: 4px;
-      padding: 20px 22px;
-    }
-    #antenna-journal-reader-tag {
-      font-size: 9px; letter-spacing: .3em;
-      text-transform: uppercase;
-      color: rgba(170,238,255,0.4);
-      margin-bottom: 12px;
-    }
-    #antenna-journal-reader-tag.aj-num-sonar { color: rgba(200,150,255,0.65); }
-    #antenna-journal-reader-text {
-      font-size: 12px; line-height: 1.8; letter-spacing: .02em;
-      color: rgba(220,240,255,0.9);
-    }
-    #antenna-journal-reader-back {
-      font-size: 9px; letter-spacing: .5em;
-      color: rgba(170,238,255,0.2);
-      cursor: pointer;
-      text-transform: uppercase;
-      display: block;
-      margin-top: 18px;
-    }
-    #antenna-journal-reader-back:hover { color: rgba(170,238,255,0.5); }
     #antenna-upgrades { display: none; }
     #antenna-upgrades-list {
       max-width: 380px; max-height: 300px; overflow-y: auto;
@@ -477,8 +419,8 @@ function _buildOverlay() {
       display: block;
     }
     #antenna-upgrades-back:hover { color: rgba(170,238,255,0.5); }
-    body.font-press .au-row  { font-size: 6px !important; }
-    body.font-press #antenna-upgrades-back { font-size: 6px !important; }
+    body.font-press .au-row  { font-size: 8px !important; }
+    body.font-press #antenna-upgrades-back { font-size: 8px !important; }
     #antenna-close {
       font-size: 9px; letter-spacing: .5em;
       color: rgba(170,238,255,0.2);
@@ -489,14 +431,12 @@ function _buildOverlay() {
     }
     #antenna-close:hover { color: rgba(170,238,255,0.5); }
 
-    body.font-press #antenna-title    { font-size: 9px !important; letter-spacing: .4em !important; }
-    body.font-press #antenna-sub      { font-size: 6px !important; }
-    body.font-press #antenna-gauge-label { font-size: 6px !important; }
+    body.font-press #antenna-title    { font-size: 12px !important; letter-spacing: .4em !important; }
+    body.font-press #antenna-sub      { font-size: 8px !important; }
+    body.font-press #antenna-gauge-label { font-size: 8px !important; }
     body.font-press #antenna-gauge-pct   { font-size: 18px !important; }
-    body.font-press .a-card-label     { font-size: 6px !important; }
-    body.font-press .aj-row           { font-size: 6px !important; }
-    body.font-press #antenna-journal-back { font-size: 6px !important; }
-    body.font-press #antenna-close    { font-size: 6px !important; }
+    body.font-press .a-card-label     { font-size: 8px !important; }
+    body.font-press #antenna-close    { font-size: 8px !important; }
   `;
   document.head.appendChild(style);
 
@@ -526,7 +466,7 @@ function _buildOverlay() {
             <path d="M12.8 21.8 A13 13 0 0 1 31.2 21.8"  stroke="rgba(170,238,255,0.55)" stroke-width="1.4" fill="none" stroke-linecap="round"/>
             <path d="M8.6 17.6 A19 19 0 0 1 35.4 17.6"   stroke="rgba(170,238,255,0.3)"  stroke-width="1.3" fill="none" stroke-linecap="round"/>
           </svg>
-          <div class="a-card-label" id="antenna-btn-tx">Transmettre</div>
+          <div class="a-card-label">Transmission</div>
         </div>
         <div class="a-card a-card-shop" id="antenna-card-shop">
           <svg width="52" height="52" viewBox="0 0 44 44" fill="none">
@@ -536,13 +476,6 @@ function _buildOverlay() {
             <rect x="23.5" y="23.5" width="12.5" height="12.5" rx="1.5" stroke="rgba(255,220,150,0.9)" stroke-width="1.3" fill="rgba(255,220,150,0.16)"/>
           </svg>
           <div class="a-card-label">Shop</div>
-        </div>
-        <div class="a-card" id="antenna-card-journal">
-          <svg width="50" height="50" viewBox="0 0 44 44" fill="none">
-            <rect x="10" y="7" width="24" height="30" rx="1.5" stroke="rgba(170,238,255,0.7)" stroke-width="1.3"/>
-            <path d="M15 15 L29 15 M15 21 L29 21 M15 27 L24 27" stroke="rgba(170,238,255,0.55)" stroke-width="1.2" stroke-linecap="round"/>
-          </svg>
-          <div class="a-card-label">Journal</div>
         </div>
         <div class="a-card" id="antenna-card-tower">
           <svg width="52" height="52" viewBox="0 0 44 44" fill="none">
@@ -567,16 +500,6 @@ function _buildOverlay() {
         </div>
       </div>
 
-      <div id="antenna-journal">
-        <div id="antenna-journal-list"></div>
-        <div id="antenna-journal-reader">
-          <div id="antenna-journal-reader-tag"></div>
-          <div id="antenna-journal-reader-text"></div>
-          <span id="antenna-journal-reader-back">← retour</span>
-        </div>
-        <span id="antenna-journal-back">← retour</span>
-      </div>
-
       <div id="antenna-upgrades">
         <div id="antenna-upgrades-list"></div>
         <span id="antenna-upgrades-back">← retour</span>
@@ -588,19 +511,13 @@ function _buildOverlay() {
   document.body.appendChild(_overlayEl);
 
   document.getElementById('antenna-card-tx').addEventListener('click', () => {
-    if (document.getElementById('antenna-card-tx').classList.contains('a-card--disabled')) return;
-    _doTransmit();
+    _closeOverlay();
+    openTransmissionScreen(_openOverlay); // "retour" rouvre le menu de l'antenne
   });
   document.getElementById('antenna-card-shop').addEventListener('click', () => {
     _closeOverlay();
     openShop(_openOverlay); // "retour" dans le shop rouvre le menu de l'antenne
   });
-  document.getElementById('antenna-card-journal').addEventListener('click', () => {
-    if (document.getElementById('antenna-card-journal').classList.contains('a-card--disabled')) return;
-    _openJournal();
-  });
-  document.getElementById('antenna-journal-back').addEventListener('click', _closeJournal);
-  document.getElementById('antenna-journal-reader-back').addEventListener('click', _closeJournalReader);
   document.getElementById('antenna-card-tower').addEventListener('click', () => {
     _closeOverlay();
     _openRankSelect(); // choisir un rang avant d'armer la partie
@@ -609,14 +526,13 @@ function _buildOverlay() {
   document.getElementById('antenna-upgrades-back').addEventListener('click', _closeUpgrades);
   document.getElementById('antenna-close').addEventListener('click', _closeOverlay);
 
-  // Hover sur cartes / lignes journal / lignes améliorations / liens retour —
+  // Hover sur cartes / lignes améliorations / liens retour —
   // un seul listener délégué : les listes internes sont réécrites via
   // innerHTML mais #antenna-overlay lui-même survit à tout le cycle de vie.
   let lastHoverEl = null;
-  const HOVER_SEL = '.a-card:not(.a-card--disabled), .aj-row, ' +
+  const HOVER_SEL = '.a-card:not(.a-card--disabled), ' +
     '.au-row:not(.au-row--disabled):not(.au-row--maxed), ' +
-    '#antenna-journal-back, #antenna-journal-reader-back, #antenna-upgrades-back, ' +
-    '#antenna-close';
+    '#antenna-upgrades-back, #antenna-close';
   _overlayEl.addEventListener('mouseover', e => {
     const el = e.target.closest(HOVER_SEL);
     if (el && el !== lastHoverEl) playHoverClick();
@@ -801,12 +717,12 @@ function _buildVeilleeOverlay() {
     }
     #veillee-towers-back:hover, #veillee-enemies-back:hover, #veillee-close:hover { color: rgba(170,238,255,0.5); }
     #veillee-close { margin-top: 28px; }
-    body.font-press #veillee-title { font-size: 9px !important; letter-spacing: .4em !important; }
-    body.font-press #veillee-sub   { font-size: 6px !important; }
-    body.font-press .a-card-label  { font-size: 6px !important; }
-    body.font-press .au-row        { font-size: 6px !important; }
+    body.font-press #veillee-title { font-size: 12px !important; letter-spacing: .4em !important; }
+    body.font-press #veillee-sub   { font-size: 8px !important; }
+    body.font-press .a-card-label  { font-size: 8px !important; }
+    body.font-press .au-row        { font-size: 8px !important; }
     body.font-press #veillee-towers-back, body.font-press #veillee-enemies-back,
-    body.font-press #veillee-close { font-size: 6px !important; }
+    body.font-press #veillee-close { font-size: 8px !important; }
   `;
   document.head.appendChild(style);
 
@@ -892,6 +808,11 @@ function _closeVeilleeOverlay() {
 // suivant, jamais tenté. Réutilise .au-row (déjà chargée par _buildOverlay).
 let _rankSelectEl = null;
 
+// Éclat de cristal à deux facettes — l'icône des Fragments (bouton « voies »,
+// solde). Couleur portée par le CSS pour pouvoir passer du cyan terne à l'or.
+const _FRAG_ICON = `<svg class="vr-frag-icon" viewBox="0 0 12 16" aria-hidden="true">
+  <path d="M6 0 L11 5 L8 16 L6 16 Z"/><path d="M6 0 L6 16 L3 16 L1 5 Z" opacity="0.6"/></svg>`;
+
 function _buildRankSelectOverlay() {
   if (_rankSelectEl) return;
   const style = document.createElement('style');
@@ -914,7 +835,7 @@ function _buildRankSelectOverlay() {
     }
     .vr-col {
       flex: 1 1 0; min-width: 230px; max-width: 290px;
-      max-height: 380px; overflow-y: auto;
+      max-height: 58vh; overflow-y: auto;
       border-top: 1px solid var(--vr-col-color, rgba(170,238,255,0.3));
       padding-top: 10px;
     }
@@ -928,17 +849,94 @@ function _buildRankSelectOverlay() {
        jamais se faire couper. */
     .vr-col .au-row { flex-direction: column; align-items: flex-start; gap: 6px; }
     .vr-row--next .au-name { color: rgba(255,217,138,0.9); }
+    /* Épreuve (dernier rang d'une zone) : pas de libellé, juste une teinte à
+       part — choix du joueur, la difficulté se découvre en jouant. */
+    .vr-row--challenge { border-left: 3px solid #FF7B6B; }
+    .vr-row--challenge .au-name { color: #FF9A8C; }
     .vr-tag { font-size: 8px; letter-spacing: .1em; text-transform: uppercase; white-space: nowrap; }
     .vr-tag--replay { color: rgba(170,238,255,0.4); }
     .vr-tag--next   { color: rgba(255,217,138,0.75); }
+    .vr-goal { display: block; margin-top: 5px; font-size: 8px; letter-spacing: .06em; color: rgba(170,238,255,0.4); white-space: normal; }
+    body.font-press .vr-goal { font-size: 8px !important; }
     #veillee-rank-close {
       font-size: 9px; letter-spacing: .5em; color: rgba(170,238,255,0.2);
       cursor: pointer; text-transform: uppercase; display: block;
     }
     #veillee-rank-close:hover { color: rgba(170,238,255,0.5); }
-    body.font-press #veillee-rank-title { font-size: 9px !important; letter-spacing: .4em !important; }
-    body.font-press #veillee-rank-sub   { font-size: 6px !important; }
-    body.font-press #veillee-rank-close { font-size: 6px !important; }
+    /* Solde de Fragments et accès aux Voies — méta-progression, cf defs.js. */
+    #vr-fragments {
+      display: flex; align-items: center; justify-content: center; gap: 6px;
+      font-size: 10px; letter-spacing: .2em; color: rgba(255,217,138,0.8); margin: -12px 0 18px;
+    }
+    #vr-fragments .vr-frag-icon { width: 9px; height: 12px; }
+    #vr-fragments .vr-frag-icon path { fill: rgba(255,217,138,0.85); }
+    .vr-stars { color: rgba(255,217,138,0.85); letter-spacing: .15em; }
+    .vr-frag-icon { width: 12px; height: 16px; flex: none; }
+    .vr-frag-icon path { fill: rgba(170,238,255,0.35); }
+    #vr-menu-btns { display: flex; gap: 12px; justify-content: center; margin-bottom: 18px; }
+    .vr-menu-btn {
+      display: inline-flex; align-items: center; gap: 10px;
+      padding: 10px 30px;
+      font-size: 10px; letter-spacing: .3em; text-transform: uppercase; cursor: pointer;
+      color: rgba(170,238,255,0.55);
+      background: rgba(170,238,255,0.04); border: 1px solid rgba(170,238,255,0.2); border-radius: 4px;
+    }
+    /* De quoi acheter quelque chose : le bouton passe à l'or et respire — seul
+       élément du menu qui bouge, c'est lui qui doit donner envie de cliquer. */
+    .vr-menu-btn.vr-can-buy {
+      color: #FFD98A;
+      background: rgba(255,200,90,0.14); border-color: rgba(255,210,120,0.75);
+      animation: vr-glow 1.8s ease-in-out infinite;
+    }
+    .vr-menu-btn.vr-can-buy .vr-frag-icon path { fill: #FFD27A; }
+    @keyframes vr-glow {
+      0%, 100% { box-shadow: 0 0 6px rgba(255,200,90,0.25); }
+      50%      { box-shadow: 0 0 18px rgba(255,200,90,0.6); }
+    }
+    #vr-branches-view { display: none; }
+    #vr-branches-list {
+      display: flex; flex-wrap: wrap; gap: 16px; justify-content: center;
+      max-width: 980px; margin: 0 auto 18px; text-align: left;
+    }
+    #vr-branches-list .vr-col { min-width: 170px; max-width: 190px; }
+    .vr-buy   { font-size: 8px; letter-spacing: .1em; text-transform: uppercase; color: rgba(255,217,138,0.8); }
+    .vr-owned { font-size: 8px; letter-spacing: .1em; text-transform: uppercase; color: rgba(170,238,255,0.55); }
+    .vr-row--owned { cursor: default; border-color: rgba(170,238,255,0.35); }
+    #vr-branches-back, #vr-abilities-back {
+      font-size: 9px; letter-spacing: .5em; color: rgba(170,238,255,0.3);
+      cursor: pointer; text-transform: uppercase; display: block; margin-bottom: 10px;
+    }
+    #vr-branches-back:hover, #vr-abilities-back:hover { color: rgba(170,238,255,0.6); }
+    #vr-abilities-view { display: none; }
+    #vr-slots {
+      display: flex; gap: 14px; justify-content: center; align-items: center;
+      font-size: 10px; letter-spacing: .15em; color: rgba(170,238,255,0.6); margin-bottom: 14px;
+    }
+    #vr-abilities-list { width: 580px; max-width: 92vw; margin: 0 auto 18px; text-align: left; }
+    .vr-ab-row { cursor: default; border-left: 3px solid var(--vr-col-color); }
+    .vr-ab-row:hover { background: rgba(170,238,255,0.05); border-color: rgba(170,238,255,0.14); border-left-color: var(--vr-col-color); }
+    .vr-ab-row--locked { opacity: .7; }
+    .vr-ab-name  { color: var(--vr-col-color); }
+    .vr-ab-lvl   { font-size: 9px; color: rgba(170,238,255,0.5); margin-left: 6px; }
+    .vr-ab-stats { color: rgba(170,238,255,0.62); }
+    .vr-ab-actions { display: flex; flex-direction: column; gap: 6px; align-items: flex-end; flex: none; }
+    .vr-ab-btn {
+      font-size: 8px; letter-spacing: .1em; text-transform: uppercase; white-space: nowrap;
+      padding: 5px 10px; border-radius: 3px; cursor: pointer;
+      color: rgba(255,217,138,0.9); border: 1px solid rgba(255,217,138,0.4); background: rgba(255,217,138,0.06);
+    }
+    .vr-ab-btn:hover { background: rgba(255,217,138,0.16); }
+    .vr-ab-btn--on  { color: rgba(170,238,255,0.9); border-color: rgba(170,238,255,0.5); background: rgba(170,238,255,0.08); }
+    .vr-ab-btn--on:hover { background: rgba(170,238,255,0.16); }
+    .vr-ab-btn--off, .vr-ab-btn--off:hover {
+      color: rgba(170,238,255,0.3); border-color: rgba(170,238,255,0.12); background: none; cursor: default;
+    }
+    body.font-press #vr-fragments, body.font-press .vr-menu-btn, body.font-press #vr-slots { font-size: 8px !important; }
+    body.font-press .vr-ab-btn, body.font-press .vr-ab-lvl { font-size: 8px !important; }
+    body.font-press #vr-branches-back, body.font-press #vr-abilities-back { font-size: 8px !important; }
+    body.font-press #veillee-rank-title { font-size: 12px !important; letter-spacing: .4em !important; }
+    body.font-press #veillee-rank-sub   { font-size: 8px !important; }
+    body.font-press #veillee-rank-close { font-size: 8px !important; }
   `;
   document.head.appendChild(style);
 
@@ -948,16 +946,37 @@ function _buildRankSelectOverlay() {
     <div id="veillee-rank-panel">
       <div id="veillee-rank-title">${VEILLEE.menuTitle}</div>
       <div id="veillee-rank-sub">${VEILLEE.rankMenuSub}</div>
-      <div id="veillee-rank-list"></div>
+      <div id="vr-fragments"></div>
+      <div id="vr-ranks-view">
+        <div id="veillee-rank-list"></div>
+        <div id="vr-menu-btns">
+          <span id="vr-open-branches" class="vr-menu-btn">${_FRAG_ICON}<span>${VEILLEE.cardBranches}</span></span>
+          <span id="vr-open-abilities" class="vr-menu-btn">${_FRAG_ICON}<span>${VEILLEE.cardAbilities}</span></span>
+        </div>
+      </div>
+      <div id="vr-branches-view">
+        <div id="vr-branches-list"></div>
+        <span id="vr-branches-back">${VEILLEE.back}</span>
+      </div>
+      <div id="vr-abilities-view">
+        <div id="vr-slots"></div>
+        <div id="vr-abilities-list"></div>
+        <span id="vr-abilities-back">${VEILLEE.back}</span>
+      </div>
       <span id="veillee-rank-close">· fermer ·</span>
     </div>
   `;
   document.body.appendChild(_rankSelectEl);
 
   document.getElementById('veillee-rank-close').addEventListener('click', _closeRankSelect);
+  document.getElementById('vr-open-branches').addEventListener('click', () => _showRankView('branches'));
+  document.getElementById('vr-open-abilities').addEventListener('click', () => _showRankView('abilities'));
+  document.getElementById('vr-branches-back').addEventListener('click', () => _showRankView('ranks'));
+  document.getElementById('vr-abilities-back').addEventListener('click', () => _showRankView('ranks'));
 
   let lastHoverEl = null;
-  const HOVER_SEL = '.au-row:not(.au-row--disabled), #veillee-rank-close';
+  const HOVER_SEL = '.au-row:not(.au-row--disabled):not(.vr-row--owned):not(.vr-ab-row), #veillee-rank-close, ' +
+                    '.vr-menu-btn, #vr-branches-back, #vr-abilities-back, .vr-ab-btn:not(.vr-ab-btn--off)';
   _rankSelectEl.addEventListener('mouseover', e => {
     const el = e.target.closest(HOVER_SEL);
     if (el && el !== lastHoverEl) playHoverClick();
@@ -969,15 +988,30 @@ function _buildRankSelectOverlay() {
   });
 }
 
+// Sous chaque rang : ce qu'il reste à faire dessus. Rang jamais gagné → la
+// vague la plus loin atteinte (le « presque »), sinon l'objectif de l'étoile
+// suivante avec le nombre de PV qu'on peut perdre. Rien quand les 3 étoiles y sont.
+function _rankGoalLine(rank) {
+  const best = getBestStars(rank);
+  if (best === 0) {
+    const w = getBestWave(rank);
+    return w ? `<span class="vr-goal">${VEILLEE.rankBestWave(w, waveCount(rank))}</span>` : '';
+  }
+  const g = starGoal(rank, best);
+  return g ? `<span class="vr-goal">${VEILLEE.rankGoal(g.stars, g.maxLoss)}</span>` : '';
+}
+
 function _addRankRow(col, rank, isNext) {
   const row = document.createElement('div');
-  row.className = 'au-row' + (isNext ? ' vr-row--next' : '');
+  row.className = 'au-row' + (isNext ? ' vr-row--next' : '') + (isChallengeRank(rank) ? ' vr-row--challenge' : '');
   row.innerHTML = `
     <div class="au-main">
       <span class="au-name">${VEILLEE.rankLabel(rank)}</span>
       <span class="au-effect">${VEILLEE.rankPreview(waveCount(rank), routeCount(rank))}</span>
     </div>
-    <span class="vr-tag ${isNext ? 'vr-tag--next' : 'vr-tag--replay'}">${isNext ? VEILLEE.rankNext : VEILLEE.rankReplay}</span>
+    <span class="vr-tag ${isNext ? 'vr-tag--next' : 'vr-tag--replay'}">${isNext ? VEILLEE.rankNext : VEILLEE.rankReplay}${
+      getBestStars(rank) ? ` · <span class="vr-stars">${VEILLEE.rankStars(getBestStars(rank))}</span>` : ''}</span>
+    ${_rankGoalLine(rank)}
   `;
   row.addEventListener('click', () => {
     _closeRankSelect();
@@ -1012,102 +1046,143 @@ function _openRankSelect() {
     if (lower <= frontier) _addRankColumn(list, zone, lower, upper, frontier);
     lower = zone.maxRank + 1;
   });
+  _showRankView('ranks');
   _rankSelectEl.style.display = 'flex';
 }
+
+// Rouvre le menu de l'Observatoire depuis l'écran de fin de partie (bouton Menu).
+export function openObservatoryMenu() { _openRankSelect(); }
 
 function _closeRankSelect() {
   if (_rankSelectEl) _rankSelectEl.style.display = 'none';
 }
 
-function _addJournalRow(list, tag, tagClass, text) {
-  const preview = text.length > 46 ? text.slice(0, 46) + '…' : text;
-  const row = document.createElement('div');
-  row.className = 'aj-row';
-  row.innerHTML = `<span class="aj-num ${tagClass}">${tag}</span><span>${preview}</span>`;
-  row.addEventListener('click', () => _openJournalReader(tag, tagClass, text));
-  list.appendChild(row);
+// Bascule entre la liste des rangs, les voies et les capacités — le même
+// panneau, pour que les achats restent à un clic du choix de rang.
+// view : 'ranks' | 'branches' | 'abilities'
+function _showRankView(view) {
+  document.getElementById('vr-ranks-view').style.display     = view === 'ranks'     ? 'block' : 'none';
+  document.getElementById('vr-branches-view').style.display  = view === 'branches'  ? 'block' : 'none';
+  document.getElementById('vr-abilities-view').style.display = view === 'abilities' ? 'block' : 'none';
+  document.getElementById('veillee-rank-sub').textContent =
+    { ranks: VEILLEE.rankMenuSub, branches: VEILLEE.branchesSub, abilities: VEILLEE.abilitiesSub }[view];
+  if (view === 'branches')  _renderBranches();
+  if (view === 'abilities') _renderAbilities();
+  _refreshFragments();
 }
 
-// Lecture sur place, dans le menu — pas de fermeture ni de popup en haut d'écran
-// (contrairement à la première découverte, qui passe par triggerMonologue).
-function _openJournalReader(tag, tagClass, text) {
-  const tagEl = document.getElementById('antenna-journal-reader-tag');
-  tagEl.textContent = tag;
-  tagEl.className   = tagClass;
-  document.getElementById('antenna-journal-reader-text').textContent = text;
-  document.getElementById('antenna-journal-list').style.display   = 'none';
-  document.getElementById('antenna-journal-reader').style.display = 'block';
+function _refreshFragments() {
+  const n = getFragments();
+  document.getElementById('vr-fragments').innerHTML = `${_FRAG_ICON}<span>${VEILLEE.fragments(n)}</span>`;
+  // Doré seulement si un achat est vraiment possible : briller avec 1 Fragment
+  // pour trouver ensuite toutes les voies grisées serait une fausse promesse.
+  const canBuyBranch  = n >= BRANCH_PRICE && TOWER_DEFS.some(d => d.branches.some(b => !isBranchUnlocked(d.id, b)));
+  const slotPrice     = nextSlotPrice();
+  const canBuyAbility = ABILITY_DEFS.some(d => { const p = abilityUpgradePrice(d.id); return p !== null && n >= p; })
+                     || (slotPrice !== null && n >= slotPrice);
+  document.getElementById('vr-open-branches').classList.toggle('vr-can-buy', canBuyBranch);
+  document.getElementById('vr-open-abilities').classList.toggle('vr-can-buy', canBuyAbility);
 }
 
-function _closeJournalReader() {
-  document.getElementById('antenna-journal-reader').style.display = 'none';
-  document.getElementById('antenna-journal-list').style.display   = 'block';
-}
+// Une ligne par capacité : niveau, effet, chiffres du niveau courant (ceux du
+// niveau 1 en aperçu tant qu'elle est verrouillée), achat/amélioration, et
+// l'équipement dans le loadout — l'ordre d'équipement donne la touche.
+function _renderAbilities() {
+  const n        = getFragments();
+  const loadout  = getLoadout();
+  const slots    = getSlots();
+  const slotCost = nextSlotPrice();
+  document.getElementById('vr-slots').innerHTML =
+    `<span>${VEILLEE.abilitySlots(loadout.length, slots)}</span>` +
+    (slotCost === null ? '' :
+      `<span id="vr-buy-slot" class="vr-ab-btn${n < slotCost ? ' vr-ab-btn--off' : ''}">${VEILLEE.abilityBuySlot(slotCost)}</span>`);
+  document.getElementById('vr-buy-slot')?.addEventListener('click', () => { if (tryBuySlot()) _refreshAbilities(); });
 
-function _openJournal() {
-  const tc          = getTransmissionCount();
-  const sonarTexts  = getSonarCollected();
-  const list        = document.getElementById('antenna-journal-list');
+  const list = document.getElementById('vr-abilities-list');
   list.innerHTML = '';
-
-  for (let i = 1; i <= tc; i++) {
-    _addJournalRow(list, `T${i}`, '', TRANSMISSIONS[i - 1]);
-  }
-  sonarTexts.forEach((text, i) => {
-    _addJournalRow(list, `S${i + 1}`, 'aj-num-sonar', text);
+  ABILITY_DEFS.forEach(def => {
+    const lvl   = getAbilityLevel(def.id);
+    const price = abilityUpgradePrice(def.id);
+    const st    = abilityStats(def, Math.max(1, lvl));
+    const slot  = loadout.indexOf(def.id);
+    const buyText = price === null ? VEILLEE.abilityMaxed
+                  : lvl === 0      ? VEILLEE.abilityUnlock(price)
+                  :                  VEILLEE.abilityUpgrade(price);
+    const full      = slot < 0 && loadout.length >= slots;
+    const equipText = slot >= 0 ? VEILLEE.abilityEquipped(slot + 1) : full ? VEILLEE.abilityNoSlot : VEILLEE.abilityEquip;
+    const row = document.createElement('div');
+    row.className = 'au-row vr-ab-row' + (lvl === 0 ? ' vr-ab-row--locked' : '');
+    row.style.setProperty('--vr-col-color', '#' + def.color.toString(16).padStart(6, '0'));
+    row.innerHTML = `
+      <div class="au-main">
+        <span class="au-name"><span class="vr-ab-name">${VEILLEE.abilityLabel[def.id]}</span>${
+          lvl ? `<span class="vr-ab-lvl">${VEILLEE.abilityLevel(lvl, ABILITY_MAX_LEVEL)}</span>` : ''}</span>
+        <span class="au-effect">${VEILLEE.abilityDesc[def.id]}</span>
+        <span class="au-effect vr-ab-stats">${VEILLEE.abilityStats[def.id](st)} · ${VEILLEE.abilityCooldown(def.cooldown)}</span>
+      </div>
+      <div class="vr-ab-actions">
+        <span class="vr-ab-btn vr-ab-buy${price === null || n < price ? ' vr-ab-btn--off' : ''}">${buyText}</span>
+        ${lvl ? `<span class="vr-ab-btn vr-ab-equip${slot >= 0 ? ' vr-ab-btn--on' : full ? ' vr-ab-btn--off' : ''}">${equipText}</span>` : ''}
+      </div>
+    `;
+    row.querySelector('.vr-ab-buy').addEventListener('click', () => { if (tryUpgradeAbility(def.id)) _refreshAbilities(); });
+    row.querySelector('.vr-ab-equip')?.addEventListener('click', () => { if (toggleEquip(def.id)) _refreshAbilities(); });
+    list.appendChild(row);
   });
-
-  if (tc === 0 && sonarTexts.length === 0) {
-    list.innerHTML = '<div class="aj-empty">Rien à afficher pour l\'instant.</div>';
-  }
-
-  document.getElementById('antenna-grid').style.display    = 'none';
-  document.getElementById('antenna-journal').style.display = 'block';
 }
 
-function _closeJournal() {
-  _closeJournalReader(); // repart toujours de la liste au prochain ouverture
-  document.getElementById('antenna-journal').style.display = 'none';
-  document.getElementById('antenna-grid').style.display    = 'grid';
+function _refreshAbilities() {
+  _renderAbilities();
+  _refreshFragments();
 }
+
+// Une colonne par tourelle, teintée de sa couleur — chaque voie : débloquée,
+// ou achetable (grisée si les Fragments manquent).
+function _renderBranches() {
+  const list = document.getElementById('vr-branches-list');
+  list.innerHTML = '';
+  TOWER_DEFS.forEach(def => {
+    const col = document.createElement('div');
+    col.className = 'vr-col';
+    col.style.setProperty('--vr-col-color', '#' + def.color.toString(16).padStart(6, '0'));
+    const head = document.createElement('div');
+    head.className = 'vr-col-head';
+    head.textContent = towerLabel(def);
+    col.appendChild(head);
+    def.branches.forEach(branch => {
+      const owned = isBranchUnlocked(def.id, branch);
+      const row   = document.createElement('div');
+      row.className = 'au-row' + (owned ? ' vr-row--owned' : getFragments() < BRANCH_PRICE ? ' au-row--disabled' : '');
+      row.innerHTML = `
+        <div class="au-main">
+          <span class="au-name">${VEILLEE.branchLabel[branch]}</span>
+          <span class="au-effect">${VEILLEE.branchEffect[branch]}</span>
+        </div>
+        <span class="${owned ? 'vr-owned' : 'vr-buy'}">${owned ? VEILLEE.branchOwned : VEILLEE.branchBuy(BRANCH_PRICE)}</span>
+      `;
+      if (!owned) row.addEventListener('click', () => {
+        if (tryUnlockBranch(def.id, branch)) { _renderBranches(); _refreshFragments(); }
+      });
+      col.appendChild(row);
+    });
+    list.appendChild(col);
+  });
+}
+
+
 
 function _refreshOverlay() {
-  const tc  = getTransmissionCount();
-  const g   = getGauge();
-  const gm  = getGaugeMax();
-  const pct = Math.min(100, (g / gm) * 100);
-
+  const pct = Math.min(100, (getGauge() / getGaugeMax()) * 100);
   // Jauge — portée par l'Observatoire dans le monde (une stèle par transmission envoyée),
   // le menu n'a donc plus besoin de dupliquer le compte "x/10".
   document.getElementById('antenna-gauge-pct').textContent  = `${pct.toFixed(0)}%`;
   document.getElementById('antenna-gauge-fill').style.width = `${pct.toFixed(1)}%`;
-
-  // Carte transmettre
-  const card  = document.getElementById('antenna-card-tx');
-  const label = document.getElementById('antenna-btn-tx');
-  let disabled;
-  if (tc >= 10) {
-    label.textContent = 'Mission accomplie';
-    disabled = true;
-  } else if (g >= gm) {
-    label.textContent = 'Transmettre';
-    disabled = false;
-  } else {
-    label.textContent = 'Transmettre';
-    disabled = true;
-  }
-  card.classList.toggle('a-card--disabled', disabled);
-
-  // Carte journal — rien à relire tant qu'aucune transmission ni balise sonar n'a été captée
-  const journalEmpty = tc === 0 && getSonarCollected().length === 0;
-  document.getElementById('antenna-card-journal').classList.toggle('a-card--disabled', journalEmpty);
 }
 
 function _openOverlay() {
   if (_overlayEl?.style.display === 'flex') { _closeOverlay(); return; }
   _buildOverlay();
-  _closeJournal();   // toujours rouvrir sur la grille principale, pas sur le journal
-  _closeUpgrades();  // ni sur le panneau d'améliorations
+  _closeUpgrades();  // toujours rouvrir sur la grille principale
   _refreshOverlay();
   _overlayEl.style.display = 'flex';
 }
@@ -1120,13 +1195,5 @@ function _closeOverlay() {
 // consulte le menu (cf CLAUDE.md — pas de simulation qui tourne dans le dos).
 export function isAntennaOverlayOpen() {
   return _overlayEl?.style.display === 'flex' || _veilleeOverlayEl?.style.display === 'flex' ||
-         _rankSelectEl?.style.display === 'flex';
-}
-
-function _doTransmit() {
-  const n = transmit(); // returns 1-10
-  if (!n) return;
-  _refreshOverlay();
-  _closeOverlay();
-  triggerMonologue(TRANSMISSIONS[n - 1], `tx_${n}`);
+         _rankSelectEl?.style.display === 'flex' || isTransmissionScreenOpen();
 }

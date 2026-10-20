@@ -109,7 +109,7 @@ export function scatterFlowers(count, heightFn, avoidFn = null) {
     new THREE.MeshBasicMaterial({ color: 0xFFFFAA, side: THREE.DoubleSide }), count);
   const petalCols = [0xFF4422,0xFF7711,0xFFCC11,0xFF2277,0xFF99BB,
                      0xFFFF44,0xFF55AA,0xFF8844,0xFF3355,0xFFDD55,0xFFAAEE];
-  let pi = 0;
+  let pi = 0, fi = 0;
   for (let f = 0; f < count; f++) {
     const fx = rr(-68, 68), fz = rr(-68, 68);
     if (avoidFn && !avoidFn(fx, fz)) continue;
@@ -120,7 +120,7 @@ export function scatterFlowers(count, heightFn, avoidFn = null) {
     const pr   = rr(.08, .25);
     _dummy.position.set(fx, fy + h*.5, fz);
     _dummy.rotation.set(0,0,0); _dummy.scale.set(1, h, 1);
-    _dummy.updateMatrix(); stemMesh.setMatrixAt(f, _dummy.matrix);
+    _dummy.updateMatrix(); stemMesh.setMatrixAt(fi, _dummy.matrix);
     for (let p = 0; p < pc && pi < PETALS; p++) {
       const a = (p / pc) * Math.PI * 2;
       _dummy.position.set(fx + Math.cos(a)*pr*.9, fy + h, fz + Math.sin(a)*pr*.9);
@@ -132,8 +132,12 @@ export function scatterFlowers(count, heightFn, avoidFn = null) {
     }
     _dummy.position.set(fx, fy + h + .01, fz);
     _dummy.rotation.set(-Math.PI/2, 0, 0); _dummy.scale.setScalar(rr(.04, .12));
-    _dummy.updateMatrix(); centreMesh.setMatrixAt(f, _dummy.matrix);
+    _dummy.updateMatrix(); centreMesh.setMatrixAt(fi, _dummy.matrix);
+    fi++;
   }
+  // Index compact (fi) : une fleur rejetée par avoidFn laissait sinon sa tige et
+  // son cœur en matrice identité, empilés à l'origine.
+  stemMesh.count = centreMesh.count = fi;
   petalMesh.count = pi;
   [stemMesh, petalMesh, centreMesh].forEach(m => {
     m.instanceMatrix.needsUpdate = true;
@@ -576,7 +580,7 @@ export function scatterFish(schoolCount, heightFn, avoidFn = null, range = 65) {
 
   const swimUniforms = { uTime: { value: 0 } };
   // Intensité de la lueur nocturne (0 le jour) — pilotée depuis animateIsland
-  // avec la même formule "night" que les moutons fluos de level3. La couleur
+  // avec la même formule "night" que les moutons fluos de mountains. La couleur
   // de la lueur est prise directement sur la couleur d'instance (vColor,
   // disponible en fragment dès qu'on utilise setColorAt) : chaque poisson
   // brille dans SA propre couleur plutôt qu'une teinte uniforme plaquée dessus.
@@ -646,6 +650,9 @@ export function scatterFish(schoolCount, heightFn, avoidFn = null, range = 65) {
                 0xAA44FF, 0xFF44AA, 0x33DD88, 0x22CCCC, 0xFFFFFF];
 
   let idx = 0;
+  // Centres des bancs : le placement réel est dans le shader, seul moyen côté CPU
+  // de savoir où ils sont (mode photo d'island : « un banc de poissons »).
+  const schools = [];
   for (let s = 0; s < schoolCount; s++) {
     const cx = rr(-range, range), cz = rr(-range, range);
     if (avoidFn && !avoidFn(cx, cz)) continue;
@@ -658,6 +665,7 @@ export function scatterFish(schoolCount, heightFn, avoidFn = null, range = 65) {
     // Même logique de plafond pour le battement vertical : sinon un banc posé
     // en eau peu profonde ressort quand même de la surface à mi-oscillation.
     const bobCap = Math.max(0.05, -cy * 0.3);
+    if (idx < TOTAL) schools.push(new THREE.Vector3(cx, cy, cz));
     for (let f = 0; f < n && idx < TOTAL; f++) {
       aCenter[idx * 3]     = cx;
       aCenter[idx * 3 + 1] = cy;
@@ -686,7 +694,7 @@ export function scatterFish(schoolCount, heightFn, avoidFn = null, range = 65) {
   if (tailMesh.instanceColor) tailMesh.instanceColor.needsUpdate = true;
   scene.add(bodyMesh);
   scene.add(tailMesh);
-  return { bodyMesh, tailMesh, swimUniforms, glowUniforms };
+  return { bodyMesh, tailMesh, swimUniforms, glowUniforms, schools };
 }
 
 export function scatterPalms(count, heightFn, avoidFn = null) {

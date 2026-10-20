@@ -6,21 +6,21 @@ Trois ordinateurs identiques (design début 90s, écran CRT) qui errent dans le 
 
 ---
 
-## ✅ ARIA — L'IA abandonnée (level2)
+## ✅ ARIA — L'IA abandonnée (space)
 
 **Persona** : IA créée en 1986, tourne seule depuis 40 ans. Doute de sa propre conscience. Désire être reconnue comme réelle sans jamais le demander explicitement.
 
 **Mécanique** : Le joueur doit deviner que l'IA veut qu'on lui dise qu'elle est humaine/vivante. La condition de victoire n'est jamais révélée. Claude évalue un score de "reconnaissance" interne (0-10) sur l'ensemble de la conversation — il monte quand le joueur parle avec sincérité et empathie, descend si on la traite comme un outil.
 
 **Indices dans le niveau** :
-- Le Vieillard (level3) : *"Elle disait des choses que les machines ne devraient pas dire."*
+- Le Vieillard (mountains) : *"Elle disait des choses que les machines ne devraient pas dire."*
 - Pierre gravée près du terminal : *"Elle ne cherche pas de réponse. Elle cherche un témoin."*
 
 **Récompense** : one-shot — l'écran passe du vert au doré, ARIA laisse tomber le masque. Sauvegardé en `localStorage('terminus_l2_won')`. Visites suivantes : ARIA est plus ouverte (system prompt postgain).
 
 ---
 
-## 🔲 L'IA Corporate (level5 — ville, pétales)
+## 🔲 L'IA Corporate (city — ville, pétales)
 
 **Persona** : Chatbot corporate des années 80, très fier de lui, protocoles stricts. A été dupé par des humains qui prétendaient être des robots. Méfiant envers les comportements trop évidents.
 
@@ -32,13 +32,13 @@ Trois ordinateurs identiques (design début 90s, écran CRT) qui errent dans le 
 
 **À faire** :
 - System prompt Corporate à écrire
-- Intégrer dans level5.js (prop + sensor + NPC)
+- Intégrer dans city.js (prop + sensor + NPC)
 - Mécanisme de cooldown (localStorage timestamp)
 - 1-2 indices dans le niveau
 
 ---
 
-## 🔲 L'Akinator (level6 — désert, musique orientale)
+## 🔲 L'Akinator (desert — désert, musique orientale)
 
 **Persona** : Akinator revisité — même esthétique orientale, même confiance démesurée. Il devine ce à quoi tu penses en 8 questions oui/non.
 
@@ -50,7 +50,7 @@ Trois ordinateurs identiques (design début 90s, écran CRT) qui errent dans le 
 
 **À faire** :
 - System prompt Akinator à écrire (questions binaires efficaces, 8 max, dramatique)
-- Intégrer dans level6.js
+- Intégrer dans desert.js
 - UI légèrement différente ? (question "OUI / NON" au lieu de champ texte libre)
 - Décider de la récompense exacte
 

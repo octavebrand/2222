@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { scene, _dummy } from '../../world.js';
-import { ENEMY_DEFS, ECHO_FRAGMENT, REVEAL_RADIUS } from './defs.js';
+import { ENEMY_DEFS, ECHO_FRAGMENT, REVEAL_RADIUS, BOSS } from './defs.js';
 import { playSfxAt, startSfxLoop, stopSfxLoop } from '../../audio/sfx.js';
 
 // Le Spectre n'est visible (et ciblable) que révélé : par la présence du joueur
@@ -50,6 +50,11 @@ export function buildEnemyPool() {
     // ennemis qui disparaissaient au moindre mouvement de caméra. Quelques
     // dizaines d'instances ne coûtent rien à toujours dessiner.
     mesh.frustumCulled = false;
+    // La couleur d'instance (flash d'impact, Spectre caché) est créée ICI, à
+    // vide : sinon elle apparaît à la première utilisation, le matériau change
+    // de variante de shader et Three.js le recompile en pleine partie — une
+    // saccade à chaque premier ennemi de chaque type.
+    mesh.setColorAt(0, _tint.setRGB(1, 1, 1));
     mesh.count = 0;
     scene.add(mesh);
     _pools[type] = { mesh, mat };
@@ -78,16 +83,19 @@ export function resetEnemies() {
 
 export function getEnemies() { return _enemies; }
 
-function _make(type, route, hp, { seg = 0, t = 0, scale = 1, isFragment = false } = {}) {
+function _make(type, route, hp, { seg = 0, t = 0, scale = 1, isFragment = false, boss = false } = {}) {
   const def = ENEMY_DEFS[type];
   const p0  = route.points[seg], p1 = route.points[seg + 1];
   return {
     type, def, alive: true, hp, maxHP: hp,
-    route, seg, t, scale, isFragment,
+    route, seg, t, scale, isFragment, boss,
+    damage: def.damage * (boss ? BOSS.damageMul : 1), // PV retirés à la base s'il passe
     x: p0.x + (p1.x - p0.x) * t,
     z: p0.z + (p1.z - p0.z) * t,
     remaining: route.remainAt[seg] - t * route.segLen[seg],
     slowMul: 1, slowLeft: 0,
+    frozenLeft: 0,         // capacité freeze — minuterie à part, cf freezeEnemy
+    flash: 0,              // secondes de flash blanc restantes après un impact
     revealed: !def.ghost,  // seul le Spectre démarre caché
     shielded: 0,           // réduction de dégâts héritée d'un Porteur vivant
     phase: Math.random() * Math.PI * 2, // décale les signatures de mouvement
@@ -95,8 +103,10 @@ function _make(type, route, hp, { seg = 0, t = 0, scale = 1, isFragment = false 
   };
 }
 
-export function spawnEnemy(route, type, hp) {
-  _enemies.push(_make(type, route, hp));
+// hp arrive déjà multiplié pour un boss (cf index.js/_startWave) ; ici seulement
+// sa taille et ses dégâts.
+export function spawnEnemy(route, type, hp, boss = false) {
+  _enemies.push(_make(type, route, hp, { boss, scale: boss ? BOSS.scale : 1 }));
 }
 
 export function enemyPos(e) { return { x: e.x, z: e.z }; }
@@ -156,6 +166,13 @@ export function slowEnemy(e, mul, seconds) {
   e.slowLeft = Math.max(e.slowLeft, seconds);
 }
 
+// Capacité freeze du joueur : arrêt total, sur sa propre minuterie. Surtout pas
+// slowEnemy(e, 0, …) : un Brouilleur qui pulse sur un ennemi gelé rafraîchirait
+// alors la durée à chaque tir (max de slowLeft) et le figerait pour de bon.
+export function freezeEnemy(e, seconds) {
+  e.frozenLeft = Math.max(e.frozenLeft, seconds);
+}
+
 // L'Écho se scinde à la mort, ses fragments reprennent l'itinéraire là où il est
 // tombé — tué près de la base, ils passent. Ils sont mis en attente : towers.js
 // itère le tableau au moment où il tue, on ne peut pas y insérer sans risquer
@@ -181,10 +198,12 @@ export function updateEnemies(dt, onReach) {
   _enemies.forEach(e => {
     if (!e.alive) return;
 
+    if (e.flash > 0) e.flash -= dt;
     if (e.slowLeft > 0) {
       e.slowLeft -= dt;
       if (e.slowLeft <= 0) e.slowMul = 1;
     }
+    if (e.frozenLeft > 0) { e.frozenLeft -= dt; return; }
     const step = e.def.speed * e.slowMul * dt;
     let move = step;
 
@@ -229,7 +248,9 @@ export function syncInstances() {
 
       // Signature de mouvement : c'est elle qui rend un type reconnaissable de
       // loin, quand la forme et la couleur ne se lisent plus.
-      let y = e.def.size, scale = e.scale;
+      // Posé au sol quelle que soit sa taille : sans le facteur d'échelle, un
+      // boss (×3) s'enfonçait aux deux tiers dans la plaza.
+      let y = e.def.size * e.scale, scale = e.scale;
       if (type === 'parasite') {
         const j = Math.sin(_clock * 22 + e.phase); // tremble, avance par saccades
         _dummy.rotation.set(j * 0.4, _clock * 3 + e.phase, 0);
@@ -255,12 +276,13 @@ export function syncInstances() {
 
       // Un Spectre caché se fond dans la plaza : on assombrit l'instance plutôt
       // que de la masquer, pour qu'il reste devinable si on regarde bien.
-      if (e.def.ghost) {
-        const k = e.revealed ? 1 : GHOST_DIM;
-        _tint.setRGB(k, k, k);
-        pool.mesh.setColorAt(i, _tint);
-        _tintDirty.add(type);
-      }
+      // Un impact la surexpose au contraire (couleur d'instance > 1 : elle
+      // multiplie celle du matériau) — c'est le flash de « touché ».
+      let k = e.def.ghost ? (e.revealed ? 1 : GHOST_DIM) : 1;
+      if (e.flash > 0) k = Math.max(k, 1 + e.flash * 20);
+      _tint.setRGB(k, k, k);
+      pool.mesh.setColorAt(i, _tint);
+      _tintDirty.add(type);
       i++;
     }
     pool.mesh.count = i;

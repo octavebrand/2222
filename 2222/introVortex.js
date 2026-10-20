@@ -1,5 +1,5 @@
 // Fond animé de l'écran d'accueil — même spirale violette que l'item du shop
-// (level5.js/_makeVortexMaterial) et la zone Éclipse de l'Observatoire
+// (city.js/_makeVortexMaterial) et la zone Éclipse de l'Observatoire
 // (levels/levelAntenna.js/setPlazaVortex), rejouée en WebGL brut plutôt qu'en
 // Three.js : ouvrir une scène/caméra pour un simple fond plein écran derrière
 // un menu HTML serait too much, et le renderer principal n'a pas encore de
@@ -46,7 +46,10 @@ function _compile(gl, type, src) {
 // Retourne une fonction stop() — pas besoin de plus, l'écran d'accueil ne se
 // réaffiche que via le raccourci manette (cf main.js), un cas assez rare pour
 // simplement relancer proprement plutôt que garder l'état en pause.
-export function startIntroVortex(canvas) {
+// speed : { value } lu à chaque frame — l'écran de transmission s'en sert pour
+// figer la spirale à T10 (le temps est intégré, pas recalculé depuis t0, sinon
+// changer la vitesse ferait sauter la phase).
+export function startIntroVortex(canvas, speed = { value: 1 }) {
   const gl = canvas.getContext('webgl');
   if (!gl) return () => {}; // dégradé silencieux : le fond noir de #intro-screen sert de secours
 
@@ -82,10 +85,13 @@ export function startIntroVortex(canvas) {
   resize();
 
   let raf = null;
-  const t0 = performance.now();
+  let t = 0, last = performance.now();
   function frame() {
+    const now = performance.now();
+    t += Math.min(0.1, (now - last) / 1000) * speed.value;
+    last = now;
     gl.uniform2f(uRes, canvas.width, canvas.height);
-    gl.uniform1f(uTime, (performance.now() - t0) / 1000);
+    gl.uniform1f(uTime, t);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     raf = requestAnimationFrame(frame);
   }

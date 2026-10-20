@@ -83,6 +83,12 @@ export function towerStats(def, level, branch) {
   return st;
 }
 
+// Accélère tout le combat d'un bloc (déplacements, apparitions, cadences,
+// ralentis, sabotages) plutôt que de toucher speed/fireRate un par un : les
+// rapports entre ennemis et tourelles — donc l'équilibrage du simulateur —
+// restent identiques. Le répit et les capacités du joueur restent en temps réel.
+export const COMBAT_SPEED = 1.4;
+
 export const ENEMY_BASE = { speed: 1.6, hp: 3, damage: 1 };
 
 // ── BESTIAIRE ────────────────────────────────────────────────────────────────
@@ -129,9 +135,6 @@ export const ENEMY_DEFS = {
 // Fragments d'Écho : plus petits, plus faibles, et ils ne se scindent plus.
 export const ECHO_FRAGMENT = { hpRatio: 0.4, scale: 0.55 };
 
-// Vague d'introduction de chaque type : il arrive SEUL avant d'être mélangé.
-// Jamais deux nouveautés dans la même vague, c'est la règle de lisibilité.
-const INTRO_WAVE = { parasite: 1, bruit: 2, echo: 3, porteur: 4, spectre: 5, saboteur: 6 };
 
 // Part de chaque type une fois tous introduits. Le Parasite reste majoritaire :
 // c'est lui qui fait le nombre, donc la pression.
@@ -140,19 +143,33 @@ const MIX_SHARE = {
   porteur:  0.10, spectre: 0.09, saboteur: 0.07,
 };
 
-// Un type de plus par rang, dans l'ordre de complexité de la réponse qu'il
-// demande. Le rang ne monte qu'en gagnant, donc on ne subit jamais un type
+// Rang de première apparition de chaque type : deux nouveaux par zone, jamais
+// deux au même rang. On maîtrise d'abord un duo jusqu'à l'épreuve de fin de
+// zone (rang 4 : Parasite + Bruit seulement, mais durs) avant d'en voir un
+// troisième. Le rang ne monte qu'en gagnant : on ne subit jamais un type
 // qu'on n'a pas eu l'occasion d'apprendre.
-const TYPES_BY_RANK = [
-  ['parasite', 'bruit'],                                                   // rang 1
-  ['parasite', 'bruit', 'echo'],                                           // rang 2
-  ['parasite', 'bruit', 'echo', 'porteur'],                                // rang 3
-  ['parasite', 'bruit', 'echo', 'porteur', 'spectre'],                     // rang 4
-  ['parasite', 'bruit', 'echo', 'porteur', 'spectre', 'saboteur'],         // rang 5+
-];
+const INTRO_RANK = { parasite: 1, bruit: 1, echo: 5, porteur: 7, spectre: 9, saboteur: 11 };
 
 export function availableTypes(rank) {
-  return TYPES_BY_RANK[Math.min(rank, TYPES_BY_RANK.length) - 1];
+  return Object.keys(INTRO_RANK).filter(t => INTRO_RANK[t] <= rank);
+}
+
+// Épreuve : le dernier rang de chaque zone (tous les 4 rangs, calé sur la
+// taille des zones). Pas de nouvel ennemi, mais nettement plus dur, et une
+// prime de Fragments la première fois qu'on la gagne.
+export function isChallengeRank(rank) { return rank % 4 === 0; }
+
+// Difficulté en dents de scie : l'épreuve pousse fort, le rang qui la suit —
+// celui qui présente un nouvel ennemi — redescend, le temps de l'apprendre.
+// Multiplie les PV des vagues (sauf la reconnaissance), PAS l'effectif :
+// mesuré au simulateur, plus d'ennemis = plus de signal gagné = plus de
+// tourelles, et l'épreuve à ×1,35 d'effectif sortait aussi facile qu'avant.
+const CHALLENGE_PRESSURE = 1.45;
+const RELIEF_PRESSURE    = 0.8;
+export function rankPressure(rank) {
+  if (isChallengeRank(rank)) return CHALLENGE_PRESSURE;
+  if (rank > 1 && isChallengeRank(rank - 1)) return RELIEF_PRESSURE;
+  return 1;
 }
 
 // Composition d'une vague : une liste de groupes, chacun avec son type, son
@@ -162,11 +179,16 @@ export function waveGroups(rank, wave) {
   const gap   = waveSpawnGap(rank, wave);
   const types = availableTypes(rank);
 
-  for (const type of types) {
-    if (INTRO_WAVE[type] !== wave) continue;
+  // Vague 1 : la reconnaissance, toujours des Parasites (un par itinéraire).
+  if (wave === 1) return [{ type: 'parasite', count: total, gap }];
+  // Vague 2 du rang qui présente un nouveau type : il arrive SEUL, une seule
+  // fois dans toute la progression. Ensuite il est toujours mélangé — avant, sa
+  // vague solo revenait à chaque rang, même des années après l'avoir appris.
+  const fresh = types.find(t => t !== 'parasite' && INTRO_RANK[t] === rank);
+  if (fresh && wave === 2) {
     // Le Bruit arrive en petit nombre : trois dodécaèdres suffisent à faire peur.
-    const count = type === 'bruit' ? Math.max(2, Math.round(total * 0.4)) : total;
-    return [{ type, count, gap }];
+    const count = fresh === 'bruit' ? Math.max(2, Math.round(total * 0.4)) : total;
+    return [{ type: fresh, count, gap }];
   }
 
   const norm   = types.reduce((s, t) => s + MIX_SHARE[t], 0);
@@ -175,7 +197,55 @@ export function waveGroups(rank, wave) {
     count: Math.max(1, Math.round(total * MIX_SHARE[type] / norm)),
     gap,
   }));
+  // Les boss ferment la dernière vague : ajoutés en queue, ils arrivent après
+  // le gros de la vague, comme un point d'orgue.
+  for (const type of waveBosses(rank, wave)) groups.push({ type, count: 1, gap, boss: true });
   return groups.filter(g => g.count > 0);
+}
+
+// ── BOSS ─────────────────────────────────────────────────────────────────────
+// Version géante d'un ennemi : ×3 taille, PV et dégâts à la base (un boss
+// Bruit qui passe coûte 9 PV — voulu, « si c'est dur tant mieux »). Il garde
+// la capacité de son type (le boss Porteur protège, le boss Écho se scinde).
+// Rares et impressionnants :
+//   - l'épreuve se termine toujours sur des boss : le type découvert le plus
+//     récemment, plus 1 ou 2 types des zones précédentes (s'il y en a) ;
+//   - à partir de la Matrice, un rang normal a une petite chance de finir sur
+//     un boss d'un type déjà connu.
+// Tué, il a une chance sur deux de lâcher un Fragment (cf loot.js).
+export const BOSS = {
+  scale: 3, hpMul: 3, damageMul: 3,
+  fragmentChance: 0.5,
+  randomChance:   0.15,
+  randomFromRank: 5,
+};
+
+function _zoneFirstRank(rank) {
+  let first = 1;
+  for (const z of ZONES) { if (rank <= z.maxRank) return first; first = z.maxRank + 1; }
+  return first;
+}
+
+export function waveBosses(rank, wave, rng = Math.random) {
+  if (wave !== waveCount(rank)) return [];
+  const types = availableTypes(rank);
+  if (isChallengeRank(rank)) {
+    // À égalité (Parasite et Bruit, tous deux du rang 1), le dernier de la
+    // liste : c'est le Bruit, le plus impressionnant des deux en géant.
+    const recent = types.reduce((a, t) => INTRO_RANK[t] >= INTRO_RANK[a] ? t : a);
+    const older  = types.filter(t => INTRO_RANK[t] < _zoneFirstRank(rank));
+    const extra  = [];
+    const n = older.length ? Math.min(older.length, 1 + Math.floor(rng() * 2)) : 0;
+    while (extra.length < n) {
+      const t = older[Math.floor(rng() * older.length)];
+      if (!extra.includes(t)) extra.push(t);
+    }
+    return [recent, ...extra];
+  }
+  if (rank >= BOSS.randomFromRank && rng() < BOSS.randomChance) {
+    return [types[Math.floor(rng() * types.length)]];
+  }
+  return [];
 }
 
 // Loot au sol. Les nombres vivent ici et pas dans loot.js pour que le
@@ -225,7 +295,7 @@ export function enemyReward(hp, rank = 1) {
 // découvre le mini-jeu tard partirait avec un avantage écrasant.
 
 export function waveCount(rank)  { return Math.min(12, 4 + rank); }
-export function routeCount(rank) { return rank >= 5 ? 4 : rank >= 3 ? 3 : 2; }
+export function routeCount(rank) { return rank >= 8 ? 4 : rank >= 4 ? 3 : 2; }
 export function baseMaxHP(rank)  { return Math.min(15, 9 + rank); }
 
 // Un itinéraire de plus, c'est un front de plus à couvrir : sans dotation
@@ -248,7 +318,7 @@ export function waveEnemyCount(rank, wave) {
 
 export function waveEnemyHP(rank, wave) {
   if (wave === 1) return ENEMY_BASE.hp;
-  const growth = Math.pow(1.05, wave - 1) * Math.pow(1.12, rank - 1);
+  const growth = Math.pow(1.05, wave - 1) * Math.pow(1.12, rank - 1) * rankPressure(rank);
   return Math.max(1, Math.round(ENEMY_BASE.hp * growth));
 }
 
@@ -277,6 +347,180 @@ export function hasSeenEnemy(type)   { return _seenEnemies.has(type); }
 export function getSeenEnemies()     { return [..._seenEnemies]; }
 export function setSeenEnemies(arr)  { _seenEnemies = new Set(arr ?? []); }
 
+// ── FRAGMENTS — méta-progression (persistée) ─────────────────────────────────
+// Monnaie propre à l'Observatoire, distincte de la Data. Une défaite ne
+// rapporte jamais rien ; une victoire vaut 1 à 3 étoiles selon les PV restants
+// de la base (barème type King Rush), et les étoiles se convertissent en
+// Fragments selon la ZONE du rang (ZONES.fragments : 1/2/3, puis 1/3/5, puis
+// 2/4/6) — les zones difficiles paient plus. Seul le MEILLEUR résultat de
+// chaque rang compte : rejouer ne rapporte que la différence, sinon le menu de
+// sélection de rang permettrait de farmer le rang 1 à l'infini.
+// Les Fragments débloquent les voies des tourelles, TOUTES verrouillées au
+// départ — choix explicite du joueur : pas de voie gratuite, la difficulté
+// d'entrée est voulue.
+export const STAR_TIERS = [{ minHP: 0.9, stars: 3 }, { minHP: 0.4, stars: 2 }, { minHP: 0, stars: 1 }];
+export const BRANCH_PRICE = 2;
+
+export function victoryStars(hp, hpMax) {
+  const ratio = hp / hpMax;
+  return STAR_TIERS.find(t => ratio >= t.minHP).stars;
+}
+
+let _fragments = 0;
+let _bestStars = {};            // { [rang]: 1..3 }
+let _bestWaves = {};            // { [rang]: vague la plus loin atteinte } — le « presque » d'une défaite
+let _unlocked  = new Set();     // 'relay:range' — une voie est propre à SA tourelle
+
+export function getFragments()      { return _fragments; }
+export function grantFragments(n)   { _fragments += n; }
+export function getBestStars(rank)  { return _bestStars[rank] ?? 0; }
+export function getBestWave(rank)   { return _bestWaves[rank] ?? 0; }
+
+// Retourne le record précédent. Ne rapporte rien : c'est de la mémoire, pas une
+// récompense (une défaite ne rapporte jamais rien).
+export function recordWave(rank, wave) {
+  const prev = getBestWave(rank);
+  if (wave > prev) _bestWaves[rank] = wave;
+  return prev;
+}
+
+// Objectif de l'étoile suivante : combien de PV de base on peut perdre au plus.
+// Affiché dans le menu des rangs — les seuils n'étaient écrits nulle part, il
+// fallait les demander. null quand les 3 étoiles sont acquises.
+export function starGoal(rank, best) {
+  const next = best + 1;
+  if (next > 3) return null;
+  const tier = STAR_TIERS.find(t => t.stars === next);
+  return { stars: next, maxLoss: Math.floor(baseMaxHP(rank) * (1 - tier.minHP) + 1e-9) };
+}
+
+export function fragmentsFor(rank, stars) {
+  return stars > 0 ? getZone(rank).fragments[stars - 1] : 0;
+}
+
+export const CHALLENGE_BONUS = 3;
+
+// Retourne { fragments, bonus } réellement gagnés : la différence avec le
+// meilleur résultat du rang, plus la prime d'épreuve — une seule fois, à la
+// première victoire (meilleur résultat encore nul).
+export function recordVictory(rank, stars) {
+  const best  = getBestStars(rank);
+  const bonus = best === 0 && isChallengeRank(rank) ? CHALLENGE_BONUS : 0;
+  const gain  = stars > best ? fragmentsFor(rank, stars) - fragmentsFor(rank, best) : 0;
+  if (stars > best) _bestStars[rank] = stars;
+  _fragments += gain + bonus;
+  return { fragments: gain, bonus };
+}
+
+export function isBranchUnlocked(towerId, branch) { return _unlocked.has(`${towerId}:${branch}`); }
+export function unlockedBranches(def) { return def.branches.filter(b => isBranchUnlocked(def.id, b)); }
+
+export function tryUnlockBranch(towerId, branch) {
+  if (isBranchUnlocked(towerId, branch) || _fragments < BRANCH_PRICE) return false;
+  _fragments -= BRANCH_PRICE;
+  _unlocked.add(`${towerId}:${branch}`);
+  return true;
+}
+
+// ── CAPACITÉS DU JOUEUR ──────────────────────────────────────────────────────
+// Lancées au clavier (touches 1-4, cf index.js), toutes centrées sur le
+// personnage : il n'y a pas de visée à la souris dans ce jeu, c'est la place
+// qu'on occupe sur la plaza qui compte. Débloquées puis montées du niveau 1 au
+// 5 en Fragments ; `growth` = multiplicateur par niveau au-delà du premier,
+// appliqué par abilityStats — même principe que towerStats, une seule source
+// pour les chiffres affichés et ceux qui agissent.
+//   impulse   : onde de dégâts, en multiple des PV de base de la vague en
+//               cours (waveEnemyHP) — sans ça elle deviendrait inutile au rang 10.
+//   freeze    : arrêt total, distinct du ralentissement partiel du Brouilleur.
+//   overclock : cadence des tourelles proches, temporaire — l'Amplificateur,
+//               lui, est passif et porte sur les dégâts.
+//   cashflow  : tous les ennemis tués rapportent double, où qu'ils meurent.
+export const ABILITY_DEFS = [
+  { id: 'impulse',   cooldown: 20, color: 0xFF8A4D, radius: 5, damage: 1.5,
+    growth: { radius: 1.08, damage: 1.25 } },
+  { id: 'freeze',    cooldown: 30, color: 0x9FE8FF, radius: 6, duration: 2.5,
+    growth: { radius: 1.08, duration: 1.15 } },
+  { id: 'overclock', cooldown: 35, color: 0x5FE3A1, radius: 7, boost: 0.5, duration: 8,
+    growth: { radius: 1.08, boost: 1.2 } },
+  { id: 'cashflow',  cooldown: 45, color: 0xFFD27A, radius: 0, mult: 2, duration: 10,
+    growth: { duration: 1.2 } },
+];
+export const ABILITY_MAX_LEVEL = 5;
+
+export function abilityStats(def, level) {
+  const st = { ...def };
+  for (const [key, g] of Object.entries(def.growth)) st[key] = def[key] * Math.pow(g, Math.max(0, level - 1));
+  return st;
+}
+
+// Prix de premier jet — l'équilibrage viendra. Les emplacements au-delà de
+// deux sont chers exprès : c'est l'achat de fin de progression.
+export const ABILITY_UNLOCK_PRICE = 3;
+export const ABILITY_LEVEL_PRICE  = 2;
+export const BASE_SLOTS           = 2;
+export const SLOT_PRICES          = [6, 8]; // 3e puis 4e emplacement
+
+let _abilityLevels = {};   // { id: 1..5 } — absente = verrouillée
+let _slots         = BASE_SLOTS;
+let _loadout       = [];   // ids équipés, dans l'ordre des touches 1, 2, 3, 4
+
+export function getAbilityLevel(id) { return _abilityLevels[id] ?? 0; }
+export function getSlots()          { return _slots; }
+export function getLoadout()        { return [..._loadout]; }
+
+// null = déjà au niveau max.
+export function abilityUpgradePrice(id) {
+  const lvl = getAbilityLevel(id);
+  if (lvl >= ABILITY_MAX_LEVEL) return null;
+  return lvl === 0 ? ABILITY_UNLOCK_PRICE : ABILITY_LEVEL_PRICE;
+}
+
+export function tryUpgradeAbility(id) {
+  const price = abilityUpgradePrice(id);
+  if (price === null || _fragments < price) return false;
+  _fragments -= price;
+  _abilityLevels[id] = getAbilityLevel(id) + 1;
+  // Une capacité fraîchement débloquée s'équipe d'office s'il reste de la
+  // place : l'acheter pour devoir encore aller l'équiper serait un pas de trop.
+  if (_abilityLevels[id] === 1 && _loadout.length < _slots) _loadout.push(id);
+  return true;
+}
+
+export function nextSlotPrice() { return SLOT_PRICES[_slots - BASE_SLOTS] ?? null; }
+
+export function tryBuySlot() {
+  const price = nextSlotPrice();
+  if (price === null || _fragments < price) return false;
+  _fragments -= price;
+  _slots++;
+  return true;
+}
+
+// Équipe ou retire. Retirer décale les suivantes d'une touche vers la gauche.
+export function toggleEquip(id) {
+  const i = _loadout.indexOf(id);
+  if (i >= 0) { _loadout.splice(i, 1); return true; }
+  if (getAbilityLevel(id) === 0 || _loadout.length >= _slots) return false;
+  _loadout.push(id);
+  return true;
+}
+
+export function getFragmentsSave() {
+  return { fragments: _fragments, bestStars: _bestStars, bestWaves: _bestWaves, unlocked: [..._unlocked],
+           abilities: _abilityLevels, slots: _slots, loadout: [..._loadout] };
+}
+export function setFragmentsSave(data) {
+  _fragments     = data?.fragments ?? 0;
+  _bestStars     = { ...(data?.bestStars ?? {}) };
+  _bestWaves     = { ...(data?.bestWaves ?? {}) };
+  _unlocked      = new Set(data?.unlocked ?? []);
+  _abilityLevels = { ...(data?.abilities ?? {}) };
+  _slots         = data?.slots ?? BASE_SLOTS;
+  // Filtré à la relecture : une save bricolée ou un id renommé ne doivent pas
+  // pouvoir équiper une capacité verrouillée ou déborder des emplacements.
+  _loadout = (data?.loadout ?? []).filter(id => getAbilityLevel(id) > 0).slice(0, _slots);
+}
+
 // ── ZONES VISUELLES ──────────────────────────────────────────────────────────
 // Change de décor par palier de rang — jamais pendant une partie (les
 // itinéraires mémorisés resteraient sur un fond différent), seulement entre
@@ -291,12 +535,13 @@ export function setSeenEnemies(arr)  { _seenEnemies = new Set(arr ?? []); }
 // ciel — Matrice les cache pour un ciel noir uni ; Éclipse les garde mais en
 // fil de fer, aux côtés du trou noir plutôt qu'à sa place ; sky=null garde le
 // dégradé d'origine, une couleur force un ciel plat (Matrice, noir).
+// fragments : Fragments gagnés pour 1, 2 et 3 étoiles dans cette zone.
 export const ZONES = [
-  { name: 'Antenne', maxRank: 4,        seam: 0x55CCEE, ground: 0x2E3A58, rgb: '170,238,255',
+  { name: 'Antenne', maxRank: 4,        fragments: [1, 2, 3], seam: 0x55CCEE, ground: 0x2E3A58, rgb: '170,238,255',
     stars: 0xCCDDFF, sky: null,      planets: true,  blackHole: false, vortex: false, antennaWire: false },
-  { name: 'Matrice', maxRank: 8,        seam: 0x33FF77, ground: 0x000000, rgb: '110,255,140',
+  { name: 'Matrice', maxRank: 8,        fragments: [1, 3, 5], seam: 0x33FF77, ground: 0x000000, rgb: '110,255,140',
     stars: 0x33FF66, sky: 0x000000, planets: false, blackHole: false, vortex: false, antennaWire: true  },
-  { name: 'Éclipse', maxRank: Infinity, seam: 0xFF9944, ground: 0x2A1040, rgb: '255,190,120',
+  { name: 'Éclipse', maxRank: Infinity, fragments: [2, 4, 6], seam: 0xFF9944, ground: 0x2A1040, rgb: '255,190,120',
     stars: 0xFFB366, sky: null,      planets: true,  blackHole: true,  vortex: true,  antennaWire: true  },
 ];
 

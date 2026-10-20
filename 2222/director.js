@@ -1,22 +1,19 @@
 import * as THREE from 'three';
 import { rr, isFreeSpot, scene, enableShadows, occupiedPositions } from './world.js';
 import { activeHeightFn } from './levelManager.js';
-import { npcs, openDialogueRaw, closeDialogue } from './npc.js';
+import { npcs, closeDialogue } from './npc.js';
 import { openRunnerShop } from './minigames/runner/shop.js';
 import { getVisitedLevels } from './idle.js';
-import { CIRCUITS, getRecord, fmtLapTime, fmtScore } from './minigames/runner/circuits.js';
-
-// ── CATALOGUE CIRCUITS ────────────────────────────────────────────────────────
-const _BTN       = `background:rgba(255,255,255,.05);color:rgba(255,248,235,.85);border:1px solid rgba(255,255,255,.18);padding:9px 20px;cursor:pointer;font:200 17px/1 'Helvetica Neue',sans-serif;letter-spacing:.05em;border-radius:1px;transition:background .2s`;
-const _BTN_GHOST = `background:none;border:none;color:rgba(255,255,255,.3);padding:6px 16px;cursor:pointer;font:200 14px/1 'Helvetica Neue',sans-serif;letter-spacing:.05em`;
-const _col = html => `<div style="display:flex;flex-direction:column;gap:9px;align-items:center;">${html}</div>`;
-const _btn = (id, s, l) => `<button id="${id}" style="${s}">${l}</button>`;
-const _sub = t => `<div style="font:200 15px/1.8 'Helvetica Neue',sans-serif;color:rgba(255,255,255,.45);letter-spacing:.06em;margin-bottom:14px;">${t}</div>`;
+import { CIRCUITS } from './minigames/runner/circuits.js';
+import { openRaceLobby } from './raceLobby.js';
+import { LV } from './levelIds.js';
 
 // LEVELS[] index → circuit id  (-1 = pas encore de course pour ce level)
-export const LEVEL_CIRCUIT = [1, -1, -1, 2, -1, 0, -1];
-//                             0   1   2   3   4  5   6
-// 0=LEVELS[0]=level1(forêt)=Forêt, 3=LEVELS[3]=level2/méduses=Océan, 5=LEVELS[5]=level5(ville)=Neon
+export const LEVEL_CIRCUIT = [1, 2, 4, 5, 3, 0, -1];
+//                             0  1  2  3  4  5   6
+// 0=LEVELS[0]=forest(forêt)=Forêt, 1=LEVELS[1]=ocean(océan)=Océan,
+// 2=LEVELS[2]=mountains(Madère)=Madère, 3=LEVELS[3]=space(espace)=Espace,
+// 4=LEVELS[4]=desert(désert)=Désert, 5=LEVELS[5]=city(ville)=Neon
 
 function _discoveredCircuits() {
   const visited = new Set(getVisitedLevels());
@@ -25,76 +22,27 @@ function _discoveredCircuits() {
   return CIRCUITS.filter(d => ids.has(d.id));
 }
 
-// ── MENU FACTORY ──────────────────────────────────────────────────────────────
-// Retourne openMain — une fonction qui ouvre le menu du Directeur pour ce level.
-// circuitId : id du circuit de ce level (-1 = aucun)
-// allDiscovered : true → affiche tous les circuits déjà découverts (levelAntenna)
-function _makeMenu(circuitId, allDiscovered) {
-  function openMain() {
-    openDialogueRaw('DIRECTEUR DE COURSE', `
-      ${_sub('Que veux-tu faire ?')}
-      ${_col(
-        _btn('m-circuits', _BTN,       'Circuits')      +
-        _btn('m-upgrades', _BTN,       'Améliorations') +
-        _btn('m-records',  _BTN,       'Records')       +
-        _btn('m-close',    _BTN_GHOST, 'Retour')
-      )}
-    `, null);
-    document.getElementById('m-circuits').addEventListener('click', openCircuits);
-    document.getElementById('m-upgrades').addEventListener('click', () => { closeDialogue(); openRunnerShop(); });
-    document.getElementById('m-records').addEventListener('click',  openRecords);
-    document.getElementById('m-close').addEventListener('click',    closeDialogue);
-  }
-
-  function openCircuits() {
-    const list = allDiscovered
-      ? _discoveredCircuits()
-      : circuitId >= 0 ? [CIRCUITS[circuitId]] : [];
-
-    if (list.length === 0) {
-      openDialogueRaw('DIRECTEUR DE COURSE', `
-        ${_sub('Aucune course disponible ici pour l\'instant.')}
-        ${_col(_btn('c-back', _BTN_GHOST, '← Retour'))}
-      `, null);
-      document.getElementById('c-back').addEventListener('click', openMain);
-      return;
-    }
-
-    const buttons = list.map(c => _btn(`c-${c.id}`, _BTN, c.name)).join('') +
-                    _btn('c-back', _BTN_GHOST, '← Retour');
-    openDialogueRaw('DIRECTEUR DE COURSE', `
-      ${_sub(allDiscovered ? 'Circuits découverts.' : 'Circuit de ce lieu.')}
-      ${_col(buttons)}
-    `, null);
-    list.forEach(c => {
-      document.getElementById(`c-${c.id}`).addEventListener('click', () => {
-        closeDialogue(); window._runnerCircuit = c.id; window._loadLevel?.(7);
-      });
+// ── LOBBY ─────────────────────────────────────────────────────────────────────
+// Retourne l'ouverture du lobby des courses pour ce level (raceLobby.js) : tous
+// les circuits du catalogue, les non découverts verrouillés, celui du lieu
+// présélectionné. Un nouveau niveau apporte une course, on peut toujours refaire
+// les précédentes. Remplace le menu en dialogue (Circuits / Améliorations /
+// Records) le 15/10 : les records sont dans le lobby.
+// circuitId : id du circuit de ce level (-1 = aucun, levelAntenna)
+function _makeMenu(circuitId) {
+  return () => {
+    closeDialogue();
+    const unlocked = new Set(_discoveredCircuits().map(c => c.id));
+    if (circuitId >= 0) unlocked.add(circuitId);
+    openRaceLobby({
+      circuits: CIRCUITS,
+      unlocked,
+      first: circuitId,
+      buildPortrait: _buildMesh,
+      onLaunch: c => { window._runnerCircuit = c.id; window._loadLevel?.(LV.RUNNER); },
+      onShop:   () => openRunnerShop(),
     });
-    document.getElementById('c-back').addEventListener('click', openMain);
-  }
-
-  function openRecords() {
-    const list = _discoveredCircuits();
-    const rows = list.map(c => {
-      const r = getRecord(c.id);
-      // Le meilleur tour n'a de sens que sur un circuit qui se joue aux tours.
-      const lap = c.mode === 'laps'
-        ? `<div style="font-size:.9em;opacity:.7">meilleur tour ${fmtLapTime(r.bestLap)}</div>` : '';
-      return `<div style="margin-top:10px">${c.name}</div>
-        <div style="font-size:1.4em;color:rgba(255,248,235,.9)">${fmtScore(c.id, r.score)}</div>${lap}`;
-    }).join('');
-
-    openDialogueRaw('DIRECTEUR DE COURSE', `
-      ${_sub(rows ? 'Tes meilleurs scores.' : 'Aucun circuit découvert.')}
-      <div style="font:200 14px/1.9 'Helvetica Neue',sans-serif;color:rgba(255,248,235,.5);
-        letter-spacing:.05em;margin-bottom:16px;text-align:center;">${rows}</div>
-      ${_col(_btn('r-back', _BTN_GHOST, '← Retour'))}
-    `, null);
-    document.getElementById('r-back').addEventListener('click', openMain);
-  }
-
-  return openMain;
+  };
 }
 
 // ── MESH ──────────────────────────────────────────────────────────────────────
@@ -153,19 +101,38 @@ function _buildMesh() {
 
 // ── FACTORY ───────────────────────────────────────────────────────────────────
 // circuitId : id du circuit de ce level, -1 = aucun, ou null pour levelAntenna
-// opts.allDiscovered : true → mode levelAntenna (tous circuits visités)
-// opts.cx/cz/boundR  : contraintes de zone pour le placement aléatoire
+// opts.near           : true → proche du spawn (règle du 28/09 : le directeur
+//                        doit être proche, le jukebox loin — cf makeJukebox
+//                        opts.far). Poignée de points proches d'abord (comme
+//                        le jukebox par défaut), pas un rayon aléatoire serré
+//                        seul — celui-ci peut épuiser ses tentatives et finir
+//                        sur une position pas vraiment libre si le spawn est
+//                        encombré (1er essai, purement boundR, "n'a pas eu
+//                        l'air de marcher").
+// opts.cx/cz/boundR  : contraintes de zone pour le placement aléatoire large
 // opts.x/z           : position fixe (skip le placement aléatoire)
+const _NEAR_SPOTS = [[13, -12], [-13, -12], [13, 12], [-13, 12], [18, 0], [-18, 0]];
+const _NEAR_MIN_R  = 12; // le repli aléatoire ne doit pas retomber collé au spawn
+
 export function makeDirector(circuitId, opts = {}) {
   let x = opts.x, z = opts.z;
+  const cx = opts.cx ?? 0, cz = opts.cz ?? 0;
+  if (x == null && opts.near) {
+    for (const [dx, dz] of _NEAR_SPOTS) {
+      if (isFreeSpot(cx + dx, cz + dz, 6)) { x = cx + dx; z = cz + dz; break; }
+    }
+  }
   if (x == null) {
-    const cx = opts.cx ?? 0, cz = opts.cz ?? 0, maxR = opts.boundR ?? 52;
+    // Repli si aucun des points proches n'était libre : encore relativement
+    // proche (20) plutôt que le grand rayon par défaut (52), sinon "near"
+    // perdrait tout son sens dans le pire cas.
+    const maxR = opts.boundR ?? (opts.near ? 20 : 52);
     let attempts = 0;
     do {
       x = cx + rr(-maxR, maxR);
       z = cz + rr(-maxR, maxR);
       attempts++;
-    } while (!isFreeSpot(x, z, 6) && attempts < 60);
+    } while ((!isFreeSpot(x, z, 6) || (opts.near && Math.hypot(x - cx, z - cz) < _NEAR_MIN_R)) && attempts < 60);
   }
 
   const g = _buildMesh();
@@ -175,7 +142,7 @@ export function makeDirector(circuitId, opts = {}) {
   enableShadows(g);
   occupiedPositions.push({ x, z });
 
-  const openMain = _makeMenu(circuitId ?? -1, opts.allDiscovered ?? false);
+  const openMain = _makeMenu(circuitId ?? -1);
   const npc = {
     mesh: g, name: 'DIRECTEUR DE COURSE',
     lines: [], lineIndex: 0,

@@ -25,10 +25,16 @@ window.addEventListener('keydown', e => {
 
 let _prevBeatPhase = 0;
 
-export function updateBeat(dt) {
+// audioPhase : phase calée sur la lecture réelle du morceau (cueManager, bpmBeats
+// calibrés) — prioritaire. null → horloge du navigateur, recalée à la main (B).
+export function updateBeat(dt, audioPhase = null) {
   _prevBeatPhase = beatPhase;
-  const elapsed = performance.now() / 1000 - beatOffset;
-  beatPhase = (elapsed / _beatInterval) % 1;
+  if (audioPhase !== null) {
+    beatPhase = audioPhase;
+  } else {
+    const elapsed = performance.now() / 1000 - beatOffset;
+    beatPhase = (elapsed / _beatInterval) % 1;
+  }
 
   // Détection du passage 1→0 (nouveau beat)
   if (_prevBeatPhase > 0.85 && beatPhase < 0.15) {

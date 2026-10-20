@@ -20,6 +20,14 @@ const FOG_FAR_FACTOR  = 0.55;
 const FOG_FAR_FLOOR = 70;
 const RAIN_TINT       = new THREE.Color(0x66788C);
 
+// Bruine (forêt, entrée/sortie du morceau de pluie) : moins de gouttes, fog
+// à peine resserré, son plus bas, pas d'éclair — une pluie qui passe, pas un orage.
+const DRIZZLE_DENSITY    = 0.3;
+const DRIZZLE_NEAR       = 0.85;
+const DRIZZLE_FAR        = 0.8;
+const RAIN_VOLUME        = 0.175;
+const DRIZZLE_VOLUME     = 0.07;
+
 // Éclair occasionnel
 const FLASH_COLOR    = new THREE.Color(0xE8EEFF);
 const FLASH_DURATION = 0.18;
@@ -27,8 +35,10 @@ const FLASH_DURATION = 0.18;
 let _points   = null;
 let _texture  = null;
 let _active   = false;
+let _fogControl = true;
 let _lightningTimer = 0;
 let _flashT         = 0;
+let _drizzle        = false;
 
 // Texture générée (pas d'asset externe) — dégradé vertical → strie de pluie plutôt qu'un point rond.
 function _makeStreakTexture() {
@@ -75,7 +85,21 @@ export function startRain() {
   _active = true;
   _lightningTimer = rr(14, 28);
   _flashT = 0;
-  startAmbientLoop('pluie', 0.175);
+  setRainDensity(_drizzle ? DRIZZLE_DENSITY : 1);
+  startAmbientLoop('pluie', _drizzle ? DRIZZLE_VOLUME : RAIN_VOLUME);
+}
+
+// Appelé chaque frame par main.js AVANT startRain/stopRain — n'agit qu'aux
+// changements. Pluie déjà active (bruine → niveau sous averse, ou l'inverse) :
+// la boucle sonore est relancée au bon volume.
+export function setDrizzle(on) {
+  if (on === _drizzle) return;
+  _drizzle = on;
+  setRainDensity(on ? DRIZZLE_DENSITY : 1);
+  if (_active) {
+    stopAmbientLoop('pluie');
+    startAmbientLoop('pluie', on ? DRIZZLE_VOLUME : RAIN_VOLUME);
+  }
 }
 
 export function stopRain() {
@@ -89,6 +113,16 @@ export function stopRain() {
 }
 
 export function isRaining() { return _active; }
+
+// Un circuit de course pilote son propre fog (camera.js, par frame) : rain.js
+// ne doit alors ni resserrer near/far ni lancer d'éclair aléatoire. La teinte
+// froide reste, elle ne gêne pas le fog du circuit.
+export function setRainFogControl(on) { _fogControl = on; }
+
+// k de 0 à 1 : fraction de gouttes visibles (pluie qui faiblit en altitude).
+export function setRainDensity(k) {
+  if (_points) _points.geometry.setDrawRange(0, Math.round(COUNT * Math.max(0, Math.min(1, k))));
+}
 
 // ── FORÇAGE (parapluie magique) ────────────────────────────────────────────────
 // Un joueur qui possède le parapluie peut défier le calendrier localement, sans
@@ -131,11 +165,12 @@ export function updateRain(dt, playerPos) {
 export function updateRainAtmosphere(dt) {
   if (!_active) return;
 
-  if (currentAtmosphere) {
-    scene.fog.near = currentAtmosphere.fogNear * FOG_NEAR_FACTOR;
-    scene.fog.far  = Math.max(currentAtmosphere.fogFar * FOG_FAR_FACTOR, FOG_FAR_FLOOR);
+  if (_fogControl && currentAtmosphere) {
+    scene.fog.near = currentAtmosphere.fogNear * (_drizzle ? DRIZZLE_NEAR : FOG_NEAR_FACTOR);
+    scene.fog.far  = Math.max(currentAtmosphere.fogFar * (_drizzle ? DRIZZLE_FAR : FOG_FAR_FACTOR), FOG_FAR_FLOOR);
   }
-  scene.fog.color.lerp(RAIN_TINT, 0.5);
+  scene.fog.color.lerp(RAIN_TINT, _drizzle ? 0.2 : 0.5);
+  if (!_fogControl || _drizzle) return;
 
   _lightningTimer -= dt;
   if (_lightningTimer <= 0) {

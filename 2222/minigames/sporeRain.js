@@ -1,7 +1,7 @@
-// Événement calendaire : pluie de spores (désert, level6).
+// Événement calendaire : pluie de spores (désert, desert).
 // Pendant la fenêtre ouverte par calendar.js, des spores tombent du ciel.
 // Ratée, une spore touche le sable et disparaît définitivement — c'est cette
-// perte qui donne son urgence à l'événement, contrairement au champ du level4
+// perte qui donne son urgence à l'événement, contrairement au champ du ocean
 // où une spore flottante attend indéfiniment.
 //
 // Volontairement muet : rien n'annonce ni n'explique la pluie. Seul le
@@ -12,6 +12,7 @@ import { activeHeightFn } from '../levelManager.js';
 import { showFlash } from '../idle.js';
 import { SPORE_TYPES, pickRandomSporeType, grantSpore } from './spores.js';
 import { isEventActive, getEventProgress } from '../calendar.js';
+import { playSfxVariant } from '../audio/sfx.js';
 
 const SPAWN_R = 26;   // rayon autour du joueur — l'averse l'accompagne, sinon elle tomberait
                       // hors de vue. Doubler ce rayon quadruple la surface arrosée : c'est le
@@ -19,7 +20,7 @@ const SPAWN_R = 26;   // rayon autour du joueur — l'averse l'accompagne, sinon
 const SPAWN_H = 11;   // hauteur d'apparition — basse volontairement : plus la chute est
                       // longue, plus le joueur en mouvement a distancé les spores quand elles arrivent
 const FALL_MIN = 5.5, FALL_MAX = 8.5;
-const CATCH_R = 2.6;  // distance HORIZONTALE, comme le champ du level4 (1.5) — un
+const CATCH_R = 2.6;  // distance HORIZONTALE, comme le champ du ocean (1.5) — un
                       // test 3D rendait la prise beaucoup plus dure qu'elle n'en a l'air :
                       // une spore à hauteur de poitrine mangeait déjà presque tout le rayon.
 const REACH_UP = 3.0; // hauteur de prise au-dessus des pieds, pour ne pas cueillir en plein ciel
@@ -61,7 +62,7 @@ function _spawn(playerPos) {
   const z = playerPos.z + Math.sin(a) * r;
 
   if (!_geo) _geo = new THREE.SphereGeometry(1, 8, 6);
-  // Plus grosses que dans le champ du level4 : là-bas on s'en approche, ici
+  // Plus grosses que dans le champ du ocean : là-bas on s'en approche, ici
   // elles doivent se lire en pleine chute à une dizaine d'unités.
   const size = typeId >= 10 ? 0.38 : typeId >= 8 ? 0.33 : typeId >= 6 ? 0.27 : 0.21;
   const mesh = new THREE.Mesh(_geo, _matFor(typeId));
@@ -109,6 +110,7 @@ export function updateSporeRain(dt, playerPos) {
     if (withinReach && dx * dx + dz * dz < CATCH_R * CATCH_R) {
       grantSpore(d.typeId);
       showFlash(SPORE_TYPES[d.typeId].name + ' ·', true);
+      playSfxVariant('spore', 5, 0.5, '');
       _remove(i);
     }
   }

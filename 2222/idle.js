@@ -154,6 +154,7 @@ export function markLevelVisited(idx)     { _visitedLevels.add(idx); }
 export function initVisitedLevels(arr)    { _visitedLevels = new Set(arr ?? [0]); }
 
 export function unlockLevel(idx) {
+  if (idx === undefined) return false; // storyNext() du dernier niveau de l'histoire
   if (_unlockedLevels.has(idx)) return true;
   _unlockedLevels.add(idx);
   return true;
@@ -219,6 +220,33 @@ const BASE_PRICES = {
   glide: 2500,
 };
 
+// ── PROLOGUE — saut/vitesse niveau 10 + planeur prêtés à la nouvelle partie,
+// perdus à la première arrivée dans l'océan (cf ocean.js/powerLoss.js).
+// Défaut true : une save d'avant le prologue n'a pas le champ et ne doit rien perdre.
+const PROLOGUE_LEVEL = 10;
+const PROLOGUE_IDS   = new Set(['extraJumps', 'dashCooldown', 'glide']);
+let _prologueOver = true;
+export function isPrologueOver() { return _prologueOver; }
+
+// Meilleurs scores de danse (forêt, minigames/dance.js), un par version du morceau.
+let _danceRecords = {};
+export function getDanceRecord(version)        { return _danceRecords[version] ?? 0; }
+export function setDanceRecord(version, score) { _danceRecords[version] = score; }
+export function getDanceRecords()              { return { ..._danceRecords }; }
+export function startPrologue() {
+  _prologueOver = false;
+  upgrades.extraJumps        = PROLOGUE_LEVEL;
+  upgrades.dashCooldownLevel = PROLOGUE_LEVEL;
+  upgrades.glide             = true;
+}
+export function endPrologue() {
+  _prologueOver = true;
+  upgrades.extraJumps        = 0;
+  upgrades.dashCooldownLevel = 0;
+  upgrades.glide             = false;
+}
+export function isLentByPrologue(id) { return !_prologueOver && PROLOGUE_IDS.has(id); }
+
 export function resetGame() {
   data = 0;
   _peakData = 0;
@@ -234,6 +262,7 @@ export function resetGame() {
   _giftOfferCounter = 0;
   _giftOfferLastRoll = 0;
   _pendingCosmetics = 0;
+  _prologueOver = true;
   Object.assign(upgrades, {
     extraJumps: 0, dashCooldownLevel: 0,
     glide: false, cameraZoom: 0, cameraZoomActive: 0,
@@ -245,6 +274,7 @@ export function resetGame() {
     timeWatch: false, rainUmbrella: false,
   });
   clearRecords();
+  _danceRecords = {};
 }
 
 export function _restoreFromSave(save) {
@@ -258,6 +288,8 @@ export function _restoreFromSave(save) {
   if (save.sonarCollected)            initSonarCollected(save.sonarCollected);
   if (save.sphereLoreSeen)            initSphereLoreSeen(save.sphereLoreSeen);
   if (save.transmissionCount != null) _transmissionCount = save.transmissionCount;
+  _prologueOver = save.prologueOver ?? true;
+  _danceRecords = { ...(save.danceRecords ?? {}) };
   initGiftBoxState(save.giftBox, save.pendingCosmetics, save.giftOfferCounter, save.giftOfferLastRoll);
   if (save.upgrades) {
     // compat: ancien nom candyRateLevel → dataRateLevel
@@ -288,8 +320,8 @@ export function getJumpBuffTimer()       { return _jumpBuffTimer; }
 const SHOP_DISCOUNTABLE = new Set(['extraJumps', 'dashCooldown', 'glide', 'cameraZoom', 'fps', 'wireframe', 'vortexFloor']);
 
 function _rawUpgradePrice(id) {
-  if (id === 'extraJumps')       return Math.round(50  * Math.pow(4,    upgrades.extraJumps));
-  if (id === 'dashCooldown')     return Math.round(50  * Math.pow(4,    upgrades.dashCooldownLevel));
+  if (id === 'extraJumps')       return Math.round(300 * Math.pow(2.5,  upgrades.extraJumps));
+  if (id === 'dashCooldown')     return Math.round(300 * Math.pow(2.5,  upgrades.dashCooldownLevel));
   if (id === 'startSpeedLevel')  return Math.round(Math.max(200, _peakData * 0.287 * Math.pow(1.149, upgrades.startSpeedLevel)));
   if (id === 'runnerSpeed')      return Math.round(Math.max(200, _peakData * 0.287 * Math.pow(1.149, upgrades.runnerSpeed)));
   if (id === 'dataRateLevel')    return Math.round(5000  * Math.pow(4, upgrades.dataRateLevel));
@@ -319,6 +351,7 @@ export function getUpgradePrice(id) {
 }
 
 export function buyUpgrade(id) {
+  if (isLentByPrologue(id)) return false; // un achat serait effacé par endPrologue()
   const price = getUpgradePrice(id);
   if (!spendData(price)) return false;
   if (id === 'extraJumps')      { upgrades.extraJumps++; }

@@ -6,11 +6,18 @@ class AudioManager {
     this._ctx        = null;
     this._gainNode   = null;
     this._source     = null;
-    this._buffer     = null;
+    this._buffer     = null;  // piste en cours
+    this._buffers    = [];    // playlist décodée, dans l'ordre
+    this._urls       = [];    // url de chaque entrée de _buffers
+    this._trackCount = 0;     // taille annoncée de la playlist (même si la suite n'est pas encore décodée)
+    this._index      = 0;
+    this._loadGen    = 0;
     this._startTime  = 0;     // AudioContext.currentTime au moment du play()
     this._playing    = false;
     this._volume     = 1;
     this._fadeTimer  = null;
+    this._stems      = [];    // [{ buffer, gain, src }] — vide = lecture normale (piste ou playlist)
+    this._stemLevel  = 0;
   }
 
   _getCtx() {
@@ -36,20 +43,152 @@ class AudioManager {
     this._filterNode.frequency.value = hz;
   }
 
-  async load(url) {
-    const ctx = this._getCtx();
+  // Cinématique d'arrivée : musique retenue (muette), même si play() part pendant la
+  // retenue — le chargement du morceau est asynchrone et finit souvent en pleine scène.
+  // release() relance le morceau depuis le début, en fondu.
+  hold() {
+    this._held = true;
+    if (this._gainNode && this._ctx) { const g = this._gainNode.gain; g.cancelScheduledValues(this._ctx.currentTime); g.setValueAtTime(0, this._ctx.currentTime); }
+  }
+  release(fade = 3) {
+    if (!this._held) return;
+    this._held = false;
+    if (!this._buffer && !this._stems.length) return;
+    this.play().then(() => this.fadeIn(fade));
+  }
+
+  // Cinématiques : k = 0 musique normale, 1 étouffée (filtrée à ~250 Hz, volume à 35 %),
+  // en `sec` secondes. Pas de changement de vitesse : la synchro au tempo lit la position du morceau.
+  setMuffle(k, sec = 1) {
+    if (!this._filterNode || !this._ctx) return;
+    const t = this._ctx.currentTime, f = this._filterNode.frequency, g = this._gainNode.gain;
+    f.cancelScheduledValues(t); f.setValueAtTime(f.value, t);
+    f.exponentialRampToValueAtTime(20000 * Math.pow(250 / 20000, k), t + sec);
+    g.cancelScheduledValues(t); g.setValueAtTime(g.value, t);
+    g.linearRampToValueAtTime(this._volume * (1 - 0.65 * k), t + sec);
+  }
+
+  async _fetch(url) {
     try {
-      const res    = await fetch(url);
+      const res  = await fetch(url);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data   = await res.arrayBuffer();
-      this._buffer = await ctx.decodeAudioData(data);
+      const data = await res.arrayBuffer();
+      return await this._getCtx().decodeAudioData(data);
     } catch (e) {
       console.warn('[AudioManager] load failed:', url, e.message);
-      this._buffer = null;
+      return null;
     }
   }
 
+  // url ou liste d'urls : une liste s'enchaîne en boucle (forest → forest-2 →
+  // forest…). Seule la 1re piste est attendue — les suivantes (> 10 Mo chacune)
+  // se décodent en arrière-plan, sans rallonger le fondu de chargement du
+  // niveau. Une piste manquante est simplement sautée.
+  async load(urls) {
+    const list = Array.isArray(urls) ? urls : [urls];
+    const gen  = ++this._loadGen;
+    this._clearStems();
+    const first = await this._fetch(list[0]);
+    if (gen !== this._loadGen) return; // un autre load() est passé entre-temps
+    this._buffer     = first;
+    this._buffers    = first ? [first] : [];
+    this._urls       = first ? [list[0]] : [];
+    this._trackCount = list.length;
+    this._index      = 0;
+    (async () => {
+      for (const url of list.slice(1)) {
+        const buf = await this._fetch(url);
+        if (gen !== this._loadGen) return;
+        if (buf) { this._buffers.push(buf); this._urls.push(url); }
+      }
+    })();
+  }
+
+  _startSource() {
+    const src  = this._ctx.createBufferSource();
+    src.buffer = this._buffer;
+    src.connect(this._gainNode);
+    // Piste seule : boucle native, sans blanc. Playlist : chaque fin de piste
+    // lance la suivante — si elle n'est pas encore décodée, la 1re repart.
+    src.loop   = this._trackCount < 2;
+    src.onended = () => {
+      if (this._source !== src) return; // stop() ou remplacement, pas une vraie fin
+      this._index  = (this._index + 1) % this._buffers.length;
+      this._buffer = this._buffers[this._index];
+      this._startSource();
+    };
+    this._source    = src;
+    this._startTime = this._ctx.currentTime;
+    src.start(0);
+    this._playing   = true;
+  }
+
+  // ── STEMS ──────────────────────────────────────────────────────────────────
+  // Pistes séparées d'un même morceau, lancées ensemble et bouclées chacune :
+  // elles doivent toutes avoir la même durée (un nombre entier de mesures),
+  // sinon elles se décalent à chaque tour. setStemLevel(n) fait entendre les n
+  // premières — c'est le jeu qui construit la musique, comme les couches de Rez.
+  // Tout est décodé en mémoire : des boucles de 8 à 16 mesures, pas des morceaux
+  // entiers (8 stems de 3 min décodés ≈ 380 Mo).
+  // Renvoie le nombre de stems décodés ; 0 = rien de changé, l'ancienne piste reste chargée.
+  async loadStems(urls) {
+    const gen  = ++this._loadGen;
+    const bufs = (await Promise.all(urls.map(u => this._fetch(u)))).filter(Boolean);
+    if (gen !== this._loadGen || !bufs.length) return 0;
+    this.stop();
+    this._clearStems();
+    const ctx = this._getCtx();
+    this._stems = bufs.map(buffer => {
+      const gain = ctx.createGain();
+      gain.gain.value = 0;
+      gain.connect(this._gainNode);
+      return { buffer, gain, src: null };
+    });
+    this._buffer = null; this._buffers = []; this._urls = []; this._trackCount = 0;
+    this._stemLevel = 1;
+    return bufs.length;
+  }
+
+  getStemCount() { return this._stems.length; }
+
+  setStemLevel(n, fade = 1.5) {
+    this._stemLevel = n;
+    if (!this._ctx) return;
+    const t = this._ctx.currentTime;
+    this._stems.forEach((s, i) => s.gain.gain.setTargetAtTime(i < n ? 1 : 0, t, fade / 3));
+  }
+
+  _clearStems() {
+    if (this._stems.length) this._playing = false;
+    for (const s of this._stems) {
+      if (s.src) { try { s.src.stop(); } catch (_) {} s.src.disconnect(); }
+      s.gain.disconnect();
+    }
+    this._stems = [];
+  }
+
   async play() {
+    if (this._stems.length) {
+      const ctx = this._getCtx();
+      if (ctx.state === 'suspended') await ctx.resume();
+      this.stop();
+      this._gainNode.gain.cancelScheduledValues(ctx.currentTime);
+      this._gainNode.gain.setValueAtTime(this._held ? 0 : this._volume, ctx.currentTime);
+      // Départ commun un peu dans le futur : lancés un par un « maintenant », les
+      // stems partiraient à quelques échantillons d'écart.
+      const t0 = ctx.currentTime + 0.05;
+      this._stems.forEach((s, i) => {
+        s.src = ctx.createBufferSource();
+        s.src.buffer = s.buffer;
+        s.src.loop = true;
+        s.src.connect(s.gain);
+        s.gain.gain.setValueAtTime(i < this._stemLevel ? 1 : 0, t0);
+        s.src.start(t0);
+      });
+      this._startTime = t0;
+      this._playing   = true;
+      return;
+    }
     if (!this._buffer) return;
     const ctx = this._getCtx();
 
@@ -62,24 +201,20 @@ class AudioManager {
 
     // Annule les ramps schedulés (ex: fadeOut précédent) et restaure le volume
     this._gainNode.gain.cancelScheduledValues(ctx.currentTime);
-    this._gainNode.gain.setValueAtTime(this._volume, ctx.currentTime);
+    this._gainNode.gain.setValueAtTime(this._held ? 0 : this._volume, ctx.currentTime);
 
-    this._source            = ctx.createBufferSource();
-    this._source.buffer     = this._buffer;
-    this._source.connect(this._gainNode);
-    this._source.loop       = true;
-    this._startTime         = ctx.currentTime;
-    this._source.start(0);
-    this._playing           = true;
-
-    this._source.onended = () => { this._playing = false; };
+    this._startSource();
   }
 
   stop() {
+    for (const s of this._stems) {
+      if (s.src) { try { s.src.stop(); } catch (_) {} s.src.disconnect(); s.src = null; }
+    }
     if (this._source) {
-      try { this._source.stop(); } catch (_) {}
-      this._source.disconnect();
-      this._source = null;
+      const src    = this._source;
+      this._source = null; // avant src.stop() : son onended ne doit pas enchaîner
+      try { src.stop(); } catch (_) {}
+      src.disconnect();
     }
     this._playing   = false;
     this._startTime = 0;
@@ -92,7 +227,14 @@ class AudioManager {
 
   isPlaying() { return this._playing; }
 
-  getDuration() { return this._buffer?.duration ?? 0; }
+  // url de la piste en cours — une playlist change de piste toute seule.
+  getTrackUrl() { return this._playing ? this._urls[this._index] ?? null : null; }
+
+  // Délai entre le temps de lecture et ce qui sort des enceintes — à retrancher
+  // pour juger un geste sur ce que le joueur ENTEND.
+  getOutputLatency() { return this._ctx ? (this._ctx.outputLatency || this._ctx.baseLatency || 0) : 0; }
+
+  getDuration() { return this._buffer?.duration ?? this._stems[0]?.buffer.duration ?? 0; }
 
   setVolume(v) {
     this._volume = Math.max(0, Math.min(1, v));

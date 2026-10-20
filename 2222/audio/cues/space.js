@@ -1,5 +1,6 @@
 export const track = {
-  file: '/audio/level2.mp3',
+  file: '/audio/space.mp3',
+  volume: 0.8,  // mix plus fort que les autres pistes
   bpmBeats: [],  // ← remplacer par 4 timestamps de beats consécutifs (en secondes)
   cues: [
     // { t: 0,    type: 'fadeIn',     duration: 2 },

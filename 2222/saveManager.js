@@ -1,16 +1,20 @@
 import { getData, getPeakData, upgrades, _restoreFromSave, getUnlockedLevels, getVisitedLevels,
+         unlockLevel, isLevelUnlocked,
          getGauge, getGaugeMax, getTransmissionCount, getSonarCollected, getSphereLoreSeen,
          applyOfflineHarvest, getGiftBox, getPendingCosmetics,
-         getGiftOfferCounter, getGiftOfferLastRoll } from './idle.js';
+         getGiftOfferCounter, getGiftOfferLastRoll, isPrologueOver, getDanceRecords } from './idle.js';
 import { getAllRecords, setAllRecords } from './minigames/runner/circuits.js';
-import { getVeilleeRank, setVeilleeRank, getSeenEnemies, setSeenEnemies } from './minigames/veillee/defs.js';
+import { getVeilleeRank, setVeilleeRank, getSeenEnemies, setSeenEnemies,
+         getFragmentsSave, setFragmentsSave } from './minigames/veillee/defs.js';
 import { getWorldTime, restoreWorldTime } from './worldClock.js';
 import { getSeenMonologues, initSeenMonologues } from './monologue.js';
+import { getIslandShooterSave, setIslandShooterSave } from './minigames/islandShooter/index.js';
+import { STORY_ORDER } from './levelIds.js';
 
 const KEY     = 'softbody_save';
 const VERSION = 3;
 
-// v1 → v2 : insertion de level9 (île déserte) à l'index 6 dans LEVELS[] —
+// v1 → v2 : insertion de island (île déserte) à l'index 6 dans LEVELS[] —
 // tout indice de niveau persisté >= 6 décalé de +1
 // (lobby 6→7, runner 7→8, caverne 8→9, antenne 9→10).
 function _mapV1(n) {
@@ -50,14 +54,18 @@ export function save(currentLevel) {
     gauge: getGauge(),
     gaugeMax: getGaugeMax(),
     transmissionCount: getTransmissionCount(),
+    prologueOver: isPrologueOver(),
     sonarCollected: getSonarCollected(),
     sphereLoreSeen: getSphereLoreSeen(),
     unlockedLevels: getUnlockedLevels(),
     visitedLevels:  getVisitedLevels(),
     upgrades: { ...upgrades },
     runnerRecords: getAllRecords(),
+    danceRecords:  getDanceRecords(),
     veilleeRank:   getVeilleeRank(),
     veilleeSeenEnemies: getSeenEnemies(),
+    veilleeFragments:   getFragmentsSave(),
+    islandShooter:      getIslandShooterSave(),
     currentLevel,
     worldTime:  getWorldTime(),
     lastSeenTs: Date.now(),
@@ -92,6 +100,11 @@ export function loadSave() {
 
 export function applyLoad(data) {
   _restoreFromSave(data);
+  // Ordre de l'histoire changé depuis la save (island passée avant mountains) :
+  // tout niveau situé avant un niveau déjà débloqué l'est aussi, sinon le
+  // joueur resterait bloqué devant un portail fermé au milieu de sa progression.
+  const last = STORY_ORDER.findLastIndex(lv => isLevelUnlocked(lv));
+  for (let i = 0; i < last; i++) unlockLevel(STORY_ORDER[i]);
   initSeenMonologues(data.monologuesSeen);
   restoreWorldTime(data.worldTime, data.lastSeenTs);
   const elapsedRealSec = data.lastSeenTs ? Math.max(0, (Date.now() - data.lastSeenTs) / 1000) : 0;
@@ -102,6 +115,8 @@ export function applyLoad(data) {
   // les zones validées : demander le retrait, ou juste effacer cette ligne.
   setVeilleeRank(12);
   if (data.veilleeSeenEnemies) setSeenEnemies(data.veilleeSeenEnemies);
+  if (data.veilleeFragments) setFragmentsSave(data.veilleeFragments);
+  if (data.islandShooter) setIslandShooterSave(data.islandShooter);
   if (data.runnerRecords) setAllRecords(data.runnerRecords);
   else if (data.runner) {
     // saves antérieurs au blob de records : score en tours, sans meilleur tour

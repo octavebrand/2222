@@ -13,7 +13,19 @@ import { audioManager } from '../audio/AudioManager.js';
 import { makeDirector } from '../director.js';
 import { makeJukebox } from '../jukebox.js';
 import { getPlayer } from '../player.js';
-import { MONOLOGUES } from '../dialogues.js';
+import { MONOLOGUES, RELEVE } from '../dialogues.js';
+import { unlockLevel, isSonarCollected } from '../idle.js';
+import { refreshPortalLocks } from '../portals.js';
+import { getLastMainLevel, currentLevel } from '../levelManager.js';
+import { save } from '../saveManager.js';
+import { initPhotoZone, disposePhotoZone, inFrame, isPhotoUnlocked, grantCamera } from '../minigames/photo.js';
+import { playOpticModule, stopOpticModule } from '../minigames/opticModule.js';
+import { startIslandShooter, disposeIslandShooter, setPendingMission } from '../minigames/islandShooter/index.js';
+import { MISSIONS } from '../minigames/islandShooter/missions.js';
+import { playAbduction } from '../minigames/islandShooter/abduction.js';
+import { playTimeTravel } from '../minigames/islandShooter/timeTravel.js';
+import { LV, storyNext } from '../levelIds.js';
+import { makeRadio, disposeRadio } from '../minigames/islandShooter/radio.js';
 
 // Le cycle jour/nuit continue de tourner normalement (pas de lockDayTime) —
 // animateIsland() se contente de doper la lumière quand la phase courante
@@ -48,9 +60,6 @@ const BEACH_R           = 105; // rayon de l'île (centré à l'origine)
 // exploitable dans un maillage déjà existant. Gardé sous 230 avec de la marge
 // pour que le brouillard masque toujours le bord avant qu'il soit visible.
 export const bound      = 180;
-// Vue par défaut (yaw 0) donnerait sur le volcan (VOLCANO_CZ < 0) — demi-tour
-// pour spawn avec la plage/le lagon dans le champ de vision.
-export const spawnFacing = Math.PI;
 const VOLCANO_CX        = 0;
 const VOLCANO_CZ        = -45; // décentré
 const VOLCANO_TERRAIN_R = 95;  // rayon d'influence du relief du volcan — couvre presque
@@ -69,11 +78,20 @@ const CRATER_DEPTH      = 25;  // creux du cratère (doit excéder la pente natu
 const RIM_H          = Math.pow(1 - CRATER_R / VOLCANO_TERRAIN_R, 1.25) * PEAK_H;
 const ROCK_THRESHOLD = RIM_H * 5 / 6;
 
+// Îlot rocheux au large (nord-ouest) : seul point hors de l'eau d'où l'île entière
+// tient dans un cadre (cliché « L'île entière »). Plus loin, le fond est à -9 et
+// la caméra serait sous l'eau ; plus près, l'île déborde du champ. À 145 u, la
+// côte opposée (≈ 240 u) reste en deçà du plan lointain de la caméra (250).
+// Piton (exposant > 1) et pas dôme : sur un sommet arrondi, la pente de l'îlot
+// lui-même bouchait le bas du cadre.
+const STACK_X = -102, STACK_Z = -102, STACK_R = 13, STACK_H = 18;
+
 function H9(x, z) {
   const distIsland = Math.hypot(x, z);
   if (distIsland >= BEACH_R) {
     const t2 = Math.min(1, (distIsland - BEACH_R) / 70);
-    return -Math.pow(t2, .8) * 9;
+    const stack = Math.max(0, 1 - Math.hypot(x - STACK_X, z - STACK_Z) / STACK_R);
+    return -Math.pow(t2, .8) * 9 + Math.pow(stack, 1.3) * STACK_H;
   }
   const dv = Math.hypot(x - VOLCANO_CX, z - VOLCANO_CZ);
   const t  = Math.max(0, 1 - dv / VOLCANO_TERRAIN_R);
@@ -119,6 +137,12 @@ const inBubbleZone = (x, z) => {
 
 const WATER_LEVEL = 0.25; // doit rester synchro avec buildWater() ci-dessous
 
+// Apparition (lue par levelManager), choisie par l'utilisateur le 19/10 : dégagée
+// pour la cinématique du module optique (au centre de l'île, les arbres
+// noyaient la caméra). θ = orientation caméra (cf. coordonnées de dev, main.js).
+export const spawnPoint  = { x: 32.8, z: 35.6 };
+export const spawnFacing = -2.79;
+
 export const atmosphere = {
   fogColor:     0x66CCDD,
   fogNear:      70,
@@ -156,6 +180,9 @@ const _medusas         = [];
 const _spiralPlants    = [];
 let _seagrassResult   = null;
 let _fishResult       = null;
+let _ray              = null; // espèce inconnue (cliché du relevé)
+let _plant            = null; // plante inconnue, au fond du cratère
+let _introTimer       = null;
 const _reefMaterials   = []; // [{ mat, baseOpacity }] — assombris hors de l'eau
 let _wasUnderwater    = false;
 let _baseFov          = null;
@@ -306,7 +333,7 @@ function buildWater() {
 }
 
 // ── LUNE ──────────────────────────────────────────────────────────────────────
-// Même schéma que level6.js (buildMoon/animateDesert) : disque + lumière
+// Même schéma que desert.js (buildMoon/animateDesert) : disque + lumière
 // directionnelle dédiée, visible seulement en pleine nuit, décrit un arc.
 function buildMoon() {
   const mat = new THREE.MeshBasicMaterial({ color: 0xCCDDFF, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false });
@@ -327,7 +354,7 @@ function _moonT(phase) {
 
 // ── LOAD ──────────────────────────────────────────────────────────────────────
 export function load(_scene) {
-  triggerMonologue(MONOLOGUES.l9_arrival, 'l9_arrival');
+  triggerMonologue(MONOLOGUES.l9_ile, 'l9_ile');
   setSunAzimuthOffset(SUN_AZ_OFFSET);
   _baseFov = camera.fov;
 
@@ -354,6 +381,7 @@ export function load(_scene) {
   _sunLP.scale.setScalar(46);
   scene.add(_sunLP);
 
+  occupiedPositions.push({ ...spawnPoint }); // ni sphère rouge ni mollusque sur le point d'apparition
   let treesPlaced = 0;
   for (let attempt = 0; attempt < 1600 && treesPlaced < 220; attempt++) {
     const x = rr(-BEACH_R + 2, BEACH_R - 2), z = rr(-BEACH_R + 2, BEACH_R - 2);
@@ -394,7 +422,7 @@ export function load(_scene) {
   // vertex shader (cf vegetation.js), coût par frame indépendant du nombre de
   // poissons : un banc 3x plus dense reste gratuit (un seul uniform mis à jour).
   _fishResult = scatterFish(60, H9, inWaterBand, REEF_RANGE);
-  // Plancton en suspension — dérive verticale déjà bon marché (level4 le fait
+  // Plancton en suspension — dérive verticale déjà bon marché (ocean le fait
   // avec 700 particules), réutilisé tel quel pour l'ambiance sous-marine.
   _planktonResult = scatterPlankton(500, H9, inWaterBand, REEF_RANGE);
 
@@ -404,7 +432,7 @@ export function load(_scene) {
     _medusas.push(makeMedusa(x, z, H9));
   }
 
-  // Plantes-spirales géométriques (level1) réutilisées sous l'eau — statiques,
+  // Plantes-spirales géométriques (forest) réutilisées sous l'eau — statiques,
   // pas d'animation par frame nécessaire.
   for (let attempt = 0; attempt < 500 && _spiralPlants.length < 80; attempt++) {
     const x = rr(-REEF_RANGE, REEF_RANGE), z = rr(-REEF_RANGE, REEF_RANGE);
@@ -427,8 +455,8 @@ export function load(_scene) {
   for (const p of _spiralPlants) {
     p.traverse(c => { if (c.isMesh) trackReefMat(c.material); });
   }
-  _director = makeDirector(-1);
-  _jukebox  = makeJukebox(6);
+  _director = makeDirector(-1, { near: true });
+  _jukebox  = makeJukebox(6, { far: true });
 
   let rbx, rbz;
   do { rbx = rr(-BEACH_R + 2, BEACH_R - 2); rbz = rr(-BEACH_R + 2, BEACH_R - 2); }
@@ -439,11 +467,161 @@ export function load(_scene) {
   do { mx = rr(-BEACH_R + 2, BEACH_R - 2); mz = rr(-BEACH_R + 2, BEACH_R - 2); }
   while (!inBeachBand(mx, mz) || !isFreeSpot(mx, mz, 8));
   _molluskNPC = makeMollusk(mx, mz, inBeachBand);
+
+  // Radio du mode de tir : près du rivage sud (retour du 17/10), dans l'axe de la vue de
+  // départ (spawnFacing). Elle est masquée le temps d'une partie, comme le Directeur de course
+  // (on le confondait avec les droïdes).
+  let rx = 0, rz = 88;
+  for (let i = 0; i < 40; i++) {
+    const x = rr(-8, 8), z = rr(84, 91), h = H9(x, z);
+    if (h > WATER_LEVEL + 0.1 && h < 1.5 && isFreeSpot(x, z, 5)) { rx = x; rz = z; break; }
+  }
+  _initReleve();
+  // Première venue : la sonde se découvre un module optique (cinématique), une
+  // fois le fondu d'arrivée passé et le joueur posé à son point d'apparition.
+  if (!isPhotoUnlocked()) {
+    _introTimer = setTimeout(() => {
+      _introTimer = null;
+      playOpticModule(() => { grantCamera(); save(currentLevel); });
+    }, 1400);
+  }
+
+  // Mission de l'arène : la soucoupe enlève le joueur, puis on charge l'arène (levels/arena.js),
+  // qui lance la mission et nous ramène ici au bilan.
+  // Missions hors de l'île : la cinématique (soucoupe, voyage dans le temps) charge leur niveau.
+  const radio = makeRadio(rx, rz, H9, (mission, onClose) => {
+    const level = MISSIONS[mission].level;
+    if (level === 'arena') playAbduction(() => { setPendingMission(mission); window._loadLevel(LV.ARENA); });
+    else if (level === 'glacier') playTimeTravel(() => { setPendingMission(mission); window._loadLevel(LV.GLACIER); });
+    else startIslandShooter({ heightFn: H9, waterY: WATER_LEVEL, mission, onClose, hide: [_director?.npc.mesh, radio.mesh] });
+  });
+}
+
+// ── RELEVÉ D'ISLAND — sujets uniques ──────────────────────────────────────────
+// Raie lumineuse : tourne lentement en eau profonde, loin de l'îlot.
+function makeRay() {
+  const g = new THREE.Group();
+  const bodyMat = new THREE.MeshPhongMaterial({ color: 0x1B1F4A, emissive: 0x3322AA, emissiveIntensity: 0.7, flatShading: true });
+  const spotMat = new THREE.MeshBasicMaterial({ color: 0x88FFEE });
+  const body = new THREE.Mesh(new THREE.OctahedronGeometry(1, 0), bodyMat);
+  body.scale.set(0.9, 0.22, 1.3);
+  g.add(body);
+  const wingGeo = new THREE.BufferGeometry();
+  wingGeo.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, -0.7, 0, 0, 0.9, 2.4, 0, 0.1], 3));
+  wingGeo.computeVertexNormals();
+  const wingMat = new THREE.MeshPhongMaterial({ color: 0x1B1F4A, emissive: 0x3322AA, emissiveIntensity: 0.7, flatShading: true, side: THREE.DoubleSide });
+  const wings = [-1, 1].map(side => {
+    const pivot = new THREE.Group();
+    pivot.position.x = side * 0.6;
+    const w = new THREE.Mesh(wingGeo, wingMat);
+    w.scale.x = side;
+    pivot.add(w);
+    g.add(pivot);
+    return pivot;
+  });
+  const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.07, 2.4, 5), bodyMat);
+  tail.rotation.x = Math.PI / 2;
+  tail.position.z = -2.2;
+  g.add(tail);
+  for (let i = 0; i < 6; i++) {
+    const spot = new THREE.Mesh(new THREE.SphereGeometry(0.07, 6, 4), spotMat);
+    spot.position.set((i % 2 ? 1 : -1) * (0.25 + (i >> 1) * 0.35), 0.2, 0.4 - (i >> 1) * 0.35);
+    g.add(spot);
+  }
+  g.scale.setScalar(1.6);
+  // Eau profonde (fond ≈ -6), à l'opposé de l'îlot pour ne pas tout trouver au même endroit.
+  const a = Math.atan2(STACK_Z, STACK_X) + Math.PI + rr(-1, 1);
+  const cx = Math.cos(a) * 150, cz = Math.sin(a) * 150;
+  scene.add(g);
+  for (const m of [bodyMat, wingMat, spotMat]) trackReefMat(m);
+  return { g, wings, cx, cz, y: H9(cx, cz) + 2.6, angle: 0 };
+}
+
+// Plante lumineuse au fond du cratère du volcan.
+function makeCraterPlant() {
+  const g = new THREE.Group();
+  const stemMat = new THREE.MeshPhongMaterial({ color: 0x3A5A2A, flatShading: true });
+  const leafMat = new THREE.MeshPhongMaterial({ color: 0x2E7A4A, flatShading: true, side: THREE.DoubleSide });
+  const bulbMat = new THREE.MeshPhongMaterial({ color: 0xFF77DD, emissive: 0xFF33AA, emissiveIntensity: 1.1, flatShading: true });
+  const haloMat = new THREE.MeshBasicMaterial({ color: 0xFF66CC, transparent: true, opacity: 0.22, depthWrite: false, blending: THREE.AdditiveBlending });
+  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.22, 3.4, 6), stemMat);
+  stem.position.y = 1.7;
+  stem.rotation.z = 0.08;
+  g.add(stem);
+  for (let i = 0; i < 6; i++) {
+    const leaf = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 0), leafMat);
+    leaf.scale.set(0.25, 0.06, 1.3);
+    const a = (i / 6) * Math.PI * 2;
+    leaf.position.set(Math.sin(a) * 0.9, 0.25, Math.cos(a) * 0.9);
+    leaf.rotation.set(-0.35, a, 0);
+    g.add(leaf);
+  }
+  const bulb = new THREE.Mesh(new THREE.IcosahedronGeometry(0.7, 1), bulbMat);
+  bulb.position.y = 3.8;
+  g.add(bulb);
+  const halo = new THREE.Mesh(new THREE.SphereGeometry(1.3, 12, 8), haloMat);
+  halo.position.y = 3.8;
+  g.add(halo);
+  g.scale.setScalar(1.5);
+  g.position.set(VOLCANO_CX, H9(VOLCANO_CX, VOLCANO_CZ) - 0.1, VOLCANO_CZ);
+  scene.add(g);
+  return { g, bulb, halo };
+}
+
+const _underwaterCam = () => camera.position.y < WATER_LEVEL - 0.2;
+
+// Côte (16 points) + sommet du volcan : tous dans le cadre, vu d'au-dessus de l'eau.
+const _coast = Array.from({ length: 16 }, (_, i) => {
+  const a = (i / 16) * Math.PI * 2;
+  return new THREE.Vector3(Math.cos(a) * 95, 1, Math.sin(a) * 95);
+});
+function _checkIsland() {
+  if (_underwaterCam()) return false;
+  // La lèvre du cratère côté photographe doit être réellement visible (pas
+  // cachée par la pente de l'îlot) ; la côte, elle, a forcément une face cachée
+  // par l'île elle-même.
+  const a = Math.atan2(camera.position.z - VOLCANO_CZ, camera.position.x - VOLCANO_CX);
+  const rx = VOLCANO_CX + Math.cos(a) * (CRATER_R + 2), rz = VOLCANO_CZ + Math.sin(a) * (CRATER_R + 2);
+  const rim = new THREE.Vector3(rx, H9(rx, rz) + 1, rz);
+  return inFrame(rim, 260, 0.97) && _coast.every(p => inFrame(p, 260, 0.97, false));
+}
+
+function _initReleve() {
+  _ray   = makeRay();
+  _plant = makeCraterPlant();
+  initPhotoZone({
+    heightFn: H9,
+    reward:   800,
+    endLine:  RELEVE.ui.unlocked,
+    needsCamera: true, // pas de P avant l'éveil du module optique
+    targets: [
+      { id: 'ile',    check: _checkIsland },
+      { id: 'banc',   check: () => _underwaterCam() && _fishResult.schools.some(c => inFrame(c, 16, 0.85)) },
+      { id: 'espece', check: () => _underwaterCam() && inFrame(_ray.g.position, 28, 0.85) },
+      { id: 'plante', check: () => inFrame(_plant.g.localToWorld(_plant.bulb.position.clone()), 30, 0.85) },
+    ],
+    onComplete: () => {
+      unlockLevel(storyNext(LV.ISLAND));
+      refreshPortalLocks(getLastMainLevel());
+      save(currentLevel);
+    },
+  });
 }
 
 // ── UNLOAD ────────────────────────────────────────────────────────────────────
 export function unload(_scene) {
+  clearTimeout(_introTimer); _introTimer = null;
+  stopOpticModule();
+  disposePhotoZone();
+  for (const o of [_ray?.g, _plant?.g]) {
+    if (!o) continue;
+    scene.remove(o);
+    o.traverse(c => { c.geometry?.dispose(); c.material?.dispose(); });
+  }
+  _ray = _plant = null;
   clearAmbientPool();
+  disposeIslandShooter();
+  disposeRadio();
   setSunAzimuthOffset(0);
 
   if (_origTerrainMat) {
@@ -538,7 +716,7 @@ export function animateIsland() {
     _sunLP.visible = sunSpriteMat.opacity > 0.01;
   }
 
-  // Lune — visible seulement en pleine nuit, décrit un arc (repris de level6).
+  // Lune — visible seulement en pleine nuit, décrit un arc (repris de desert).
   if (_moonMesh) {
     const nightness = phase > 0.75 ? Math.min(1, (phase - 0.75) / 0.08)
                      : phase < 0.08 ? Math.min(1, (0.08 - phase) / 0.08) : 0;
@@ -649,9 +827,23 @@ export function animateIsland() {
     }
     points.geometry.attributes.position.needsUpdate = true;
   }
+  if (_ray) {
+    _ray.angle = now * 0.12;
+    const a = _ray.angle;
+    _ray.g.position.set(_ray.cx + Math.cos(a) * 7, _ray.y + Math.sin(now * 0.7) * 0.3, _ray.cz + Math.sin(a) * 7);
+    _ray.g.lookAt(_ray.cx + Math.cos(a + 0.1) * 7, _ray.g.position.y, _ray.cz + Math.sin(a + 0.1) * 7);
+    const flap = Math.sin(now * 1.6) * 0.45;
+    _ray.wings[0].rotation.z = -flap;
+    _ray.wings[1].rotation.z = flap;
+  }
+  if (_plant) {
+    const k = 1 + Math.sin(now * 1.3) * 0.08;
+    _plant.halo.scale.setScalar(k);
+    _plant.bulb.rotation.y = now * 0.3;
+  }
   if (_fishResult) {
     _fishResult.swimUniforms.uTime.value = now;
-    // Lueur nocturne — même formule "night" que les moutons fluos de level3.
+    // Lueur nocturne — même formule "night" que les moutons fluos de mountains.
     let night;
     if      (phase >= 0.28 && phase <= 0.58) night = 0;
     else if (phase >= 0.84 || phase <= 0.08) night = 1;

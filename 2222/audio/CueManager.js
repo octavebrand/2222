@@ -7,6 +7,16 @@ import { ambLight }            from '../sky.js';
 import { setBPM }              from '../beat.js';
 import { setDanceMode }        from '../npc.js';
 
+// Cues gameplay/effets propres à un mini-jeu (ex. impact du runner sur un
+// drop) — CueManager reste agnostique des niveaux/mini-jeux : plutôt que
+// d'importer leur code ici (mauvais sens de dépendance), le mini-jeu
+// s'enregistre à son load() et se désenregistre à son unload(). Un type de
+// cue custom non enregistré tombe simplement dans le warning par défaut,
+// comme un type inconnu classique.
+const _customHandlers = {};
+export function registerCueHandler(type, fn)  { _customHandlers[type] = fn; }
+export function unregisterCueHandler(type)    { delete _customHandlers[type]; }
+
 class CueManager {
   constructor() {
     this._cues          = [];
@@ -14,19 +24,27 @@ class CueManager {
     this._beatInterval  = 60 / 120;
     this._lastBeatTime  = 0;    // timestamp du 1er beat dans la piste
     this._transitions   = [];   // transitions visuelles en cours { prop, target, duration, elapsed, onTick }
+    this._calibrated    = false;
   }
 
   loadTrack(trackData) {
     // Remet les cues à zéro
     this.reset();
+    this._calibrated = false;
 
-    // Calcul BPM depuis 4 timestamps de beats réels
-    if (trackData.bpmBeats && trackData.bpmBeats.every(v => v > 0)) {
-      const [t1, t2, t3, t4] = trackData.bpmBeats;
+    // Calcul BPM depuis 4 timestamps de beats réels. ⚠ l'ancienne condition
+    // (every v > 0) rejetait un 1er beat légitimement à t=0 (cas de
+    // neon-circuit.js) — 4 timestamps strictement croissants est la vraie
+    // condition (rejette aussi le sentinel [0,0,0,0] placeholder, puisque
+    // 0 > 0 est faux).
+    const b = trackData.bpmBeats;
+    if (b && b.length === 4 && b[1] > b[0] && b[2] > b[1] && b[3] > b[2]) {
+      const [t1, t2, t3, t4] = b;
       const avgInterval = ((t2 - t1) + (t3 - t2) + (t4 - t3)) / 3;
       this._bpm          = 60 / avgInterval;
       this._beatInterval = avgInterval;
       this._lastBeatTime = t1;
+      this._calibrated   = true;
       setBPM(this._bpm);
     }
 
@@ -34,12 +52,19 @@ class CueManager {
     this._cues = (trackData.cues || []).map(c => ({ ...c, fired: false }));
   }
 
+  // true seulement si loadTrack a reçu 4 timestamps réels et croissants —
+  // sert à ne PAS caler un effet continu sur le beat quand ce n'est QUE le
+  // repli 120 BPM par défaut (un pulse à un tempo qui ne correspond à rien
+  // serait pire que pas de pulse du tout).
+  isBeatCalibrated() { return this._calibrated; }
+
   reset() {
     this._cues.forEach(c => { c.fired = false; });
     this._transitions = [];
   }
 
   getBPM()       { return this._bpm; }
+  getBeatOrigin() { return this._lastBeatTime; }
 
   getBeatPhase() {
     const t = audioManager.getCurrentTime();
@@ -110,6 +135,7 @@ class CueManager {
       }
 
       default:
+        if (_customHandlers[cue.type]) { _customHandlers[cue.type](cue); break; }
         console.warn('[CueManager] unknown cue type:', cue.type);
     }
   }

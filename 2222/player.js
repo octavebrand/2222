@@ -4,7 +4,9 @@ import { activeHeightFn, activeBoundCX, activeBoundCZ, activeBoundR, activeBound
 import { beatImpulse } from './beat.js';
 import { addData, upgrades, isShopOpen, getSpeedBuff, getJumpBuff } from './idle.js';
 import { getSonarSpeedMult, getSonarJumpMult } from './minigames/sonar.js';
+import { getDesertWindPush, updateDesertWindCamera } from './minigames/desertWind.js';
 import { resolvePosition } from './collision.js';
+import { playHoverClick } from './audio/sfx.js';
 
 export let gameStarted = false;
 export function setGameStarted() { gameStarted = true; }
@@ -57,7 +59,7 @@ let camTheta = 0, camPhi = DEFAULT_CAM_PHI;
 const CAM_DIST_LEVELS = [7, 11, 16, 22];
 
 // Un niveau peut resserrer la plage de camPhi et forcer une distance de caméra
-// fixe (ex. vue quasi-plongeante façon GTA1/2, cf level5.js/enterGtaView) —
+// fixe (ex. vue quasi-plongeante façon GTA1/2, cf city.js/enterGtaView) —
 // null = comportement normal. À remettre à null dans unload(), sinon ça fuit
 // sur le niveau suivant.
 let phiRangeOverride = null;
@@ -69,11 +71,17 @@ export function setCamPhi(v) { camPhi = v; }
 // surcharge temporaire (cf. la vue d'ensemble de la Veillée), plutôt que de le
 // replaquer à la valeur par défaut.
 export function getCamPhi() { return camPhi; }
+export function getCamTheta() { return camTheta; } // même angle que spawnFacing / snapCamera()
 // Contrairement à setPhiRangeOverride(null)/setCamDistOverride(null), qui ne
 // font qu'arrêter de CONTRAINDRE camPhi, celui-ci a besoin d'être remis
 // explicitement à sa valeur par défaut : sinon il reste bloqué là où
 // setCamPhi() l'a laissé (ex. vue de dessus) même une fois la contrainte levée.
 export function resetCamPhi() { camPhi = DEFAULT_CAM_PHI; }
+// Cap de caméra figé (ni recentrage derrière le joueur, ni glisser-souris) :
+// en vue de dessus avec visée souris, une caméra qui tourne fait dériver
+// la visée et les touches de direction (cf minigames/sortie.js).
+let _yawLocked = false;
+export function setCamYawLocked(v) { _yawLocked = v; }
 const camPos   = new THREE.Vector3(0, activeHeightFn(0,0) + 2.2 + Math.sin(.28) * 7, 7);
 const camLook  = new THREE.Vector3(0, activeHeightFn(0,0) + 1.1, 0);
 const _camT    = new THREE.Vector3();
@@ -81,21 +89,55 @@ const _lookT   = new THREE.Vector3();
 camera.position.copy(camPos);
 camera.lookAt(camLook);
 
+// Secousse de caméra : décroît toute seule (facteur exponentiel), et se
+// cumule au plus jusqu'à 1,4 — un boss qui touche la base ne doit pas rendre
+// l'écran illisible. Décalage appliqué à la position finale seulement : camPos
+// (celle qu'on lisse) reste propre, la secousse ne s'accumule donc pas.
+let _shake = 0;
+export function addCameraShake(strength) { _shake = Math.min(1.4, _shake + strength); }
+
+// Cinématique (cinematics/index.js) : elle place la caméra elle-même. camPos
+// (le suivi lissé) n'est pas touché, la caméra le retrouve tel quel à la fin.
+let _camDirector = null;
+export function setCameraDirector(fn) { _camDirector = fn; }
+export function getCameraRestPose() { return { pos: camPos.clone(), look: camLook.clone() }; }
+// Pose de repos recalculée à partir du joueur (snapCamera) : après un chargement,
+// camPos peut encore être en train de rattraper le joueur.
+export function snapCameraRestPose() { snapCamera(camTheta); return getCameraRestPose(); }
+// Cinématique d'arrivée : sonde éteinte (k = 1) puis rallumée (k = 0) ; boost =
+// éclat de sa lumière (battements qui éclairent la poussière de l'intérieur).
+export function setProbeDim(k, boost = 0) {
+  innerForm.material.emissiveIntensity = 1.1 * (1 - k);
+  innerForm.scale.setScalar(1 - 0.6 * k);
+  outerMat.emissiveIntensity = 0.55 * (1 - k);
+  playerLight.intensity = 1.2 * (1 - k) + boost;
+  playerLight.distance  = boost > 0 ? 14 : 6;
+}
+
 export function applyCamera(dt = 0.016) {
-  const isFPS = upgrades.fps === 2;
+  const isFPS = isFPSView();
   outerForm.visible = !isFPS;
   innerForm.visible = !isFPS;
   camera.up.set(0, 1, 0);
+  if (_camDirector) { _camDirector(dt); return; }
 
   const px = player.position.x, py = player.position.y, pz = player.position.z;
 
   if (isFPS) {
-    camera.position.set(px, py + 0.85, pz);
+    // Mode photo : œil plus haut, l'herbe bouchait l'objectif à 0.85
+    const eye = _photoView || _shooterView ? 1.5 : 0.85;
+    camera.position.set(px, py + eye, pz);
     camera.lookAt(
       px - Math.sin(camTheta) * Math.cos(camPhi) * 10,
-      py + 0.85 - Math.sin(camPhi) * 10,
+      py + eye - Math.sin(camPhi) * 10,
       pz - Math.cos(camTheta) * Math.cos(camPhi) * 10
     );
+    // Secousse plus faible qu'en 3e personne : à l'œil, la même amplitude donne le mal de mer.
+    if (_shake > 0.005) {
+      camera.position.x += (Math.random() - 0.5) * _shake * 0.25;
+      camera.position.y += (Math.random() - 0.5) * _shake * 0.2;
+      _shake *= Math.exp(-dt * 9);
+    } else _shake = 0;
   } else {
     const CAM_DIST = camDistOverride ?? (CAM_DIST_LEVELS[upgrades.cameraZoomActive] ?? 7);
     _camT.set(
@@ -106,10 +148,20 @@ export function applyCamera(dt = 0.016) {
     _camT.y = Math.max(_camT.y, activeHeightFn(_camT.x, _camT.z) + .5);
     camPos.lerp(_camT, .1);
     camera.position.copy(camPos);
+    if (_shake > 0.005) {
+      camera.position.x += (Math.random() - 0.5) * _shake;
+      camera.position.y += (Math.random() - 0.5) * _shake * 0.6;
+      camera.position.z += (Math.random() - 0.5) * _shake;
+      _shake *= Math.exp(-dt * 7);
+    } else _shake = 0;
     _lookT.set(px, py + 1.1, pz);
     camLook.lerp(_lookT, .12);
     camera.lookAt(camLook);
   }
+
+  // Gîte + traits de vent (désert) — après avoir positionné/orienté la
+  // caméra ; no-op si le niveau désert n'est pas actif.
+  updateDesertWindCamera(camera, dt);
 }
 
 function nudgeCameraToFacing() {
@@ -132,10 +184,17 @@ export let mDown = false;
 let mX = 0, mY = 0;
 renderer.domElement.addEventListener('mousedown', e => { mDown = true; mX = e.clientX; mY = e.clientY; });
 window.addEventListener('mousemove', e => {
+  // Souris capturée (mode photo) : visée FPS directe, sans clic maintenu.
+  if (document.pointerLockElement === renderer.domElement) {
+    const [phiMin, phiMax] = phiRangeOverride ?? [-1.2, 1.2];
+    camTheta -= e.movementX * .0025;
+    camPhi = Math.max(phiMin, Math.min(phiMax, camPhi + e.movementY * .0025));
+    return;
+  }
   if (!mDown) return;
-  const _wideLook = upgrades.fps === 2;
+  const _wideLook = isFPSView();
   const [phiMin, phiMax] = phiRangeOverride ?? (_wideLook ? [-1.2, 1.2] : [-.05, .65]);
-  camTheta -= (e.clientX - mX) * .004;
+  if (!_yawLocked) camTheta -= (e.clientX - mX) * .004;
   camPhi = Math.max(phiMin, Math.min(phiMax, camPhi - (e.clientY - mY) * .003));
   mX = e.clientX; mY = e.clientY;
 });
@@ -209,7 +268,7 @@ renderer.domElement.addEventListener('touchmove', e => {
       }
       if (!swipeDashed) {
         // Glissement lent → caméra
-        const _wideLook = upgrades.fps === 2;
+        const _wideLook = isFPSView();
         const [phiMin, phiMax] = phiRangeOverride ?? (_wideLook ? [-1.2, 1.2] : [-.05, .65]);
         camTheta -= (t.clientX - camTX) * .004;
         camPhi = Math.max(phiMin, Math.min(phiMax, camPhi - (t.clientY - camTY) * .003));
@@ -275,6 +334,34 @@ export function setJumpBlocked(v) { jumpBlocked = v; }
 // de marcher, et le temps de trajet — sa vraie ressource — devient gratuit.
 let _frozen = false;
 export function setPlayerFrozen(v) { _frozen = v; }
+// Mode photo (minigames/photo.js) : vue FPS forcée sans toucher upgrades.fps,
+// qui est sauvegardé — une save pendant la prise de vue offrirait le FPS.
+let _photoView = false;
+export function setPhotoView(v) { _photoView = v; }
+// Mode de tir de l'île (minigames/islandShooter/) : FPS forcé, et Q/D
+// déplacent de côté au lieu de tourner — la souris ou le stick droit visent.
+let _shooterView = false;
+export function setShooterView(v) { _shooterView = v; }
+// Axe vertical du stick droit en mode de tir : normal par défaut (pousser = regarder
+// en haut), inversé au choix dans le menu « commandes » du lobby de la radio.
+// Réglage de l'appareil, pas de la partie : localStorage, comme le mode CRT.
+let _padInvertY = false;
+try { _padInvertY = localStorage.getItem('padInvertY') === '1'; } catch {}
+export function isPadInvertY() { return _padInvertY; }
+// Objets et fioles du mode de tir (islandShooter/items.js) : vitesse ×, directions inversées.
+let _moveMul = 1, _moveInvert = false;
+export function setMoveMods({ speed = 1, invert = false } = {}) { _moveMul = speed; _moveInvert = invert; }
+// Sol du glacier (levels/glacier.js) : fn(x, z) → 'ice' (le lac gelé : on glisse — la vitesse
+// rattrape lentement la direction voulue — et on y avance moins vite), 'deep' (neige profonde :
+// on avance moins vite) ou null.
+const ICE_GRIP = 1.4, ICE_SLOW = 0.75, DEEP_SNOW = 0.62;
+let _surfaceFn = null, _slideX = 0, _slideZ = 0;
+export function setSurfaceFn(fn) { _surfaceFn = fn; _slideX = _slideZ = 0; }
+export function setPadInvertY(v) {
+  _padInvertY = v;
+  try { localStorage.setItem('padInvertY', v ? '1' : '0'); } catch {}
+}
+export function isFPSView() { return upgrades.fps === 2 || _photoView || _shooterView; }
 export function setOnJumpBlocked(fn) { _onJumpBlocked = fn; }
 
 // ── DASH / SPRINT ─────────────────────────────────────────────────────────────
@@ -290,6 +377,18 @@ let dashDirX     = 0, dashDirZ = -1;
 let shiftWasDown = false;
 let _gpAWas = false, _gpBWas = false, _gpXWas = false, _gpYWas = false, _gpStartWas = false;
 let _sprintT     = 0;   // 0 = inactif → 1 = pleine vitesse (rampe)
+let _gliding     = false;
+export function isSprinting() { return _sprintT > 0.8; }
+
+// ── DANSE (minigames/dance.js) ────────────────────────────────────────────────
+// Le temps d'un morceau : marche libre coupée, Shift/Carré = dash vers l'avant
+// au lieu du sprint, saut inchangé. Ne fait que bouger le corps — le jugement
+// en rythme est fait par dance.js, qui lit les mêmes touches de son côté.
+const DANCE_DASH = 0.6; // ~2,6u : un dash plein (~4,3u) traversait le Danseur, à ~3u devant
+let _danceControls = false;
+let _dashPower = 1;
+export function setDanceControls(on) { _danceControls = on; }
+export function isGliding()   { return _gliding; }
 
 // ── SCALE / LIGHT STATE ───────────────────────────────────────────────────────
 let _scaleY    = 1;
@@ -303,8 +402,18 @@ function triggerDash() {
     dashCooldown = 0.45 * Math.pow(0.8, upgrades.dashCooldownLevel);
     dashDirX     = lastMoveX;
     dashDirZ     = lastMoveZ;
+    _dashPower   = 1;
     addData(1);
   }
+}
+
+// Pas de danse : sans cooldown (un pas par temps doit toujours partir) ni data
+function _danceImpulse(dirX, dirZ, power) {
+  isDashing  = true;
+  dashTimer  = 0;
+  dashDirX   = dirX;
+  dashDirZ   = dirZ;
+  _dashPower = power;
 }
 
 // Clampe (x,z) ensemble — un clamp par axe indépendant laisserait le joueur
@@ -345,18 +454,21 @@ export function movePlayer(dt) {
   if (keys['KeyD'] || keys['ArrowRight']) mx =  1;
   if (joyId !== null)                       { mx = joyDX; mz = joyDY; }
   else if (!_gpMenuActive && (gpLX || gpLY)) { mx = gpLX;  mz = gpLY;  }
+  if (_danceControls) { mx = 0; mz = 0; }
+  if (_moveInvert) { mx = -mx; mz = -mz; }
 
   // En FPS : A/D tournent la caméra au lieu de strafer
-  if (upgrades.fps === 2 && mx !== 0) {
+  if (isFPSView() && !_shooterView && mx !== 0) {
     camTheta -= mx * 2.0 * dt;
     mx = 0;
   }
 
-  // Stick droit → caméra
-  if (gpRX || gpRY) {
-    const _wideLook = upgrades.fps === 2;
+  // Stick droit → caméra (cap figé : il sert à viser, cf minigames/sortie.js)
+  if ((gpRX || gpRY) && !_yawLocked) {
+    const _wideLook = isFPSView();
     camTheta -= gpRX * 2.5 * dt;
-    camPhi = Math.max(_wideLook ? -1.2 : -.05, Math.min(_wideLook ? 1.2 : .65, camPhi - gpRY * 1.5 * dt));
+    const ySign = _shooterView && !_padInvertY ? 1 : -1;
+    camPhi = Math.max(_wideLook ? -1.2 : -.05, Math.min(_wideLook ? 1.2 : .65, camPhi + ySign * gpRY * 1.5 * dt));
   }
 
   // Direction caméra-relative
@@ -368,7 +480,10 @@ export function movePlayer(dt) {
   if (rawLen > 0.02) { tX /= rawLen; tZ /= rawLen; lastMoveX = tX; lastMoveZ = tZ; }
   else               { tX = lastMoveX; tZ = lastMoveZ; }
 
-  if (gpB  && !_gpBWas)     document.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyE', bubbles: true }));
+  // Pas quand un menu manette est ouvert : Rond y sert déjà à revenir/fermer
+  // (updateGamepadMenuNav), et le « E » en plus rouvrait aussitôt le menu de
+  // l'antenne qu'on venait de fermer (E à côté d'un PNJ = l'ouvrir).
+  if (gpB  && !_gpBWas && !_gpMenuActive) document.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyE', bubbles: true }));
   if (gpY  && !_gpYWas)     document.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyQ', bubbles: true }));
   if (gpSt && !_gpStartWas) document.dispatchEvent(new KeyboardEvent('keydown', { code: 'Tab',  bubbles: true }));
   _gpBWas = gpB; _gpYWas = gpY; _gpStartWas = gpSt;
@@ -398,7 +513,10 @@ export function movePlayer(dt) {
   // ── DASH / SPRINT ────────────────────────────────────────────────────────────
   const shiftDown = !!(keys['ShiftLeft'] || keys['ShiftRight']);
 
-  if (HOLD_SPRINT) {
+  if (_danceControls) {
+    _sprintT = 0;
+    if ((shiftDown && !shiftWasDown) || (gpX && !_gpXWas && !_gpMenuActive)) _danceImpulse(fX, fZ, DANCE_DASH);
+  } else if (HOLD_SPRINT) {
     const sprinting = shiftDown || (gpX && !_gpMenuActive);
     _sprintT = sprinting
       ? Math.min(1, _sprintT + dt / 0.35)
@@ -412,11 +530,18 @@ export function movePlayer(dt) {
   _gpXWas = gpX;
 
   // ── DÉPLACEMENT HORIZONTAL ──────────────────────────────────────────────────
-  if (HOLD_SPRINT) {
+  if (HOLD_SPRINT && !isDashing && _surfaceFn) {
+    const surf = _surfaceFn(player.position.x, player.position.z);
+    const sprintMult = 1 + (SPRINT_BASE - 1 + upgrades.dashCooldownLevel * SPRINT_PER_LVL) * _sprintT;
+    const sp = rawLen > 0.02 ? SPEED * _moveMul * getSpeedBuff() * sprintMult * (surf === 'deep' ? DEEP_SNOW : surf === 'ice' ? ICE_SLOW : 1) : 0;
+    const k = surf === 'ice' ? Math.min(1, dt * ICE_GRIP) : 1;
+    _slideX += (tX * sp - _slideX) * k; _slideZ += (tZ * sp - _slideZ) * k;
+    ({ x: player.position.x, z: player.position.z } = clampXZ(player.position.x + _slideX * dt, player.position.z + _slideZ * dt));
+  } else if (HOLD_SPRINT && !isDashing) {
     if (rawLen > 0.02) {
       const sprintMult = 1 + (SPRINT_BASE - 1 + upgrades.dashCooldownLevel * SPRINT_PER_LVL) * _sprintT;
-      const nx = player.position.x + tX * SPEED * getSpeedBuff() * getSonarSpeedMult() * sprintMult * dt;
-      const nz = player.position.z + tZ * SPEED * getSpeedBuff() * getSonarSpeedMult() * sprintMult * dt;
+      const nx = player.position.x + tX * SPEED * _moveMul * getSpeedBuff() * getSonarSpeedMult() * sprintMult * dt;
+      const nz = player.position.z + tZ * SPEED * _moveMul * getSpeedBuff() * getSonarSpeedMult() * sprintMult * dt;
       ({ x: player.position.x, z: player.position.z } = clampXZ(nx, nz));
     }
   } else if (isDashing) {
@@ -426,14 +551,24 @@ export function movePlayer(dt) {
       isDashing = false;
     } else {
       const easing = Math.pow(1 - progress, 2);
-      const nx = player.position.x + dashDirX * SPEED * 8 * easing * dt;
-      const nz = player.position.z + dashDirZ * SPEED * 8 * easing * dt;
+      const nx = player.position.x + dashDirX * SPEED * 8 * _dashPower * easing * dt;
+      const nz = player.position.z + dashDirZ * SPEED * 8 * _dashPower * easing * dt;
       ({ x: player.position.x, z: player.position.z } = clampXZ(nx, nz));
     }
   } else if (rawLen > 0.02) {
     const nx = player.position.x + tX * SPEED * getSpeedBuff() * getSonarSpeedMult() * dt;
     const nz = player.position.z + tZ * SPEED * getSpeedBuff() * getSonarSpeedMult() * dt;
     ({ x: player.position.x, z: player.position.z } = clampXZ(nx, nz));
+  }
+
+  // ── VENT (désert) ───────────────────────────────────────────────────────────
+  // S'applique même à l'arrêt — sinon on ne sent jamais le vent sans bouger.
+  // {0,0} hors du niveau désert (cf getDesertWindPush).
+  const wind = getDesertWindPush();
+  if (wind.x || wind.z) {
+    const nwx = player.position.x + wind.x * dt;
+    const nwz = player.position.z + wind.z * dt;
+    ({ x: player.position.x, z: player.position.z } = clampXZ(nwx, nwz));
   }
 
   // ── COLLISION BÂTIMENTS ─────────────────────────────────────────────────────
@@ -448,7 +583,7 @@ export function movePlayer(dt) {
     while (df < -Math.PI) df += Math.PI * 2;
     facing += df * .32;
     player.rotation.y = facing;
-    if (!mDown && camId === null && upgrades.fps !== 2) nudgeCameraToFacing();
+    if (!mDown && camId === null && !isFPSView() && !_yawLocked) nudgeCameraToFacing();
   }
 
   // ── PHYSIQUE VERTICALE ──────────────────────────────────────────────────────
@@ -456,8 +591,10 @@ export function movePlayer(dt) {
   const groundY = stairY !== null
     ? Math.max(stairY, activeHeightFn(player.position.x, player.position.z))
     : activeHeightFn(player.position.x, player.position.z);
+  _gliding = false;
   if (!isOnGround) {
     if (upgrades.glide && (spaceDown || touchGlide) && velocityY < 0) {
+      _gliding  = true;
       velocityY = Math.max(velocityY - 4 * dt, -1.2);
     } else {
       velocityY -= 22 * dt;
@@ -510,9 +647,12 @@ export function movePlayer(dt) {
 // Getter pour que npc.js puisse lire la position sans import circulaire
 export function getPlayer() { return player; }
 export function setVelocityY(v) { velocityY = v; }
+// Propulsé en l'air (trampolines de l'arène) : sans isOnGround à false, la vitesse serait
+// ignorée et le joueur recollé au sol à la frame suivante.
+export function launchPlayer(vy) { velocityY = vy; isOnGround = false; }
 
 // yaw : cap de spawn (0 = vue par défaut). Un niveau peut vouloir démarrer
-// tourné (ex. level9 : vue sur la plage plutôt que sur le volcan) — passer
+// tourné (ex. island : vue sur la plage plutôt que sur le volcan) — passer
 // Math.PI pour un demi-tour.
 export function snapCamera(yaw = 0) {
   camTheta  = yaw;
@@ -528,6 +668,18 @@ export function snapCamera(yaw = 0) {
 // ── GAMEPAD MENU NAV ──────────────────────────────────────────────────────────
 
 const _introVisible = () => document.getElementById('intro-screen')?.style.display !== 'none';
+
+// Menus à plusieurs vues dans un même overlay (antenne, Observatoire) : on ne
+// garde que les éléments réellement affichés, la vue active se déduit seule.
+const _shown = el => el.getClientRects().length > 0;
+const _itemsIn = (rootId, sel) => [...(document.getElementById(rootId)?.querySelectorAll(sel) ?? [])].filter(_shown);
+// Rond : revenir d'un cran (premier « retour » visible), sinon fermer.
+const _backOrClose = (...ids) => {
+  for (const id of ids) {
+    const el = document.getElementById(id);
+    if (el && _shown(el)) { el.click(); return; }
+  }
+};
 
 const _GP_MENUS = [
   {
@@ -555,6 +707,28 @@ const _GP_MENUS = [
     close:  () => document.getElementById('dialogue-close')?.click(),
   },
   {
+    // Lobby des courses (raceLobby.js) : ses trois boutons seulement (haut/bas +
+    // A) ; gauche/droite pour choisir le circuit sont lus par le lobby. Rond = retour.
+    id:     'race-lobby',
+    isOpen: () => !!document.getElementById('race-lobby'),
+    items:  () => [...document.querySelectorAll('#race-lobby .rl-nav')],
+    close:  () => document.getElementById('rl-back')?.click(),
+  },
+  {
+    // Pause du mode de tir de l'île : reprendre / quitter. Rond = reprendre.
+    id:     'shooter-pause',
+    isOpen: () => document.getElementById('shooter-pause')?.style.display === 'flex',
+    items:  () => [...document.querySelectorAll('#shooter-pause .sp-nav')],
+    close:  () => document.getElementById('sp-resume')?.click(),
+  },
+  {
+    // Lobby de la radio (minigames/islandShooter/lobby.js) : mêmes règles que celui des courses.
+    id:     'radio-lobby',
+    isOpen: () => !!document.getElementById('radio-lobby'),
+    items:  () => [...document.querySelectorAll('#radio-lobby .il-nav')],
+    close:  () => document.getElementById('il-back')?.click(),
+  },
+  {
     id:     'rshop',
     isOpen: () => document.getElementById('runner-shop')?.style.display === 'block',
     items:  () => [...document.querySelectorAll('.rshop-item:not(.rshop-item--disabled)')],
@@ -565,6 +739,58 @@ const _GP_MENUS = [
     isOpen: () => document.getElementById('shop')?.style.display === 'block',
     items:  () => [...document.querySelectorAll('.shop-item:not(.shop-item--disabled):not(.shop-item--bought)')],
     close:  () => document.dispatchEvent(new KeyboardEvent('keydown', { code: 'Tab', bubbles: true })),
+  },
+  // ── Antenne et Observatoire ──
+  {
+    id:     'antenna',
+    isOpen: () => document.getElementById('antenna-overlay')?.style.display === 'flex',
+    items:  () => _itemsIn('antenna-overlay',
+      '.a-card:not(.a-card--disabled), .au-row:not(.au-row--disabled):not(.au-row--maxed), #antenna-upgrades-back, #antenna-close'),
+    close:  () => _backOrClose('antenna-upgrades-back', 'antenna-close'),
+  },
+  {
+    id:     'transmission',
+    isOpen: () => { const el = document.getElementById('tx-screen');
+                    return el?.style.display === 'block' && !el.classList.contains('in-scene'); },
+    items:  () => _itemsIn('tx-screen', '#tx-send:not(:disabled), .tx-row, #tx-back'),
+    close:  () => document.getElementById('tx-back')?.click(),
+  },
+  {
+    id:     'veillee-menu',
+    isOpen: () => document.getElementById('veillee-overlay')?.style.display === 'flex',
+    items:  () => _itemsIn('veillee-overlay',
+      '.a-card:not(.a-card--disabled), .au-row:not(.au-row--disabled):not(.au-row--maxed), #veillee-towers-back, #veillee-enemies-back, #veillee-close'),
+    close:  () => _backOrClose('veillee-towers-back', 'veillee-enemies-back', 'veillee-close'),
+  },
+  {
+    id:     'veillee-rank',
+    isOpen: () => document.getElementById('veillee-rank-overlay')?.style.display === 'flex',
+    items:  () => _itemsIn('veillee-rank-overlay',
+      '.au-row:not(.au-row--disabled):not(.vr-row--owned):not(.vr-ab-row), .vr-menu-btn, ' +
+      '.vr-ab-btn:not(.vr-ab-btn--off), #vr-branches-back, #vr-abilities-back, #veillee-rank-close'),
+    close:  () => _backOrClose('vr-branches-back', 'vr-abilities-back', 'veillee-rank-close'),
+  },
+  {
+    // Écran de fin de l'Observatoire : croix/stick gauche-droite pour choisir
+    // entre Rejouer, Rang suivant et Menu ; Rond = Menu.
+    id:     'veillee-end',
+    isOpen: () => document.getElementById('veillee-end')?.style.display === 'flex',
+    items:  () => [...document.querySelectorAll('#veillee-end .ve-btn')],
+    close:  () => document.getElementById('ve-menu')?.click(),
+  },
+  {
+    // Choix de voie en partie : Rond = annuler, comme E ou Échap au clavier.
+    id:     'veillee-branch',
+    isOpen: () => document.getElementById('veillee-branch')?.style.display === 'flex',
+    items:  () => [...document.querySelectorAll('#veillee-branch-rows .vb-opt:not(.vb-opt--locked)')],
+    close:  () => window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape' })),
+  },
+  {
+    // Récolte de fin de course océan : Rond = valider, comme le bouton du bas.
+    id:     'sp-result',
+    isOpen: () => !!document.getElementById('sp-result'),
+    items:  () => [...document.querySelectorAll('#sp-grid > div, #sp-ok')],
+    close:  () => document.getElementById('sp-ok')?.click(),
   },
   {
     id:     'farmtable',
@@ -609,7 +835,13 @@ function _nearest(items, idx, dx, dy) {
     const rx = (r.left + r.right) / 2 - cx, ry = (r.top + r.bottom) / 2 - cy;
     if (dx !== 0 && Math.sign(rx) !== Math.sign(dx)) return;
     if (dy !== 0 && Math.sign(ry) !== Math.sign(dy)) return;
-    const score = (dx !== 0 ? Math.abs(rx) : Math.abs(ry)) + (dx !== 0 ? Math.abs(ry) : Math.abs(rx)) * 0.3;
+    // Écart perpendiculaire compté plein (distance « en L ») et pas au tiers :
+    // sinon, dans la grille 2×2 de l'antenne, « gauche » depuis la carte du bas
+    // à droite filait sur le lien « fermer » (pleine largeur, donc centré plus
+    // à gauche) au lieu de la carte voisine sur la même rangée. Le poids ne
+    // départage que plusieurs candidats : un seul item dans la direction reste
+    // toujours atteignable (ex. « retour » sous la rangée des niveaux).
+    const score = Math.abs(rx) + Math.abs(ry);
     if (score < bestScore) { bestScore = score; best = i; }
   });
   return best;
@@ -625,6 +857,11 @@ function _layout(items) {
   if (dys < 20) return 'h';
   return 'grid';
 }
+
+// Vrai pendant la frame où un menu manette est ouvert, y compris celle où un
+// appui le ferme — permet à un mini-jeu d'ignorer un bouton déjà consommé par
+// le menu (cf minigames/veillee/index.js, Croix = espace).
+export function isGamepadMenuActive() { return _gpMenuActive; }
 
 export function updateGamepadMenuNav(dt) {
   const gp   = [...(navigator.getGamepads?.() ?? [])].find(g => g?.connected) ?? null;
@@ -687,7 +924,8 @@ export function updateGamepadMenuNav(dt) {
           : (_gpMenuIdx - 1 + items.length) % items.length;
       }
     }
-    if (next >= 0 && next !== _gpMenuIdx) { _gpMenuIdx = next; _gpNavTimer = 0.18; }
+    // Les sons de survol des menus écoutent mouseover, que la nav manette ne déclenche pas.
+    if (next >= 0 && next !== _gpMenuIdx) { _gpMenuIdx = next; _gpNavTimer = 0.18; playHoverClick(); }
   };
 
   // Axe dominant pour le stick — évite les doubles déclenchements sur un stick diagonal

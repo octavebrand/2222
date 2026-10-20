@@ -4,11 +4,12 @@
 // calcul pur, donc testable directement en Node (scripts/veillee-routes.test.js)
 // sans contexte WebGL. board.js vient y chercher ses positions.
 
-// Rayons des quatre anneaux, calés sur levelAntenna.js/_buildPlaza RADII.
-export const RING_RADII  = [5.75, 10.75, 15.75, 21.75];
+// Rayons des cinq anneaux, calés sur levelAntenna.js/_buildPlaza RADII (et
+// VIGIL_RADIUS/bound, qui suivent l'anneau des portes).
+export const RING_RADII  = [5.75, 10.75, 15.75, 21.75, 27.75];
 export const SPOKE_COUNT = 10;
 export const GATE_RING   = RING_RADII.length - 1; // anneau extérieur : les portes
-export const TOWER_RINGS = [1, 2];                // les deux anneaux de pose
+export const TOWER_RINGS = [1, 2, 3];             // les trois anneaux de pose
 
 const DETOUR_CHANCE = 0.55; // proba de longer un anneau au lieu de plonger tout droit
 const MAX_DETOUR    = 2;    // crans de rayon parcourus lors d'un détour

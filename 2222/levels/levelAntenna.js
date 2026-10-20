@@ -24,9 +24,9 @@ const HUB_Z = -20;
 
 // Monde restreint — juste la taille de la plaza, pas la grande carte partagée.
 // Centré sur le hub (pas sur le spawn) pour garder la mise en scène de l'antenne.
-// 23 = juste au-delà de VIGIL_RADIUS (22, plus bas) : la limite physique et la
+// 29 = juste au-delà de VIGIL_RADIUS (28, plus bas) : la limite physique et la
 // limite visuelle du sol s'arrêtent au niveau des poteaux extérieurs de la Veillée.
-export const bound       = 23;
+export const bound       = 29;
 export const boundCenter = { x: HUB_X, z: HUB_Z };
 export const boundShape  = 'circle'; // la plateforme est ronde — clamp rond pour matcher
 
@@ -70,13 +70,13 @@ export function setPlazaGroundColor(hex, sideHex = hex) {
 }
 
 // Sol « vertex » de la zone Éclipse — même shader spirale violette que l'item
-// du shop (upgrades.vortexFloor, cf level5.js/_makeVortexMaterial), dupliqué
+// du shop (upgrades.vortexFloor, cf city.js/_makeVortexMaterial), dupliqué
 // ici plutôt que partagé : les deux niveaux n'ont aucune autre dépendance
 // mutuelle et le shader tient en une poignée de lignes. Coordonnées MONDE
 // (modelMatrix) : la spirale reste cohérente qu'on l'applique à un plan ou,
 // ici, au dessus d'un cylindre.
 // uCenter recentre la spirale sur le hub (HUB_X, HUB_Z) plutôt que l'origine
-// monde (0,0) : contrairement à level5.js, la plaza de l'Observatoire n'est
+// monde (0,0) : contrairement à city.js, la plaza de l'Observatoire n'est
 // pas posée à l'origine, donc sans ce décalage le cœur de la spirale tombait
 // hors de la plateforme.
 function _makeVortexMaterial() {
@@ -170,7 +170,7 @@ function _buildPlaza(cx, cz) {
   const seam    = new THREE.MeshBasicMaterial({ color: PLAZA_SEAM_BASE, side: THREE.DoubleSide });
   _seamMat   = seam;
   _groundMat = stone;
-  const RADII   = [[5.6, 5.9], [10.6, 10.9], [15.6, 15.9], [21.6, 21.9]];
+  const RADII   = [[5.6, 5.9], [10.6, 10.9], [15.6, 15.9], [21.6, 21.9], [27.6, 27.9]];
 
   RADII.forEach(([rIn, rOut], i) => {
     const ring = new THREE.Mesh(new THREE.RingGeometry(rIn, rOut, 64), stone);
@@ -204,7 +204,7 @@ function _buildPlaza(cx, cz) {
 // Chaque stèle correspond à un créneau de TRANSMISSIONS (idle.js/getTransmissionCount).
 // Éteinte tant que le message n'a pas été envoyé, elle s'allume et le reste —
 // la scène porte littéralement le poids des 23 années de la sonde.
-const VIGIL_RADIUS = 22;
+const VIGIL_RADIUS = 28; // au pied des portes (routes.js GATE_RING)
 const VIGIL_COUNT  = 10;
 
 const LAMP_MAT = new THREE.MeshBasicMaterial({ color: 0xBFE8FF });
@@ -272,11 +272,11 @@ function _updateVigil(vigil) {
   vigil.cores.forEach((core, i) => { core.material = i < tc ? vigil.litMat : vigil.dormantMat; });
 }
 
-// ── PLANÈTES — même ciel que level2, en orbite autour de l'antenne ───────────
-// Recopié depuis levels/level2.js (makePlanet/orbitPos/makeBandTexture) plutôt
-// qu'importé : level2 garde ces objets dans ses propres tableaux privés de
+// ── PLANÈTES — même ciel que space, en orbite autour de l'antenne ───────────
+// Recopié depuis levels/space.js (makePlanet/orbitPos/makeBandTexture) plutôt
+// qu'importé : space garde ces objets dans ses propres tableaux privés de
 // tracking/dispose, donc les appeler depuis ici les ferait fuir de sa mémoire
-// à chaque fois que level2 se recharge. Un état local et autonome évite ça.
+// à chaque fois que space se recharge. Un état local et autonome évite ça.
 function _orbitPos(angle, r, tilt, axisAngle) {
   const xi = r * Math.cos(angle);
   const yi = r * Math.sin(angle) * Math.sin(tilt);
@@ -303,7 +303,7 @@ function _makeBandTexture(bands) {
 
 // Sphères unitaires partagées par les 8 planètes — chacune n'a qu'un rayon différent
 // (mis à l'échelle via .scale), au lieu de 8 géométries haute résolution distinctes.
-// Vu la distance d'orbite (140-260u), le detail 48×32 d'origine (level2) était invisible ici.
+// Vu la distance d'orbite (140-260u), le detail 48×32 d'origine (space) était invisible ici.
 function _makePlanet(cx, cz, sphereGeo, glowGeo,
                       { radius, color, emissive = 0x000000, atmColor, bands,
                         ringColor, ringTilt = 0.38,
@@ -536,7 +536,7 @@ export function load(_scene) {
   _moonHalo.position.copy(_moon.position);
   scene.add(_moonHalo);
 
-  // Planètes — même ciel que level2, en orbite autour du hub
+  // Planètes — même ciel que space, en orbite autour du hub
   _planets = _buildPlanets(HUB_X, HUB_Z);
   _blackHole = _buildBlackHole(HUB_X, HUB_Z);
   _blackHole.group.visible = false; // affiché seulement en zone Éclipse

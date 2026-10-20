@@ -1,0 +1,27 @@
+// Index de chaque niveau dans LEVELS[] (levelManager.js). Les saves stockent ces
+// index (unlockedLevels, visitedLevels, dernier niveau…) et plusieurs tables sont
+// indexées dessus (portails, sphère rouge, circuits, jukebox) : ne jamais les
+// renuméroter sans migration (cf VERSION dans saveManager.js).
+// Module sans import pour pouvoir être importé de partout sans cycle.
+export const LV = {
+  FOREST:     0,  // levels/forest.js — lobby
+  OCEAN:      1,  // levels/ocean.js — méduses, ville engloutie
+  MOUNTAINS:  2,  // levels/mountains.js
+  SPACE:      3,  // levels/space.js
+  DESERT:     4,  // levels/desert.js
+  CITY:       5,  // levels/city.js
+  ISLAND:     6,  // levels/island.js — île déserte
+  RUNNER:     7,  // minigames/runner/index.js
+  CAVE:       8,  // levels/cave.js — caverne d'Ali Baba
+  ANTENNA:    9,  // levels/levelAntenna.js
+  RESTAURANT: 10, // levels/levelRestaurant.js
+  ARENA:      11, // levels/arena.js — arène du mode de tir (mission 3), accès par la soucoupe
+  GLACIER:    12, // levels/glacier.js — montagne enneigée du mode de tir (mission 4), accès par le voyage dans le temps
+};
+
+// Ordre de l'histoire — distinct des index ci-dessus, qui ne bougent jamais (saves,
+// tables). Les portails avant/arrière et le déblocage du niveau suivant suivent
+// cet ordre : réordonner l'histoire = changer cette ligne seulement.
+export const STORY_ORDER = [LV.FOREST, LV.OCEAN, LV.ISLAND, LV.MOUNTAINS, LV.SPACE, LV.DESERT, LV.CITY];
+export const storyNext = lv => STORY_ORDER[STORY_ORDER.indexOf(lv) + 1];
+export const storyPrev = lv => STORY_ORDER[STORY_ORDER.indexOf(lv) - 1];

@@ -4,6 +4,38 @@
 let _ctx = null;
 const _buffers = {};
 
+// Limiteur en sortie de tous les sons : une salve pleine empile 8 notes, plus les tirs et
+// les impacts ; sans lui, la somme dépassait 1 et saturait (retour du 17/10 : distorsion).
+let _limiter = null;
+function _out() {
+  if (!_limiter) {
+    _limiter = _ctx.createDynamicsCompressor();
+    _limiter.threshold.value = -6; _limiter.knee.value = 4; _limiter.ratio.value = 12;
+    _limiter.attack.value = 0.003; _limiter.release.value = 0.15;
+    _limiter.connect(_ctx.destination);
+  }
+  return _limiter;
+}
+
+// Son nommé de cinématique : public/audio/sfx/<name>.mp3 s'il existe (l'utilisateur
+// les dépose au fur et à mesure), sinon le placeholder synthétisé `fallback`.
+const _missing = new Set();
+export async function playSfxOr(name, fallback, volume = 1) {
+  if (_missing.has(name)) { fallback?.(); return; }
+  try {
+    const buf = await loadBuffer(name);
+    if (_ctx.state === 'suspended') _ctx.resume();
+    const src = _ctx.createBufferSource(), gain = _ctx.createGain();
+    gain.gain.value = volume;
+    src.buffer = buf;
+    src.connect(gain).connect(_out());
+    src.start();
+  } catch (_) {
+    _missing.add(name); // Vite renvoie index.html pour un fichier absent : le décodage échoue
+    fallback?.();
+  }
+}
+
 async function loadBuffer(name) {
   if (_buffers[name]) return _buffers[name];
   if (!_ctx) _ctx = new (window.AudioContext || window.webkitAudioContext)();
@@ -48,20 +80,95 @@ export async function playSfx(name, volume = 1) {
   if (_throttled(name)) return;
   try {
     const buf = await loadBuffer(name);
+    // Un contexte créé avant tout geste utilisateur reste suspendu indéfiniment.
+    if (_ctx.state === 'suspended') _ctx.resume();
     const src  = _ctx.createBufferSource();
     const gain = _ctx.createGain();
     gain.gain.value = volume;
     src.buffer = buf;
-    src.connect(gain).connect(_ctx.destination);
+    src.connect(gain).connect(_out());
     src.start();
   } catch (_) {
     // fichier sfx manquant — silencieux
   }
 }
 
+// Contexte partagé pour les sons synthétisés en continu (grésillement de la radio de l'île).
+export function getSfxContext() {
+  if (!_ctx) _ctx = new (window.AudioContext || window.webkitAudioContext)();
+  if (_ctx.state === 'suspended') _ctx.resume();
+  return _ctx;
+}
+
+// Son synthétisé, sans fichier : notes des impacts et tir du circuit Espace.
+// to : fréquence d'arrivée (glissando exponentiel) ; cutoff : passe-bas, pour
+// adoucir une dent de scie.
+// Gain global des sons synthétisés : le mode de tir de l'île les monte (retour du 17/10 :
+// trop discrets), et le remet à 1 en sortant.
+let _toneGain = 1;
+export function setToneGain(k) { _toneGain = k; }
+
+export function playTone(freq, { dur = 0.14, vol = 0.18, type = 'triangle', to = 0, cutoff = 0 } = {}) {
+  if (!_ctx) _ctx = new (window.AudioContext || window.webkitAudioContext)();
+  if (_ctx.state === 'suspended') _ctx.resume();
+  const t    = _ctx.currentTime;
+  const osc  = _ctx.createOscillator();
+  const gain = _ctx.createGain();
+  osc.type = type;
+  osc.frequency.setValueAtTime(freq, t);
+  if (to) osc.frequency.exponentialRampToValueAtTime(to, t + dur);
+  gain.gain.setValueAtTime(vol * _toneGain, t);
+  gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  let out = osc;
+  if (cutoff) {
+    const f = _ctx.createBiquadFilter();
+    f.type = 'lowpass'; f.frequency.value = cutoff;
+    out = osc.connect(f);
+  }
+  out.connect(gain).connect(_out());
+  osc.start(t);
+  osc.stop(t + dur + 0.02);
+}
+
+// Bruit filtré, sans fichier : souffle de sable, sifflement, impact sourd. freq : centre du
+// filtre (passe-bande par défaut) ; to : où il glisse pendant dur ; q : sa résonance.
+let _noiseBuf = null;
+export function playNoise(freq, { dur = 0.2, vol = 0.15, to = 0, q = 1, type = 'bandpass', delay = 0 } = {}) {
+  if (!_ctx) _ctx = new (window.AudioContext || window.webkitAudioContext)();
+  if (_ctx.state === 'suspended') _ctx.resume();
+  if (!_noiseBuf) {
+    _noiseBuf = _ctx.createBuffer(1, _ctx.sampleRate, _ctx.sampleRate);
+    const d = _noiseBuf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  }
+  const t = _ctx.currentTime + delay;
+  const src = _ctx.createBufferSource(), f = _ctx.createBiquadFilter(), gain = _ctx.createGain();
+  src.buffer = _noiseBuf; src.loop = true;
+  f.type = type; f.Q.value = q;
+  f.frequency.setValueAtTime(freq, t);
+  if (to) f.frequency.exponentialRampToValueAtTime(to, t + dur);
+  gain.gain.setValueAtTime(0.0001, t);
+  gain.gain.exponentialRampToValueAtTime(vol * _toneGain, t + Math.min(0.01, dur / 4));
+  gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  src.connect(f).connect(gain).connect(_out());
+  src.start(t, Math.random() * 0.5);
+  src.stop(t + dur + 0.02);
+}
+
 export function playHoverClick()    { playSfx('hooverclic', 0.144); }
 export function playValidateClick() { playSfx('valiclic',   0.18); }
 export function playConfirmClick()  { playSfx('ok90',       0.18); }
+
+// Pioche une variante au hasard parmi <base><sep>1.mp3 .. <base><sep>N.mp3 —
+// pour les sons rejoués très souvent (ramassage de spores…), où la même prise
+// en boucle s'entend vite. sep par défaut '-' (ex. run-spore-1..4) ; certains
+// jeux de fichiers n'ont pas de séparateur (ex. spore1..spore5) — passer ''.
+// throttle/duck (cf _throttled) restent par nom exact de variante, donc deux
+// tirages différents ne s'écrasent jamais l'un l'autre.
+export function playSfxVariant(base, count, volume = 1, sep = '-') {
+  const n = 1 + Math.floor(Math.random() * count);
+  playSfx(`${base}${sep}${n}`, volume);
+}
 
 // ── SONS POSITIONNÉS ─────────────────────────────────────────────────────────
 // Volume qui décroît avec la distance à l'auditeur (le joueur) — pour les sons
@@ -114,31 +221,78 @@ export function playSfxAtDelayed(name, x, z, delayMs, volume = 1) {
 // interne pendant qu'elle tourne déjà.
 const _loops = {};
 
-// ⚠ startSfxLoop est appelée à CHAQUE FRAME tant que la condition tient (pas
-// seulement sur le front montant) : son idempotence tient entièrement à la
-// réservation ci-dessous. Sans elle, les dizaines d'appels qui s'exécutent
-// avant que le premier `await loadBuffer` ne se résolve passeraient tous le
-// test `if (_loops[name])` (encore vide) et lanceraient autant de fetches et
-// de sources en parallèle — repéré en testant : ~90 requêtes pour un seul son.
-export async function startSfxLoop(name, volume = 1) {
-  if (_loops[name]) return; // déjà en cours, ou déjà réservée par un appel précédent
-  const handle = { src: null, cancelled: false };
-  _loops[name] = handle; // réservation synchrone, avant tout await
+// AudioBufferSourceNode.loop = true recolle la fin au début sans transition —
+// un raccord qui n'a pas été exporté pile en phase s'entend (clic/à-coup),
+// perceptible sur run-engine. On ne peut pas vraiment faire chevaucher deux
+// lectures d'un SEUL playhead en boucle (contrairement à startAmbientLoop plus
+// bas, qui a deux sources et peut se le permettre) ; à la place on reconstruit
+// la tête du buffer en la mélangeant avec sa fin (crossfade à énergie
+// constante, sin/cos) — le raccord "voit" alors du signal qui lui ressemble
+// déjà des deux côtés au lieu d'un bord franc. Calculé une fois par son,
+// caché séparément du buffer brut (playSfx un coup ne doit pas hériter d'une
+// tête modifiée).
+const _loopBuffers = {};
+const LOOP_XFADE_SEC = 0.03; // léger — assez pour tuer le clic, pas pour s'entendre comme un fondu
+
+function _crossfadeLoopHead(buf, fadeSec = LOOP_XFADE_SEC) {
+  const fadeN = Math.min(buf.length >> 1, Math.round(fadeSec * buf.sampleRate));
+  if (fadeN <= 0) return buf;
+  const out = _ctx.createBuffer(buf.numberOfChannels, buf.length, buf.sampleRate);
+  for (let ch = 0; ch < buf.numberOfChannels; ch++) {
+    const src = buf.getChannelData(ch);
+    const dst = out.getChannelData(ch);
+    dst.set(src);
+    for (let i = 0; i < fadeN; i++) {
+      const t     = i / fadeN;
+      const wHead = Math.sin(t * Math.PI / 2);
+      const wTail = Math.cos(t * Math.PI / 2);
+      dst[i] = src[i] * wHead + src[src.length - fadeN + i] * wTail;
+    }
+  }
+  return out;
+}
+
+async function _loadLoopBuffer(name) {
+  if (_loopBuffers[name]) return _loopBuffers[name];
+  const buf = await loadBuffer(name);
+  const out = _crossfadeLoopHead(buf);
+  _loopBuffers[name] = out;
+  return out;
+}
+
+// ⚠ startSfxLoop(Instance) est appelée à CHAQUE FRAME tant que la condition
+// tient (pas seulement sur le front montant) : son idempotence tient
+// entièrement à la réservation ci-dessous. Sans elle, les dizaines d'appels
+// qui s'exécutent avant que le premier `await loadBuffer` ne se résolve
+// passeraient tous le test `if (_loops[key])` (encore vide) et lanceraient
+// autant de fetches et de sources en parallèle — repéré en testant : ~90
+// requêtes pour un seul son.
+//
+// key vs fileName séparés : plusieurs boucles simultanées du MÊME fichier
+// (ex. moteur du joueur + moteur de chaque adversaire du runner) ont besoin
+// d'instances/gains indépendants mais partagent le buffer décodé+crossfadé
+// (caché par fileName dans _loadLoopBuffer, décodé une seule fois).
+export async function startSfxLoopInstance(key, fileName, volume = 1) {
+  if (_loops[key]) return; // déjà en cours, ou déjà réservée par un appel précédent
+  const handle = { src: null, gain: null, cancelled: false };
+  _loops[key] = handle; // réservation synchrone, avant tout await
   try {
-    const buf = await loadBuffer(name);
+    const buf = await _loadLoopBuffer(fileName);
     if (handle.cancelled) return; // stopSfxLoop est arrivée pendant le chargement
     const src  = _ctx.createBufferSource();
     const gain = _ctx.createGain();
     gain.gain.value = volume;
     src.buffer = buf;
     src.loop   = true;
-    src.connect(gain).connect(_ctx.destination);
+    src.connect(gain).connect(_out());
     src.start();
-    handle.src = src;
+    handle.src = src; handle.gain = gain;
   } catch (_) {
-    delete _loops[name]; // fichier manquant — libère la réservation, silencieux
+    delete _loops[key]; // fichier manquant — libère la réservation, silencieux
   }
 }
+
+export function startSfxLoop(name, volume = 1) { return startSfxLoopInstance(name, name, volume); }
 
 export function stopSfxLoop(name) {
   const handle = _loops[name];
@@ -146,6 +300,25 @@ export function stopSfxLoop(name) {
   handle.cancelled = true;
   if (handle.src) { try { handle.src.stop(); } catch (_) { /* déjà arrêtée */ } }
   delete _loops[name];
+}
+
+// Pitch-shift d'une boucle déjà lancée (ex. moteur du runner, calé sur la
+// vitesse) — playbackRate change aussi la vitesse de lecture, mais pour une
+// boucle courte pitchée en continu ce n'est pas perceptible en soi, seul le
+// pitch se remarque. No-op tant que le buffer n'a pas fini de charger (source
+// pas encore créée) — appelable sans risque à chaque frame dès le
+// startSfxLoop, pas besoin d'attendre.
+export function setSfxLoopRate(name, rate) {
+  const handle = _loops[name];
+  if (handle?.src) handle.src.playbackRate.value = rate;
+}
+
+// Volume d'une boucle déjà lancée — pour un son positionné (moteur d'un
+// adversaire) dont le volume suit la distance au joueur frame par frame.
+// Même no-op tant que le gain n'existe pas encore que setSfxLoopRate.
+export function setSfxLoopVolume(name, volume) {
+  const handle = _loops[name];
+  if (handle?.gain) handle.gain.gain.value = volume;
 }
 
 // ── BOUCLES AMBIANTES CROSSFADÉES ────────────────────────────────────────────
@@ -166,7 +339,7 @@ export async function startAmbientLoop(name, volume = 1) {
     if (handle.cancelled) return;
     const gain = _ctx.createGain();
     gain.gain.value = volume;
-    gain.connect(_ctx.destination);
+    gain.connect(_out());
     handle.gain = gain;
 
     const dur   = buf.duration;

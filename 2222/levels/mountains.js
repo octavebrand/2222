@@ -4,25 +4,46 @@ import { makeTree } from '../objects.js';
 import { scatterGrass, scatterFerns, scatterRocks } from '../vegetation.js';
 import { dayTime, CYCLE } from '../sky.js';
 import { npcs, makeRedBall } from '../npc.js';
-import { addData, getData, unlockLevel } from '../idle.js';
+import { addData, getData, unlockLevel, isSonarCollected, markSonarCollected } from '../idle.js';
 import { refreshPortalLocks } from '../portals.js';
 import { getLastMainLevel, currentLevel } from '../levelManager.js';
 import { save } from '../saveManager.js';
 import { triggerMonologue, clearAmbientPool } from '../monologue.js';
-import { spawnPriest, removePriest } from '../priest.js';
-import { initSonar, disposeSonar, addSonarTextNodes } from '../minigames/sonar.js';
+import { initPhotoZone, disposePhotoZone, countInFrame, viewPitch } from '../minigames/photo.js';
+import { makeWanderingVicieux } from '../vicieux.js';
+import { getPlayer } from '../player.js';
 import { makeMonolith, makeBuriedSphere, removeVestige } from '../vestiges.js';
 import { makeDirector } from '../director.js';
 import { makeJukebox } from '../jukebox.js';
 import { startRain, stopRain } from '../rain.js';
 import * as race from '../minigames/race.js';
-import { DIALOGUES, MONOLOGUES, VESTIGES, SONAR_NODES, SONAR_FIXED, SONAR_COMPLETION } from '../dialogues.js';
+import { DIALOGUES, MONOLOGUES, VESTIGES, RELEVE } from '../dialogues.js';
+import { LV, storyNext } from '../levelIds.js';
 
-// Complétion sonar → débloque le portail vers level2 (LEVELS[3]).
-function _onSonarComplete() {
-  unlockLevel(3);
+// Relevé terminé (panorama) → débloque le niveau suivant de l'histoire (STORY_ORDER).
+function _onReleveComplete() {
+  unlockLevel(storyNext(LV.MOUNTAINS));
   refreshPortalLocks(getLastMainLevel());
   save(currentLevel);
+}
+
+// Vieillard : une fois le fantôme photographié, il le reconnaît (en boucle) à
+// la place de son histoire.
+function _refreshElder() {
+  if (!_elderNPC || !isSonarCollected('releve:fantome')) return;
+  _elderNPC.lines = DIALOGUES.l3_vieillard_photo;
+  _elderNPC.lineIndex = 0;
+}
+
+function _onShotVicieux() {
+  if (!_vicieux.shoot()) return null;
+  if (!isSonarCollected('releve:fantome')) {
+    markSonarCollected('releve:fantome');
+    triggerMonologue(RELEVE.fantome.sonde);
+    addData(300);
+    _refreshElder();
+  }
+  return 'fantome';
 }
 
 // ── HAUTEUR LOCALE — île de Madère ────────────────────────────────────────────
@@ -66,13 +87,14 @@ export const atmosphere = {
 // ── STATE ─────────────────────────────────────────────────────────────────────
 let _terrainMesh    = null;
 let _origTerrainMat = null;
-let _priestNPC  = null;
 let _director   = null;
 let _jukebox    = null;
 let _monolithNPC = null;
 let _sphereNPC   = null;
 let _redBallNPC  = null;
-let _priestTimer = null;
+let _peakY       = 0;
+let _elderNPC    = null;
+let _vicieux     = null;
 const _treeObjects  = [];
 let _grassMesh      = null;
 let _fernsMeshes    = [];
@@ -349,29 +371,38 @@ function disposeGroup(obj) {
 
 // ── LOAD ──────────────────────────────────────────────────────────────────────
 export function load(_scene) {
+  // Avant tout placement : les vestiges et la sphère rouge lisent H3 — reseedé
+  // après eux, ils se posaient sur le relief de la visite précédente (monolithe qui flottait).
+  _reseedTerrain();
   triggerMonologue(MONOLOGUES.l3_arrival, 'l3_arrival');
-  const delay = 30000 + Math.random() * 60000;
-  _priestTimer = setTimeout(() => { _priestNPC = spawnPriest(2, H3); }, delay);
-  initSonar({
+  triggerMonologue(MONOLOGUES.l3_releve, 'l3_releve');
+  _peakY = -Infinity;
+  for (let x = -60; x <= 60; x += 2) for (let z = -60; z <= 60; z += 2) _peakY = Math.max(_peakY, H3(x, z));
+  _vicieux = makeWanderingVicieux(H3);
+  initPhotoZone({
     heightFn: H3,
-    color: 0xFF88AA,
-    nodes: [
-      { x:  32, z: -20, text: SONAR_FIXED.level3[0], reward: 800 },
-      { x: -28, z:  35, text: SONAR_FIXED.level3[1], reward: 800 },
-      { x:  45, z:  18, text: SONAR_FIXED.level3[2], reward: 800 },
-      { x: -15, z: -50, text: SONAR_FIXED.level3[3], reward: 800 },
+    reward: 800,
+    update: (dt, lensOn) => _vicieux.update(dt, lensOn),
+    onShot: _onShotVicieux,
+    targets: [
+      { id: 'foret',    check: () => countInFrame(_treeObjects.map(o => o.position.clone().setY(o.position.y + 2)), 35) >= 4 },
+      { id: 'ciel',     check: () => viewPitch() > 0.25 && countInFrame(_birds.map(b => b.group.position), 60) >= 2 },
+      { id: 'troupeau', check: () => countInFrame(_moutonsFluos.map(m => new THREE.Vector3(m.x, H3(m.x, m.z) + 0.8, m.z)), 22) >= 3 },
     ],
-    completion: { text: SONAR_COMPLETION.level3, reward: 800 },
-    onComplete: _onSonarComplete,
+    // N'importe quel cadrage, pourvu qu'on soit assez haut : 70 % de l'altitude du sommet.
+    final: {
+      id: 'panorama',
+      check:    () => getPlayer().position.y >= _peakY * 0.7,
+      progress: () => getPlayer().position.y / (_peakY * 0.7),
+    },
+    onComplete: _onReleveComplete,
   });
-  addSonarTextNodes(SONAR_NODES.level3);
   _monolithNPC = makeMonolith(20, -22, H3, VESTIGES.l3_monolith);
   _sphereNPC   = makeBuriedSphere(-28, 15, H3, VESTIGES.l3_sphere);
 
   let rbx, rbz;
   do { rbx = rr(-50, 50); rbz = rr(-50, 50); } while (!isFreeSpot(rbx, rbz, 8));
   _redBallNPC = makeRedBall(rbx, rbz, 2);
-  _reseedTerrain();
   _origTerrainMat = terrainMesh_.material;
   terrainMesh_.material = new THREE.MeshBasicMaterial({ visible: false });
   _terrainMesh = buildTerrain();
@@ -395,7 +426,7 @@ export function load(_scene) {
   _initSheepIM();
   _spawnFlocks();
 
-  // Vieillard — raconte l'histoire des petites créatures qu'il enferma, encore prisonnières plus loin sous l'eau (level4)
+  // Vieillard — raconte l'histoire des petites créatures qu'il enferma, encore prisonnières plus loin sous l'eau (ocean)
   const elderX = 18, elderZ = 12;
   const elderY = H3(elderX, elderZ);
   const elderGroup = new THREE.Group();
@@ -434,13 +465,15 @@ export function load(_scene) {
   elderGroup.scale.setScalar(1.45); // plus grand — à peine visible face aux autres PNJ sinon
   scene.add(elderGroup);
 
-  npcs.push({
+  _elderNPC = {
     mesh: elderGroup,
     name: 'Vieillard',
     lines: DIALOGUES.l3_vieillard,
     lineIndex: 0,
     visible: true,
-  });
+  };
+  npcs.push(_elderNPC);
+  _refreshElder();
 
   for (let i = 0; i < 25; i++) {
     const color = _BIRD_COLS[Math.floor(Math.random() * _BIRD_COLS.length)];
@@ -464,8 +497,8 @@ export function load(_scene) {
     scene.add(group);
     _birds.push({ group, wingL, wingR });
   }
-  _director = makeDirector(-1);
-  _jukebox  = makeJukebox(2);
+  _director = makeDirector(4, { near: true }); // circuit Madère
+  _jukebox  = makeJukebox(2, { far: true });
   startRain();
 }
 
@@ -491,7 +524,7 @@ export function animateBirds(dt) {
 export function animateMoutons(dt, now) {
   if (!_moutonsFluos.length || !_bIM_w || !_smIM) return;
 
-  // Intensité nocturne — même formule que level4
+  // Intensité nocturne — même formule que ocean
   const phase = dayTime / CYCLE;
   let night;
   if      (phase >= 0.28 && phase <= 0.58) night = 0;
@@ -605,10 +638,9 @@ export function animateMoutons(dt, now) {
 export function unload(_scene) {
   stopRain();
   clearAmbientPool();
-  disposeSonar();
-  clearTimeout(_priestTimer);
-  removePriest(_priestNPC);
-  _priestNPC = null;
+  disposePhotoZone();
+  _vicieux?.dispose(); _vicieux = null;
+  _elderNPC = null;
   if (_redBallNPC) {
     race.dispose(_redBallNPC);
     disposeGroup(_redBallNPC.mesh);

@@ -4,6 +4,7 @@ import { skyMesh, sun, ambLight, hemiLight, sunDisc, sunHalo } from '../sky.js';
 import { getData, addData } from '../idle.js';
 import { triggerMonologue } from '../monologue.js';
 import { MONOLOGUES } from '../dialogues.js';
+import { LV } from '../levelIds.js';
 
 export function swapTrees() {}
 
@@ -103,7 +104,7 @@ function _endMinigame() {
 
   setTimeout(() => {
     document.getElementById('cave-result').style.display = 'none';
-    window._loadLevel?.(5);
+    window._loadLevel?.(LV.CITY);
   }, 3500);
 }
 

@@ -17,7 +17,7 @@ const GATE_PULSE = 6.0;  // vitesse du clignotement (rad/s)
 let _freeColor = 0x55CCEE;
 let _gateColor = 0x66E0FF;
 
-let _nodes = []; // [{ x, z, occupied, marker }] — sur les deux anneaux de pose
+let _nodes = []; // [{ x, z, occupied, marker }] — sur les trois anneaux de pose
 let _gates = []; // [{ spoke, x, z, mesh, mat, announcing }] — un par rayon
 let _hub   = { x: 0, z: 0 };
 let _pulse = 0;
@@ -64,7 +64,81 @@ export function setBoardColor(seamHex, gateHex = seamHex) {
   _gates.forEach(g => g.mat.color.setHex(gateHex));
 }
 
+// ── PV DE LA BASE ────────────────────────────────────────────────────────────
+// Un anneau de segments autour du socle de l'antenne : un segment par PV. On
+// voit la santé de la base de partout sur la plaza, sans lire la barre de
+// statut. Un segment perdu s'éteint (rouge sombre) ; à un tiers de vie, ce
+// qui reste bat comme une alarme ; un impact fait blanchir tout l'anneau.
+// UN SEUL InstancedMesh (un arc réutilisé, tourné de i × arc) : un Mesh par
+// segment coûtait 15 appels de rendu pour un simple indicateur. La teinte est
+// portée par la couleur d'instance — d'où « éteint » = sombre, pas transparent.
+const BASE_RING_R  = [4.45, 4.95];
+let _baseRing  = null; // { mesh, max }
+let _baseHP    = 0;
+let _baseFlash = 0;
+let _baseClock = 0;
+let _baseDirty = true;
+const _bm = new THREE.Matrix4(), _bq = new THREE.Quaternion(), _bp = new THREE.Vector3(), _bs = new THREE.Vector3(1, 1, 1);
+const _bc = new THREE.Color();
+const _AXIS_Y = new THREE.Vector3(0, 1, 0);
+
+export function buildBaseRing(max) {
+  disposeBaseRing();
+  const gap = 0.16, arc = (Math.PI * 2) / max;
+  const geo = new THREE.RingGeometry(BASE_RING_R[0], BASE_RING_R[1], 6, 1, gap / 2, arc - gap);
+  geo.rotateX(-Math.PI / 2); // à plat ; tourner autour de Y déplace l'arc le long de l'anneau
+  const mat  = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.9, side: THREE.DoubleSide });
+  const mesh = new THREE.InstancedMesh(geo, mat, max);
+  mesh.frustumCulled = false;
+  for (let i = 0; i < max; i++) {
+    _bq.setFromAxisAngle(_AXIS_Y, i * arc);
+    _bp.set(_hub.x, 0.035, _hub.z);
+    _bm.compose(_bp, _bq, _bs);
+    mesh.setMatrixAt(i, _bm);
+  }
+  mesh.instanceMatrix.needsUpdate = true;
+  scene.add(mesh);
+  _baseRing = { mesh, max };
+  _baseHP = max; _baseFlash = 0; _baseDirty = true;
+}
+
+export function setBaseHP(hp) { if (hp !== _baseHP) { _baseHP = hp; _baseDirty = true; } }
+export function flashBase()   { _baseFlash = 0.35; }
+
+export function updateBaseRing(dt) {
+  if (!_baseRing) return;
+  _baseClock += dt;
+  const flashing = _baseFlash > 0;
+  _baseFlash = Math.max(0, _baseFlash - dt);
+  const low = _baseHP / _baseRing.max <= 0.34;
+  // On ne réécrit les couleurs que quand quelque chose bouge : santé qui change,
+  // flash en cours, ou pulsation d'alarme. Le reste du temps, zéro travail.
+  if (!(_baseDirty || flashing || low)) return;
+  const pulse = 0.55 + 0.45 * Math.sin(_baseClock * 7);
+  for (let i = 0; i < _baseRing.max; i++) {
+    if (i >= _baseHP)      _bc.setHex(0x4A1E22);
+    else if (flashing)     _bc.setHex(0xFFFFFF);
+    else if (low)          _bc.setHex(0xFF6B5A).multiplyScalar(0.4 + 0.6 * pulse);
+    else                   _bc.setHex(_freeColor);
+    _baseRing.mesh.setColorAt(i, _bc);
+  }
+  _baseRing.mesh.instanceColor.needsUpdate = true;
+  _baseDirty = flashing; // le dernier passage après le flash remet la couleur normale
+}
+
+export function setBaseRingVisible(v) { if (_baseRing) _baseRing.mesh.visible = v; }
+
+export function disposeBaseRing() {
+  if (!_baseRing) return;
+  scene.remove(_baseRing.mesh);
+  _baseRing.mesh.geometry.dispose();
+  _baseRing.mesh.material.dispose();
+  _baseRing.mesh.dispose();
+  _baseRing = null;
+}
+
 export function disposeBoard() {
+  disposeBaseRing();
   _nodes.forEach(n => {
     scene.remove(n.marker);
     n.marker.geometry.dispose();

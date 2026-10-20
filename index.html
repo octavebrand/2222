@@ -4,6 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
 <title>SOFTBODY</title>
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=VT323&family=Press+Start+2P&display=swap">
 <style>
@@ -605,20 +607,21 @@
   <!-- Vue 3 : paramètres -->
   <div id="settings-view" style="position:relative;z-index:1;display:none;flex-direction:column;align-items:center;gap:14px;">
     <button id="btn-crt" class="intro-btn" style="color:rgba(255,255,255,0.75);">240p · désactivé</button>
+    <button id="btn-lite" class="intro-btn" style="color:rgba(255,255,255,0.75);">mode léger · désactivé</button>
     <button id="btn-settings-back" class="intro-btn" style="color:rgba(255,255,255,0.5);">← retour</button>
   </div>
 
   <!-- Vue 2 : choix du niveau -->
   <div id="level-view" style="position:relative;z-index:1;display:none;flex-direction:column;align-items:center;gap:28px;pointer-events:all;">
     <div id="level-select">
+      <!-- Ordre de l'histoire (STORY_ORDER, levelIds.js), pas celui des index -->
       <div class="level-dot" data-level="0" style="background:#FF8833;--c:#FF8833"></div>
       <div class="level-dot" data-level="1" style="background:#4422FF;--c:#4422FF"></div>
+      <div class="level-dot" data-level="6" style="background:#22DDBB;--c:#22DDBB"></div>
       <div class="level-dot" data-level="2" style="background:#44FF88;--c:#44FF88"></div>
       <div class="level-dot" data-level="3" style="background:#00CCFF;--c:#00CCFF"></div>
       <div class="level-dot" data-level="4" style="background:#FFDD00;--c:#FFDD00"></div>
       <div class="level-dot" data-level="5" style="background:#AA00FF;--c:#AA00FF"></div>
-      <div class="level-dot" data-level="6" style="background:#22DDBB;--c:#22DDBB"></div>
-      <div class="level-dot" data-level="7" style="background:#FF0088;--c:#FF0088"></div>
       <div class="level-dot" data-level="9" style="background:#AAEEFF;--c:#AAEEFF;margin-left:14px"></div>
     </div>
     <button id="btn-back" style="font-family:monospace;font-size:0.8rem;color:rgba(255,255,255,0.3);background:none;border:none;padding:4px 0;cursor:pointer;letter-spacing:0.1em;">← retour</button>

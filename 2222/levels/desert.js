@@ -10,16 +10,18 @@ import { save } from '../saveManager.js';
 import { triggerMonologue, clearAmbientPool } from '../monologue.js';
 import { initSonar, disposeSonar, addSonarTextNodes, getSonarRings } from '../minigames/sonar.js';
 import { disposeSporeRain } from '../minigames/sporeRain.js';
+import { initDesertWind, disposeDesertWind } from '../minigames/desertWind.js';
 import { makeBuriedSphere, removeVestige } from '../vestiges.js';
 import { makeDirector } from '../director.js';
 import { makeJukebox } from '../jukebox.js';
 import { openSphereRouge6Dialogue } from '../sphereRouge.js';
 import * as race from '../minigames/race.js';
 import { MONOLOGUES, VESTIGES, SONAR_NODES, SONAR_FIXED, SONAR_COMPLETION } from '../dialogues.js';
+import { LV, storyNext } from '../levelIds.js';
 
-// Complétion sonar → débloque le portail vers level5 (LEVELS[5]).
+// Complétion sonar → débloque le niveau suivant de l'histoire (STORY_ORDER).
 function _onSonarComplete() {
-  unlockLevel(5);
+  unlockLevel(storyNext(LV.DESERT));
   refreshPortalLocks(getLastMainLevel());
   save(currentLevel);
 }
@@ -728,7 +730,7 @@ export function animateDesert(dt) {
 
     if (!_portalUsed && _playerPos && _portalPos) {
       const dx = _playerPos.x - _portalPos.x, dz = _playerPos.z - _portalPos.z;
-      if (dx * dx + dz * dz < 2.5 * 2.5) { _portalUsed = true; window._loadLevel?.(8); }
+      if (dx * dx + dz * dz < 2.5 * 2.5) { _portalUsed = true; window._loadLevel?.(LV.CAVE); }
     }
   }
 }
@@ -738,16 +740,18 @@ export function load() {
   initSonar({
     heightFn,
     color: 0xFFAA44,
+    hardcore: 'sonar-hardcore-desert',
+    pitch: [0.3, 0.3, -4.08], // pings sur F# (desert.mp3 en F#, −6 cents)
     nodes: [
-      { text: SONAR_FIXED.level6[0], reward: 1600 },
-      { text: SONAR_FIXED.level6[1], reward: 1600 },
-      { text: SONAR_FIXED.level6[2], reward: 1600 },
-      { text: SONAR_FIXED.level6[3], reward: 1600 },
+      { text: SONAR_FIXED.desert[0], reward: 1600 },
+      { text: SONAR_FIXED.desert[1], reward: 1600 },
+      { text: SONAR_FIXED.desert[2], reward: 1600 },
+      { text: SONAR_FIXED.desert[3], reward: 1600 },
     ],
-    completion: { text: SONAR_COMPLETION.level6, reward: 1600 },
+    completion: { text: SONAR_COMPLETION.desert, reward: 1600 },
     onComplete: _onSonarComplete,
   });
-  addSonarTextNodes(SONAR_NODES.level6);
+  addSonarTextNodes(SONAR_NODES.desert);
   setDayTime(0.42 * CYCLE);
   _origTerrainMat       = terrainMesh_.material;
   terrainMesh_.material = new THREE.MeshBasicMaterial({ visible: false });
@@ -764,19 +768,24 @@ export function load() {
   buildPylons();
   _sphere1NPC = makeBuriedSphere( 22,  18, heightFn, VESTIGES.l6_sphere_1);
   _sphere3NPC = makeBuriedSphere( 40, -35, heightFn, VESTIGES.l6_sphere_3);
-  _director = makeDirector(-1);
-  _jukebox  = makeJukebox(4);
+  // Directeur proche du spawn, jukebox plus loin — règle du 28/09, appliquée
+  // à tous les niveaux (director.js/jukebox.js opts.near/opts.far).
+  _director = makeDirector(3, { near: true }); // circuit Désert
+  _jukebox  = makeJukebox(4, { far: true });
 
   let rbx, rbz;
   do { rbx = rr(-55, 55); rbz = rr(-55, 55); } while (!isFreeSpot(rbx, rbz, 8));
   _redBallNPC = makeRedBall(rbx, rbz, 4);
   _redBallNPC.customOpen = openSphereRouge6Dialogue; // dialogue à choix — révélation de lore, voir sphereRouge.js
+
+  initDesertWind();
 }
 
 export function unload() {
   clearAmbientPool();
   disposeSonar();
   disposeSporeRain();
+  disposeDesertWind();
   closeDialogue();
 
   _questPhase        = 'none';

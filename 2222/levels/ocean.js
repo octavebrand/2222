@@ -15,14 +15,16 @@ import { scatterRocks, scatterGrass,
          scatterAmphoras, scatterFilaments,
          scatterSeaweed, scatterBubbles, scatterPlankton } from '../vegetation.js';
 import { MONOLOGUES, VESTIGES, SONAR_NODES, SONAR_FIXED, SONAR_COMPLETION } from '../dialogues.js';
-import { unlockLevel } from '../idle.js';
+import { unlockLevel, isPrologueOver, endPrologue } from '../idle.js';
+import { playPowerLoss } from '../powerLoss.js';
 import { refreshPortalLocks } from '../portals.js';
 import { getLastMainLevel, currentLevel } from '../levelManager.js';
 import { save } from '../saveManager.js';
+import { LV, storyNext } from '../levelIds.js';
 
-// Complétion sonar → débloque le portail vers level3 (LEVELS[2]).
+// Complétion sonar → débloque le niveau suivant de l'histoire (STORY_ORDER).
 function _onSonarComplete() {
-  unlockLevel(2);
+  unlockLevel(storyNext(LV.OCEAN));
   refreshPortalLocks(getLastMainLevel());
   save(currentLevel);
 }
@@ -247,20 +249,27 @@ function buildTerrain() {
 
 // ── LOAD ──────────────────────────────────────────────────────────────────────
 export function load(_scene) {
-  triggerMonologue(MONOLOGUES.l4_arrival, 'l4_arrival');
+  if (!isPrologueOver()) {
+    endPrologue();
+    playPowerLoss(() => triggerMonologue(MONOLOGUES.l4_arrival, 'l4_arrival'));
+  } else {
+    triggerMonologue(MONOLOGUES.l4_arrival, 'l4_arrival');
+  }
   initSonar({
     heightFn: H4,
     color: 0x00DDFF,
+    hardcore: 'sonar-hardcore-ocean',
+    pitch: [1.28, 1.28, -3.1], // pings sur G (ocean.mp3 en G mineur, −8 cents)
     nodes: [
-      { x:  20, z: -35, text: SONAR_FIXED.level4[0], reward: 600 },
-      { x: -30, z:  20, text: SONAR_FIXED.level4[1], reward: 600 },
-      { x:  40, z:  30, text: SONAR_FIXED.level4[2], reward: 600 },
-      { x: -25, z: -40, text: SONAR_FIXED.level4[3], reward: 600 },
+      { x:  20, z: -35, text: SONAR_FIXED.ocean[0], reward: 600 },
+      { x: -30, z:  20, text: SONAR_FIXED.ocean[1], reward: 600 },
+      { x:  40, z:  30, text: SONAR_FIXED.ocean[2], reward: 600 },
+      { x: -25, z: -40, text: SONAR_FIXED.ocean[3], reward: 600 },
     ],
-    completion: { text: SONAR_COMPLETION.level4, reward: 600 },
+    completion: { text: SONAR_COMPLETION.ocean, reward: 600 },
     onComplete: _onSonarComplete,
   });
-  addSonarTextNodes(SONAR_NODES.level4);
+  addSonarTextNodes(SONAR_NODES.ocean);
   _sphereNPC = makeBuriedSphere(-12, 18, H4, VESTIGES.l4_sphere);
 
   let rbx, rbz;
@@ -346,8 +355,8 @@ export function load(_scene) {
 
   _seaCreatureNPC = makeSeaCreature(-30, -24); // quadrant opposé aux créatures-hôtes
   _sporeWispNPC   = makeSporeWisp(8, -6);
-  _director       = makeDirector(2);     // Directeur — Circuit Océan
-  _jukebox        = makeJukebox(1);
+  _director       = makeDirector(2, { near: true }); // Directeur — Circuit Océan
+  _jukebox        = makeJukebox(1, { far: true });
   initSpores(H4);
 
   // 5 lumières bioluminescentes — les point lights sont coûteuses, on limite

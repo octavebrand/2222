@@ -3,27 +3,29 @@ import { rr, isFreeSpot, occupiedPositions, scene, H, registerExclusionZone } fr
 export { H as heightFn };
 import { terrainMesh_ } from '../world.js';
 import { makeColumn } from '../objects.js';
-import { makeRedBall, npcs } from '../npc.js';
+import { makeRedBall, npcs, openDialogueRaw, scheduleAutoClose } from '../npc.js';
+import { initPhotoZone, disposePhotoZone } from '../minigames/photo.js';
+import { makeHuntedVicieux } from '../vicieux.js';
 import * as race           from '../minigames/race.js';
 import * as catchGame      from '../minigames/catch.js';
 import * as memoryGame     from '../minigames/memory.js';
 import * as wireframeGame  from '../minigames/wireframe.js';
 import { openTerminus, isTerminusOpen } from '../minigames/terminus.js';
-import { addData, showFlash, unlockLevel } from '../idle.js';
+import { addData, showFlash, unlockLevel, isSonarCollected, markSonarCollected } from '../idle.js';
 import { refreshPortalLocks } from '../portals.js';
 import { getLastMainLevel, currentLevel } from '../levelManager.js';
 import { save } from '../saveManager.js';
 import { triggerMonologue, clearAmbientPool } from '../monologue.js';
-import { spawnPriest, removePriest } from '../priest.js';
 import { initSonar, disposeSonar, addSonarTextNodes } from '../minigames/sonar.js';
 import { makeMonolith, removeVestige } from '../vestiges.js';
 import { makeDirector } from '../director.js';
 import { makeJukebox } from '../jukebox.js';
 import { DIALOGUES, MONOLOGUES, VESTIGES, SONAR_NODES, SONAR_FIXED, SONAR_COMPLETION, ARIA, MISC } from '../dialogues.js';
+import { LV, storyNext } from '../levelIds.js';
 
-// Complétion sonar → débloque le portail vers level6 (LEVELS[4]).
+// Complétion sonar → débloque le niveau suivant de l'histoire (STORY_ORDER).
 function _onSonarComplete() {
-  unlockLevel(4);
+  unlockLevel(storyNext(LV.SPACE));
   refreshPortalLocks(getLastMainLevel());
   save(currentLevel);
 }
@@ -47,16 +49,15 @@ let _director         = null;
 let _jukebox          = null;
 let _wireMindNPC      = null;
 let _hexTex           = null;
-let _priestNPC        = null;
 let _monolithNPC      = null;
 let _monolithNPC2     = null;
-let _priestTimer      = null;
 let _anchorColumns    = [];
 let _terminalScreenMat = null;
 let _terminalSensor   = null;
 let _stoneSensor      = null;
 let _terminalWon      = false;
 let _unregisterZone   = null;
+let _unregisterCage   = null;
 
 function makeGroundTexture() {
   const S = 512;
@@ -137,32 +138,15 @@ function orbitPos(angle, r, tilt, axisAngle) {
 
 const GHOST_COLS         = [0xF0EEFF, 0xEEF4FF, 0xFFEEF5, 0xEEFFF8, 0xFFF5EE, 0xF5F0FF];
 const GHOST_FREE_REWARD   = 20000;
-const CAGE_CX             = 8;
-const CAGE_CZ             = 6;
+const CAGE_CX             = 40;
+const CAGE_CZ             = 38;
 const CAGE_R              = 4.0;
 const CAGE_H              = 5.0;
 const _ghosts             = [];
 const _ghostNpcs          = [];
+let   _creaturesNPC       = null;
+let   _vicieux            = null;
 let   _mainCage           = null;
-
-// ── RITUEL DE LIBÉRATION — Simon-like : les fantômes s'illuminent dans un ordre
-// fixe en boucle ; le joueur doit reproduire cet ordre en s'approchant de chacun
-// avant la fin du minuteur. Toucher un fantôme hors-séquence, ou dépasser le
-// temps, renvoie à la démonstration (voir _ritualFail). Même schéma que
-// minigames/memory.js (S_SHOWING / S_INPUT), adapté aux fantômes de la cage.
-const RITUAL_TOUCH_RADIUS  = 1.8;
-const RITUAL_SHOW_DURATION = 0.55;
-const RITUAL_SHOW_GAP      = 0.20;
-const RITUAL_INPUT_TIMEOUT = 22;
-let   _ritualActive    = false;
-let   _ritualSeq       = [];
-let   _ritualPhase      = 'showing'; // 'showing' | 'input'
-let   _ritualShowPhase  = 'on';
-let   _ritualShowTimer  = 0;
-let   _ritualCycleIdx   = 0;
-let   _ritualNextIdx    = 0;
-let   _ritualCaught     = 0;
-let   _ritualInputTimer = 0;
 
 function makeBigCage(cx, cz) {
   const g   = new THREE.Group();
@@ -285,123 +269,25 @@ function makeGhosts(count = 8) {
   scene.add(anchor);
   _objects.push(anchor);
 
-  const npc = {
+  _creaturesNPC = {
     mesh: anchor,
-    name: 'Fantômes',
+    name: 'Créatures',
     lines: DIALOGUES.l2_fantomes,
     lineIndex: 0,
     visible: true,
   };
-  npc.onDialogueEnd = () => { if (!_ritualActive && _mainCage) _startRitual(); };
-  npcs.push(npc);
-  _ghostNpcs.push(npc);
-
-  _ritualActive = false;
-  _ritualSeq    = [];
+  npcs.push(_creaturesNPC);
+  _ghostNpcs.push(_creaturesNPC);
 }
 
-function _startRitual() {
-  _ritualActive    = true;
-  _ritualSeq       = [..._ghosts].sort(() => Math.random() - 0.5);
-  _ritualCycleIdx  = 0;
-  _ritualShowPhase = 'on';
-  _ritualShowTimer = RITUAL_SHOW_DURATION;
-  _ritualCaught    = 0;
-  _ritualPhase     = 'showing';
-  _ritualLight(_ritualSeq[0]);
-  showFlash(MISC.ghostRitualStart, true);
-}
-
-function _ritualLight(gh) {
-  gh.mat.emissiveIntensity = 1.4;
-  gh.group.scale.setScalar(gh.baseScale * 1.35);
-}
-
-function _ritualDim(gh) {
-  gh.mat.emissiveIntensity = 0.06;
-  gh.group.scale.setScalar(gh.baseScale);
-}
-
-function _ritualTouching(gh, playerPos) {
-  const dx = playerPos.x - gh.group.position.x;
-  const dz = playerPos.z - gh.group.position.z;
-  return Math.sqrt(dx * dx + dz * dz) < RITUAL_TOUCH_RADIUS && gh.group.position.y < playerPos.y + 3.5;
-}
-
-function _ritualFail() {
-  for (const gh of _ritualSeq) _ritualDim(gh);
-  _ritualCycleIdx  = 0;
-  _ritualShowPhase = 'on';
-  _ritualShowTimer = RITUAL_SHOW_DURATION;
-  _ritualCaught    = 0;
-  _ritualPhase     = 'showing';
-  _ritualLight(_ritualSeq[0]);
-  showFlash(MISC.ghostRitualFail, true);
-}
-
-function _updateRitual(dt, playerPos) {
-  if (!_ritualActive) return;
-
-  if (_ritualPhase === 'showing') {
-    _ritualShowTimer -= dt;
-    if (_ritualShowTimer <= 0) {
-      if (_ritualShowPhase === 'on') {
-        _ritualDim(_ritualSeq[_ritualCycleIdx]);
-        _ritualShowPhase = 'off';
-        _ritualShowTimer = RITUAL_SHOW_GAP;
-      } else {
-        _ritualCycleIdx  = (_ritualCycleIdx + 1) % _ritualSeq.length;
-        _ritualShowPhase = 'on';
-        _ritualShowTimer = RITUAL_SHOW_DURATION;
-        _ritualLight(_ritualSeq[_ritualCycleIdx]);
-      }
-    }
-
-    // Toucher n'importe quel fantôme de la séquence démarre la reproduction
-    // à partir de sa position dans l'ordre (la boucle est cyclique, pas de
-    // point de départ fixe — comme minigames/memory.js).
-    for (let i = 0; i < _ritualSeq.length; i++) {
-      if (_ritualTouching(_ritualSeq[i], playerPos)) {
-        _ritualDim(_ritualSeq[_ritualCycleIdx]);
-        _ritualNextIdx    = (i + 1) % _ritualSeq.length;
-        _ritualCaught     = 1;
-        _ritualInputTimer = RITUAL_INPUT_TIMEOUT;
-        _ritualPhase      = 'input';
-        showFlash(MISC.ghostRitualProgress(1, _ritualSeq.length), true);
-        break;
-      }
-    }
-    return;
-  }
-
-  // _ritualPhase === 'input'
-  _ritualInputTimer -= dt;
-  if (_ritualInputTimer <= 0) { _ritualFail(); return; }
-
-  const target = _ritualSeq[_ritualNextIdx];
-  if (_ritualTouching(target, playerPos)) {
-    _ritualLight(target);
-    setTimeout(() => _ritualDim(target), 260);
-    _ritualCaught++;
-    if (_ritualCaught >= _ritualSeq.length) {
-      _ritualActive = false;
-      freeAllGhosts(GHOST_FREE_REWARD);
-    } else {
-      _ritualNextIdx = (_ritualNextIdx + 1) % _ritualSeq.length;
-      showFlash(MISC.ghostRitualProgress(_ritualCaught, _ritualSeq.length), true);
-    }
-    return;
-  }
-
-  // Toucher un fantôme hors-séquence pendant la reproduction = échec immédiat
-  for (const gh of _ghosts) {
-    if (gh === target) continue;
-    if (_ritualTouching(gh, playerPos)) { _ritualFail(); return; }
-  }
-}
-
-export function freeAllGhosts(candyReward) {
+// Libération par le Vicieux (traque photo, vicieux.js) — mémorisée : une fois
+// libérées, les créatures errent librement à chaque visite, sans cage.
+const FREED_KEY = 'vicieux:libere';
+function _freeCreatures(candyReward) {
   if (!_mainCage) return;
+  markSonarCollected(FREED_KEY);
+  const i = npcs.indexOf(_creaturesNPC);
+  if (i !== -1) npcs.splice(i, 1);
   scene.remove(_mainCage);
   _mainCage.traverse(c => {
     if (c.geometry) c.geometry.dispose();
@@ -601,21 +487,23 @@ function _onAriaWin() {
 export function load(_scene) {
   _terminalWon = !!localStorage.getItem('terminus_l2_won');
   triggerMonologue(MONOLOGUES.l2_arrival, 'l2_arrival');
-  const delay = 30000 + Math.random() * 60000;
-  _priestTimer = setTimeout(() => { _priestNPC = spawnPriest(1, H); }, delay);
   initSonar({
     heightFn: H,
     color: 0x4488FF,
+    hardcore: 'sonar-hardcore-space',
+    pitch: [3.3, 3.3, -1.08], // pings sur A (space.mp3 en A mineur, −6 cents)
     nodes: [
-      { x:  30, z: -25, text: SONAR_FIXED.level2[0], reward: 1000 },
-      { x: -38, z:  12, text: SONAR_FIXED.level2[1], reward: 1000 },
-      { x:  15, z:  45, text: SONAR_FIXED.level2[2], reward: 1000 },
-      { x: -22, z: -48, text: SONAR_FIXED.level2[3], reward: 1000 },
+      { x:  30, z: -25, text: SONAR_FIXED.space[0], reward: 1000 },
+      { x: -38, z:  12, text: SONAR_FIXED.space[1], reward: 1000 },
+      { x:  15, z:  45, text: SONAR_FIXED.space[2], reward: 1000 },
+      { x: -22, z: -48, text: SONAR_FIXED.space[3], reward: 1000 },
     ],
-    completion: { text: SONAR_COMPLETION.level2, reward: 1000 },
+    completion: { text: SONAR_COMPLETION.space, reward: 1000 },
     onComplete: _onSonarComplete,
   });
-  addSonarTextNodes(SONAR_NODES.level2);
+  addSonarTextNodes(SONAR_NODES.space);
+  // Avant tout placement aléatoire : cage + orbite du Vicieux (rayon 6) dégagées.
+  _unregisterCage = registerExclusionZone(CAGE_CX, CAGE_CZ, CAGE_R + 6);
   _monolithNPC  = makeMonolith(-20, -32, H, VESTIGES.l2_monolith_1);
   _monolithNPC2 = makeMonolith( 15,  30, H, VESTIGES.l2_monolith_2);
   _buildTerminal();
@@ -698,6 +586,7 @@ export function load(_scene) {
 
   for (let i = 0; i < 200; i++) {
     const x = rr(-70, 70), z = rr(-70, 70);
+    if (Math.hypot(x - CAGE_CX, z - CAGE_CZ) < CAGE_R + 2) continue;
     const r = rr(0.2, 1.8), dy = rr(0, 7);
     const col = COLS[Math.floor(Math.random() * COLS.length)];
     const ball = new THREE.Mesh(
@@ -719,21 +608,33 @@ export function load(_scene) {
   }
 
   makeGhosts();
+  if (isSonarCollected(FREED_KEY)) _freeCreatures(0);
+  else {
+    _vicieux = makeHuntedVicieux({
+      heightFn: H,
+      home:     { x: CAGE_CX, z: CAGE_CZ },
+      lines:    DIALOGUES.l2_vicieux,
+      say:      text => { openDialogueRaw('Le Vicieux', text); scheduleAutoClose(3500); },
+      onFreed:  () => _freeCreatures(GHOST_FREE_REWARD),
+    });
+    initPhotoZone({
+      heightFn: H,
+      update:   (dt, lensOn) => _vicieux.update(dt, lensOn),
+      onShot:   () => (_vicieux.shoot() ? 'vicieux' : null),
+    });
+  }
 
   _redBallNPC = makeRedBall(-38, 38, 3);
   catchGame.load();
   memoryGame.load(_decoBalls);
   makeWireMind();
-  _director = makeDirector(-1);
-  _jukebox  = makeJukebox(3);
+  _director = makeDirector(5, { near: true }); // circuit Espace
+  _jukebox  = makeJukebox(3, { far: true });
 }
 
 export function unload(_scene) {
   clearAmbientPool();
   disposeSonar();
-  clearTimeout(_priestTimer);
-  removePriest(_priestNPC);
-  _priestNPC = null;
   if (_origTerrainMat) {
     terrainMesh_.material = _origTerrainMat;
     _origTerrainMat = null;
@@ -772,11 +673,13 @@ export function unload(_scene) {
   if (_terminalSensor)    { scene.remove(_terminalSensor); _terminalSensor = null; }
   if (_stoneSensor)       { scene.remove(_stoneSensor); _stoneSensor = null; }
   if (_unregisterZone)    { _unregisterZone(); _unregisterZone = null; }
+  if (_unregisterCage)    { _unregisterCage(); _unregisterCage = null; }
   removeVestige(_monolithNPC);  _monolithNPC  = null;
   removeVestige(_monolithNPC2); _monolithNPC2 = null;
   _mainCage     = null;
-  _ritualActive = false;
-  _ritualSeq    = [];
+  _creaturesNPC = null;
+  disposePhotoZone();
+  _vicieux?.dispose(); _vicieux = null;
   for (const npc of _ghostNpcs) {
     const idx = npcs.indexOf(npc);
     if (idx !== -1) npcs.splice(idx, 1);
@@ -802,7 +705,6 @@ export function updateLevel2(dt, playerPos) {
     p.group.position.set(pos.x, pos.y, pos.z);
     p.sphere.rotation.y += dt * 0.04;
   }
-  _updateRitual(dt, playerPos);
   for (const gh of _ghosts) {
     gh.phase += dt * 0.75;
 

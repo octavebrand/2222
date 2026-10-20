@@ -16,13 +16,13 @@
 //      d'acheter et de poser pendant la vague, et c'est même le cas courant. On
 //      compte donc le répit plus une part de la vague précédente.
 //
-// Usage : node scripts/veillee-sim.mjs [parties par rang]
+// Usage : node scripts/veillee-sim.mjs [parties par rang] [--sans-voies]
 
 import { generateRoutes, vertexPos, SPOKE_COUNT, TOWER_RINGS } from '../2222/minigames/veillee/routes.js';
 import {
   TOWER_DEFS, TOWER_MAX_LEVEL, ENEMY_DEFS, ECHO_FRAGMENT, ECONOMY,
   upgradePrice, enemyReward, towerStats,
-  waveCount, routeCount, baseMaxHP, waveEnemyHP, waveGroups, startSignal, LOOT, REVEAL_RADIUS,
+  waveCount, routeCount, baseMaxHP, waveEnemyHP, waveGroups, startSignal, LOOT, REVEAL_RADIUS, BOSS,
 } from '../2222/minigames/veillee/defs.js';
 
 const HUB = { x: 0, z: -20 };
@@ -137,9 +137,12 @@ function pickType(state, mode) {
   return RELAY;
 }
 
-// Voie choisie au niveau 2 — le simulateur prend toujours la première, ce qui
-// donne un plancher : un joueur qui choisit bien fera mieux.
-function pickBranch(def) { return def.branches[0]; }
+// Voie choisie à la montée de niveau — le simulateur prend toujours la
+// première, ce qui donne un plancher : un joueur qui choisit bien fera mieux.
+// --sans-voies : aucune voie débloquée en Fragments (le joueur qui débute,
+// cf defs.js/unlockedBranches) — la tourelle monte en niveau sans spécialité.
+const NO_BRANCHES = process.argv.includes('--sans-voies');
+function pickBranch(def) { return NO_BRANCHES ? null : def.branches[0]; }
 
 // Achète tant qu'il reste de quoi : d'abord couvrir, puis monter en niveau.
 function buyPhase(state, nodes, pathPts, mode, budgetSec) {
@@ -183,7 +186,8 @@ function runWave(state, routes, rank, wave) {
       schedule.push({
         at:      (slot + i) * g.gap * 0.6,
         type:    g.type,
-        hp:      Math.max(1, Math.round(baseHP * def.hpMul)),
+        boss:    !!g.boss,
+        hp:      Math.max(1, Math.round(baseHP * def.hpMul * (g.boss ? BOSS.hpMul : 1))),
         route:   routes[(slot + i) % routes.length],
         spawned: false,
       });
@@ -205,10 +209,10 @@ function runWave(state, routes, rank, wave) {
         z: state.towers.reduce((n, t) => n + t.z, 0) / state.towers.length }
     : { x: HUB.x, z: HUB.z };
 
-  const spawn = (type, route, hp, seg = 0, u = 0, isFragment = false) => {
+  const spawn = (type, route, hp, seg = 0, u = 0, isFragment = false, boss = false) => {
     const def = ENEMY_DEFS[type];
     const p0 = route.points[seg], p1 = route.points[seg + 1];
-    enemies.push({ type, def, alive: true, hp, maxHP: hp, route, seg, u, isFragment,
+    enemies.push({ type, def, alive: true, hp, maxHP: hp, route, seg, u, isFragment, boss,
       slowMul: 1, slowLeft: 0, shielded: 0, revealed: !def.ghost,
       x: p0.x + (p1.x - p0.x) * u, z: p0.z + (p1.z - p0.z) * u,
       remaining: route.remainAt[seg] - u * route.segLen[seg] });
@@ -228,7 +232,7 @@ function runWave(state, routes, rank, wave) {
     t += DT;
 
     for (const s of schedule) {
-      if (!s.spawned && t >= s.at) { s.spawned = true; spawn(s.type, s.route, s.hp); }
+      if (!s.spawned && t >= s.at) { s.spawned = true; spawn(s.type, s.route, s.hp, 0, 0, false, s.boss); }
     }
 
     for (const e of enemies) {
@@ -246,7 +250,7 @@ function runWave(state, routes, rank, wave) {
         e.seg++; e.u = 0;
         if (e.seg >= e.route.segLen.length) {
           e.alive = false;
-          state.baseHP -= e.def.damage;
+          state.baseHP -= e.def.damage * (e.boss ? BOSS.damageMul : 1);
           state.leaks++;
           break;
         }
@@ -390,12 +394,13 @@ function runParty(rank, mode) {
 }
 
 // ── RAPPORT ──────────────────────────────────────────────────────────────────
-const RUNS = Number(process.argv[2]) || 200;
+const RUNS = Number(process.argv.find(a => /^\d+$/.test(a))) || 200;
+if (NO_BRANCHES) console.log('(aucune voie débloquée)');
 
 for (const mode of ['mixte', 'tourelles', 'hasard']) {
   console.log(`\n=== stratégie : ${mode} (${RUNS} parties par rang) ===`);
   console.log('rang  vagues  victoires  vague atteinte  tourelles  signal final');
-  for (let rank = 1; rank <= 7; rank++) {
+  for (let rank = 1; rank <= 12; rank++) {
     let wins = 0, waveSum = 0, towerSum = 0, signalSum = 0;
     for (let i = 0; i < RUNS; i++) {
       const r = runParty(rank, mode);

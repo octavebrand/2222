@@ -2,7 +2,7 @@ import { getData, getUpgradePrice, upgrades,
          buyUpgrade, setShopOpen, showFlash,
          getGiftBox, isGiftBoxReady, getGiftBoxRemainingMs,
          getGiftOffer, rollGiftOffer, clearGiftOffer,
-         acceptGiftOffer, openGiftBox } from './idle.js';
+         acceptGiftOffer, openGiftBox, isLentByPrologue } from './idle.js';
 import { setWireframe } from './world.js';
 import { currentAtmosphere } from './world.js';
 import { MISC } from './dialogues.js';
@@ -119,7 +119,10 @@ function refreshShop() {
 
     // timeWatch : achat unique comme glide (l'usage se fait ensuite par la
     // touche T en jeu, cf main.js — plus d'action à faire dans le shop).
-    const already      = (id === 'glide' && upgrades.glide) || (id === 'timeWatch' && upgrades.timeWatch);
+    // Prologue : saut/vitesse/planeur sont prêtés, pas achetables (cf isLentByPrologue).
+    const lent         = isLentByPrologue(id);
+    if (lent && priceEl) priceEl.textContent = '—';
+    const already      = lent || (id === 'glide' && upgrades.glide) || (id === 'timeWatch' && upgrades.timeWatch);
     const isCamZoom    = (id === 'cameraZoom');
     const isFPS        = (id === 'fps');
     const isWireframe  = (id === 'wireframe');
@@ -217,7 +220,7 @@ export function initShop() {
   });
 
   // Sol vortex : achat puis toggle on/off — l'effet lui-même est appliqué par
-  // level5.js (lit upgrades.vortexFloor directement, pas de callback ici).
+  // city.js (lit upgrades.vortexFloor directement, pas de callback ici).
   const vortexItem = document.querySelector('.shop-item[data-buy="vortexFloor"]');
   vortexItem.addEventListener('click', () => {
     if (vortexItem.classList.contains('shop-item--disabled')) return;

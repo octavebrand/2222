@@ -1,13 +1,32 @@
 import * as THREE from 'three';
 import { scene, isFreeSpot, occupiedPositions, BOUND } from '../world.js';
-import { triggerMonologue } from '../monologue.js';
+import { triggerMonologue, isMonologueShowing } from '../monologue.js';
+import { MONOLOGUES } from '../dialogues.js';
 import { addData, getGauge, getGaugeMax, markSonarCollected, isSonarCollected } from '../idle.js';
+import { audioManager } from '../audio/AudioManager.js';
 
 // ── SON ───────────────────────────────────────────────────────────────────────
 let _audioCtx    = null;
 let _pingBuffers = [];
+// Demi-tons par sample (ping-1/2/3) : les samples ne sont pas sur la même note
+// (ping-1/2 ≈ F#4 −30 cents, ping-3 ≈ A#3), un décalage unique ne peut pas tous les caler.
+let _pitch       = [0, 0, 0];
+let _pingBus     = null;
 
-async function _loadPingSound() {
+// ── HARDCORE — spam de la touche sonar ────────────────────────────────────────
+// Sans cooldown, les pings (7 s chacun) saturent quand on martèle : au-delà d'un
+// certain rythme, le morceau hardcore remplace les pings et coupe la musique du niveau.
+const SPAM_GAP         = 1 / 3; // s — écart moyen max entre appuis pour basculer (3 appuis/s)
+const SPAM_PRESSES     = 4;    // appuis sur lesquels on mesure le rythme
+const HARDCORE_RELEASE = 1.2;  // s sans appui → retour pings + musique
+let _hardcoreBuf  = null;
+const _hardcoreCache = new Map(); // url → AudioBuffer | null (null = fichier absent, pas de re-fetch)
+let _hardcoreSrc  = null;
+let _hardcoreOn   = false; // séquence de spam en cours — reste vrai après la fin du morceau, jusqu'au relâchement
+let _hardcoreGain = null;
+let _pressTimes   = [];
+
+async function _loadPingSound(hardcoreSlug) {
   try {
     if (!_audioCtx) _audioCtx = new (window.AudioContext || window.webkitAudioContext)();
     _pingBuffers = await Promise.all(
@@ -20,18 +39,81 @@ async function _loadPingSound() {
   } catch (_) {
     _pingBuffers = [];
   }
+  _hardcoreBuf = await _loadHardcore(`/audio/${hardcoreSlug}.mp3`)
+              ?? await _loadHardcore('/audio/sonar-hardcore.mp3');
+}
+
+async function _loadHardcore(url) {
+  if (_hardcoreCache.has(url)) return _hardcoreCache.get(url);
+  let buf = null;
+  try {
+    const res = await fetch(url);
+    buf = await _audioCtx.decodeAudioData(await res.arrayBuffer());
+  } catch (_) {} // Vite renvoie index.html pour un fichier absent → decode échoue
+  _hardcoreCache.set(url, buf);
+  return buf;
+}
+
+function _isSpamming() {
+  const now = performance.now() / 1000;
+  _pressTimes.push(now);
+  if (_pressTimes.length > SPAM_PRESSES) _pressTimes.shift();
+  if (_pressTimes.length < SPAM_PRESSES) return false;
+  const gap = (now - _pressTimes[0]) / (SPAM_PRESSES - 1);
+  return gap < SPAM_GAP;
+}
+
+function _startHardcore() {
+  if (_hardcoreOn || !_hardcoreBuf) return;
+  _hardcoreOn = true;
+  const t = _audioCtx.currentTime;
+  // On lâche le bus des pings en cours (fondu) ; les prochains pings en recréent un.
+  if (_pingBus) {
+    _pingBus.gain.setValueAtTime(_pingBus.gain.value, t);
+    _pingBus.gain.linearRampToValueAtTime(0, t + 0.15);
+    _pingBus = null;
+  }
+  audioManager.fadeOut(0.3);
+  _hardcoreGain = _audioCtx.createGain();
+  _hardcoreGain.connect(_audioCtx.destination);
+  const src = _hardcoreSrc = _audioCtx.createBufferSource();
+  src.buffer = _hardcoreBuf;
+  src.connect(_hardcoreGain);
+  src.onended = () => { if (_hardcoreSrc === src) { _hardcoreSrc = null; _hardcoreGain = null; } };
+  src.start();
+}
+
+function _stopHardcore(restoreMusic) {
+  _pressTimes.length = 0;
+  if (!_hardcoreOn) return;
+  _hardcoreOn = false;
+  if (_hardcoreSrc) {
+    const t = _audioCtx.currentTime;
+    _hardcoreGain.gain.setValueAtTime(_hardcoreGain.gain.value, t);
+    _hardcoreGain.gain.linearRampToValueAtTime(0, t + 0.6);
+    _hardcoreSrc.stop(t + 0.6);
+    _hardcoreSrc  = null;
+    _hardcoreGain = null;
+  }
+  if (restoreMusic) audioManager.fadeIn(1.5);
 }
 
 function _playPing() {
   if (_pingBuffers.length && _audioCtx) {
     if (_audioCtx.state === 'suspended') _audioCtx.resume();
-    const buf  = _pingBuffers[Math.floor(Math.random() * _pingBuffers.length)];
+    const i    = Math.floor(Math.random() * _pingBuffers.length);
+    const buf  = _pingBuffers[i];
     const src  = _audioCtx.createBufferSource();
     src.buffer = buf;
+    src.detune.value = (_pitch[i] ?? 0) * 100;
     const gain = _audioCtx.createGain();
     gain.gain.value = 0.7;
+    if (!_pingBus) {
+      _pingBus = _audioCtx.createGain();
+      _pingBus.connect(_audioCtx.destination);
+    }
     src.connect(gain);
-    gain.connect(_audioCtx.destination);
+    gain.connect(_pingBus);
     src.start();
     return;
   }
@@ -42,6 +124,7 @@ function _playPing() {
   osc.connect(gain);
   gain.connect(ctx.destination);
   osc.type = 'sine';
+  osc.detune.value = _pitch[0] * 100;
   osc.frequency.setValueAtTime(720, ctx.currentTime);
   osc.frequency.exponentialRampToValueAtTime(160, ctx.currentTime + 0.40);
   gain.gain.setValueAtTime(0, ctx.currentTime);
@@ -57,11 +140,9 @@ let _rings     = [];
 let _pings     = [];
 let _heightFn  = null;
 let _color     = 0x44FFCC;
-let _cooldown  = 0;
 let _total     = 0;
 let _collected = 0;
 
-const COOLDOWN = 3.5;
 const MAX_R    = 64;
 const RING_SPD = 22;
 const COLL_R   = 2.5;
@@ -103,8 +184,16 @@ function _makeFogGlowTexture() {
 // Type cycle for auto-assignment in addSonarTextNodes
 const TYPE_CYCLE = ['speed', 'jump', 'fog', 'simple', 'simple'];
 const TRIGGER_REWARD = 60;
+// Multiplicateur global des gains de jauge du sonar (rewards par niveau inchangés)
+const SONAR_GAIN = 1.3;
+
+// Emplacements imposés par le niveau (initSonar({ spots })) — consommés avant
+// tout tirage aléatoire. Pas de push dans occupiedPositions : le niveau les a
+// déjà réservés en zone d'exclusion (ex. clairières de la forêt).
+let _spots = [];
 
 function _randomFreePos(minDist = 5, maxTries = 60) {
+  if (_spots.length) return _spots.shift();
   for (let i = 0; i < maxTries; i++) {
     const x = (Math.random() * 2 - 1) * BOUND;
     const z = (Math.random() * 2 - 1) * BOUND;
@@ -193,7 +282,7 @@ function _injectHud() {
 
 function _refreshHud(force) {
   if (!_hudEl) return;
-  const ready = _cooldown <= 0;
+  const ready = !isMonologueShowing();
   if (force || ready !== _wasReady) {
     _dotEl.className = ready ? '' : 'charging';
     _wasReady = ready;
@@ -422,10 +511,15 @@ function _clearBuff(removeTarget = true) {
 // ── COMPLÉTION — spawn le 9e node une fois les 8 autres (fixes+collectables) trouvés
 function _spawnCompletion() {
   _completionSpawned = true;
-  const angle = Math.random() * Math.PI * 2;
-  const r     = 15 + Math.random() * 20;
-  const x     = Math.cos(angle) * r;
-  const z     = Math.sin(angle) * r;
+  let x = 0, z = 0;
+  if (_spots.length) ({ x, z } = _spots.shift());
+  else for (let i = 0; i < 40; i++) {
+    const angle = Math.random() * Math.PI * 2;
+    const r     = 15 + Math.random() * 20;
+    x = Math.cos(angle) * r;
+    z = Math.sin(angle) * r;
+    if (isFreeSpot(x, z, 4)) break;
+  }
   const y     = _heightFn ? _heightFn(x, z) : 0;
   const built = _buildTargetNode(x, z, y, 'completion');
   _nodes.push({
@@ -451,17 +545,15 @@ function _collect(node, text, reward, isTarget) {
     _collected++;
     _refreshHud(true);
     if (text) { markSonarCollected(text); triggerMonologue(text); }
-    addData(reward);
+    addData(reward * SONAR_GAIN);
     _pendingTrigger = null;
     _clearBuff(false);
-    _cooldown = Math.max(_cooldown, 4.5);
   } else {
     markSonarCollected(node.text);
     triggerMonologue(node.text);
-    addData(node.reward);
+    addData(node.reward * SONAR_GAIN);
     _collected++;
     _refreshHud(true);
-    _cooldown = Math.max(_cooldown, 4.5);
   }
 
   if (node.isCompletion) { if (_onComplete) _onComplete(); }
@@ -493,9 +585,8 @@ function _collect(node, text, reward, isTarget) {
 
 function _collectTrigger(node) {
   node.collected = true;
-  addData(TRIGGER_REWARD);
+  addData(TRIGGER_REWARD * SONAR_GAIN);
   _activateBuff(node.buffType, node.text, node.reward);
-  _cooldown = Math.max(_cooldown, 3.0);
 
   // Animation légère (même fondu mais sans incrémenter _collected)
   let t = 0;
@@ -525,10 +616,11 @@ function _collectTrigger(node) {
 // completion : { text, reward } optionnel — un 9e node qui n'apparaît qu'une fois
 // tous les autres (nodes + addSonarTextNodes) trouvés. onComplete : callback
 // appelée à sa collecte (ex : débloquer le portail suivant).
-export function initSonar({ nodes, heightFn, color = 0x44FFCC, completion = null, onComplete = null }) {
+export function initSonar({ nodes, heightFn, color = 0x44FFCC, completion = null, onComplete = null, spots = [], pitch = 0, hardcore = 'sonar-hardcore' }) {
+  _pitch     = Array.isArray(pitch) ? pitch : [pitch, pitch, pitch];
+  _spots     = [...spots];
   _heightFn  = heightFn;
   _color     = color;
-  _cooldown  = 0;
   _collected = 0;
   _total     = 0;
 
@@ -560,7 +652,8 @@ export function initSonar({ nodes, heightFn, color = 0x44FFCC, completion = null
     if (isSonarCollected(_completion.text)) { _collected++; _completionSpawned = true; }
   }
 
-  _loadPingSound();
+  _hardcoreBuf = null;
+  _loadPingSound(hardcore);
   _injectHud();
 }
 
@@ -571,20 +664,38 @@ function _isUiOpen() {
   return false;
 }
 
+// Sans clé : répétable à chaque appui, mais espacé pour ne pas empiler la file
+// de monologues si le joueur martèle la touche.
+const FULL_MSG_GAP = 6000;
+let _lastFullMsg = -Infinity;
+
+function _blockedMsg(text) {
+  const now = performance.now();
+  if (now - _lastFullMsg > FULL_MSG_GAP) { _lastFullMsg = now; triggerMonologue(text); }
+}
+
 export function triggerPulse(px, pz) {
-  if (_cooldown > 0 || !_heightFn || _isUiOpen()) return;
-  if (getGauge() >= getGaugeMax()) return;
-  _cooldown = COOLDOWN;
-  _playPing();
+  if (!_heightFn || _isUiOpen() || isMonologueShowing()) return;
+  if (_total > 0 && _collected >= _total) { _blockedMsg(MONOLOGUES.sonar_zone_done); return; }
+  if (getGauge() >= getGaugeMax()) { _blockedMsg(MONOLOGUES.sonar_gauge_full); return; }
+  if (_isSpamming()) {
+    if (!_hardcoreBuf) return; // morceau hardcore pas encore livré : le spam est simplement ignoré
+    _startHardcore();
+  }
+  if (_hardcoreOn && !_hardcoreSrc) return; // morceau terminé : rien tant que le spam continue
+  if (!_hardcoreSrc) _playPing();
   _emitRings(px, pz);
   _refreshHud(true);
 }
 
 export function updateSonar(dt, px, pz, py = 0) {
   if (!_heightFn) return;
-  const wasCharging = _cooldown > 0;
-  _cooldown = Math.max(0, _cooldown - dt);
-  if (wasCharging && _cooldown === 0) _refreshHud(true);
+  // Le spawn n'était déclenché qu'à la collecte du 8e node : un rechargement du niveau
+  // à 8/9 (course, portail, refresh) laissait la complétion introuvable. Vérifié ici
+  // plutôt que dans initSonar, où addSonarTextNodes n'a pas encore complété _total.
+  _maybeSpawnCompletion();
+  if (_hardcoreOn && performance.now() / 1000 - _pressTimes[_pressTimes.length - 1] > HARDCORE_RELEASE) _stopHardcore(true);
+  if (isMonologueShowing() === _wasReady) _refreshHud(true);
 
   // Buff timer
   if (_buffTimer > 0) {
@@ -759,6 +870,7 @@ export function getSonarRings() {
 
 export function disposeSonar() {
   _clearBuff(true);
+  _stopHardcore(false); // le levelManager gère déjà le fondu de la musique au changement de niveau
   for (const r of _rings) {
     for (const { line, geo, mat } of r.lines) { scene.remove(line); geo.dispose(); mat.dispose(); }
   }
@@ -780,12 +892,12 @@ export function disposeSonar() {
   _pings.length = 0;
   _nodes.length = 0;
   _heightFn  = null;
-  _cooldown  = 0;
   _collected = 0;
   _total     = 0;
   _completion        = null;
   _onComplete        = null;
   _completionSpawned = false;
+  _spots             = [];
   if (_fogGlowTex) { _fogGlowTex.dispose(); _fogGlowTex = null; }
   _removeHud();
 }

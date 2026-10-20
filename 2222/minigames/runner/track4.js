@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { scene } from '../../world.js';
 import { buildPath, buildOceanPts } from './path.js';
+import { playSfx } from '../../audio/sfx.js';
 
 export const ROAD_W4    = 19;
 export const ROAD_HALF4 = ROAD_W4 / 2 - 0.7;
@@ -21,6 +22,21 @@ const ORBIT_CX     =  0;
 const ORBIT_CZ     = -55;
 const ORBIT_Y      = 24;
 const ORBIT_SPEED  = 0.12;   // rad/s
+const OPP_DODGE    = 0.5;    // part des tirs sur un adversaire qu'il esquive — sur rails, la visée ne raterait jamais
+const INK_FIRST    = 35;     // première encre, secondes après le départ
+const INK_EVERY    = [28, 45];
+const INK_WARN     = 1.0;    // la créature enfle et s'éteint avant de cracher : il faut la voir venir
+const INK_TIME     = 4.0;
+const INK_IN       = 0.35;
+const INK_OUT      = 1.2;
+const JELLY_FRACS  = [0.07, 0.21, 0.36, 0.50, 0.64, 0.79, 0.93];
+const JELLY_R      = 2.0;    // rayon de contact
+const JELLY_TOP    = 1.7;    // au-dessus, on passe : double saut ou geyser seulement
+const JELLY_COLS   = [0xFF66CC, 0x66FFEE, 0xAA88FF];
+// Entre les méduses, à ~38u des plus proches sur le tracé Océan (538u).
+const GEYSER_FRACS = [0.29, 0.57, 0.86];
+const GEYSER_R     = 2.8;
+const GEYSER_BUBBLES = 16;   // par geyser
 
 const _objs   = [];
 const _groups = [];
@@ -36,7 +52,24 @@ let _projTrail     = null;
 let _creatureAngle = 0;
 let _leadSnap      = true;
 let _fireTimer     = 3;
+let _oppFireTimer  = 1.5;
 const _projData    = [];
+const _hits        = { player: false, opp: false };
+let _inkCd         = INK_FIRST;
+let _inkWarn       = 0;
+let _inkT          = 0;
+let _inkMesh       = null;
+let _inkBurst      = 0;
+
+let _jellyBell     = null;
+let _jellyHalo     = null;
+let _jellyTent     = null;
+const _jellies     = [];
+let _hazardT       = 0;
+
+let _geyserRing    = null;
+let _geyserBub     = null;
+export const oceanGeysers = [];   // { dist, lat, x, z, y } — lu par oceanSpores pour placer les appâts
 
 // ── TERRAIN HEIGHT (ocean floor) ─────────────────────────────────────────────
 function _h(x, z) {
@@ -347,10 +380,36 @@ function _fire(playerPos, playerVel, playerDist) {
   p.vz = (tz - cz) / tFall;
 }
 
+// Même tir sur l'adversaire qui mène : la créature chasse le meneur, quel qu'il
+// soit. Sans ça mener ne coûtait qu'au joueur et la 1re place était intenable.
+function _fireAtOpp(opp) {
+  const slot = _projData.findIndex(p => !p.active);
+  if (slot < 0 || !_creatureGroup || !circuitPath4) return;
+  const p   = _projData[slot];
+  const cx  = _creatureGroup.position.x;
+  const cy  = _creatureGroup.position.y - 5;
+  const cz  = _creatureGroup.position.z;
+  const tFall = Math.max(0.5, (cy - 2.0) / PROJ_FALL);
+  const { pos, right } = circuitPath4.getAt(opp.dist + opp.speed * tFall);
+  const lat = -opp.side + (Math.random() < OPP_DODGE ? (Math.random() < 0.5 ? -1 : 1) * 7 : 0);
+  const tx  = pos.x + right.x * lat + (Math.random() - 0.5) * 2.5;
+  const tz  = pos.z + right.z * lat + (Math.random() - 0.5) * 2.5;
+  p.active  = true;
+  p.x = cx; p.y = cy; p.z = cz;
+  p.tx = tx; p.tz = tz;
+  p.vx = (tx - cx) / tFall;
+  p.vz = (tz - cz) / tFall;
+}
+
 function _resetState() {
   _leadSnap      = true;
   _creatureAngle = 0;
   _fireTimer     = 3;
+  _oppFireTimer  = 1.5;
+  _inkCd = INK_FIRST; _inkWarn = 0; _inkT = 0; _inkBurst = 0;
+  _setHazardFog(true);
+  if (_inkMesh) _inkMesh.visible = false;
+  _hazardT = 0;
   for (const p of _projData) { p.active = false; p.y = -500; }
 }
 
@@ -363,6 +422,7 @@ export function initTrack4() {
     return;
   }
   _objs.length = 0; _groups.length = 0; _projData.length = 0;
+  _jellies.length = 0; oceanGeysers.length = 0;
 
   const pts = buildOceanPts();
   circuitPath4 = buildPath(pts);
@@ -386,6 +446,9 @@ export function initTrack4() {
   _buildFilaments(circuitPath4);
   _creatureGroup = _buildCreature();
   _buildProjectiles();
+  _buildInk();
+  _buildJellies(circuitPath4);
+  _buildGeysers(circuitPath4);
 
   _resetState();
   _inScene = true;
@@ -399,8 +462,10 @@ export function disposeTrack4() {
 
 // ── UPDATE (appelé chaque frame par animateRunner) ────────────────────────────
 // Retourne true si un projectile touche le joueur.
-export function updateOceanCreature(dt, playerPos, playerVel = { x: 0, z: 0 }, leading = false, playerDist = null) {
-  if (!_creatureGroup || !_projMesh) return false;
+// Retourne _hits : { player, opp } — opp = l'adversaire meneur (leaderOpp) touché.
+export function updateOceanCreature(dt, playerPos, playerVel = { x: 0, z: 0 }, leading = false, playerDist = null, leaderOpp = null) {
+  _hits.player = _hits.opp = false;
+  if (!_creatureGroup || !_projMesh) return _hits;
 
   // Elle plane devant le joueur, dans le cadre de la caméra, en calant sa vitesse
   // sur la sienne. En orbite lointaine on ne la voyait jamais et les tirs
@@ -419,23 +484,38 @@ export function updateOceanCreature(dt, playerPos, playerVel = { x: 0, z: 0 }, l
   _creatureAngle += dt;
   _creatureGroup.position.y += Math.sin(_creatureAngle * 1.3) * 0.5;
 
-  // Pulsation du corps
+  _updateInk(dt);
+  const inking = _inkWarn > 0 || _inkT > 0;
+
+  // Pulsation du corps — éteinte et gonflée pendant l'annonce de l'encre
   if (_bodyMesh) {
     const pulse = leading ? 0.0045 : 0.0025;
-    _bodyMesh.material.emissiveIntensity = (leading ? 2.0 : 1.0) + 0.5 * Math.sin(Date.now() * pulse);
+    _bodyMesh.material.emissiveIntensity = _inkWarn > 0 ? 0.15
+      : (leading ? 2.0 : 1.0) + 0.5 * Math.sin(Date.now() * pulse);
     _bodyMesh.material.emissive.setHex(leading ? 0xCC0044 : 0x5500AA);
+    _bodyMesh.scale.setScalar(_inkWarn > 0 ? 1 + 0.35 * (1 - _inkWarn / INK_WARN) : 1);
   }
 
-  // Tir
-  _fireTimer -= dt;
-  if (_fireTimer <= 0) {
-    const k = leading ? FIRE_LEAD_K : 1;
-    _fireTimer = (FIRE_MIN + Math.random() * (FIRE_MAX - FIRE_MIN)) * k;
-    _fire(playerPos, playerVel, playerDist);
+  // Tir — suspendu pendant l'encre : se faire toucher à l'aveugle serait arbitraire
+  if (!inking) {
+    _fireTimer -= dt;
+    if (_fireTimer <= 0) {
+      const k = leading ? FIRE_LEAD_K : 1;
+      _fireTimer = (FIRE_MIN + Math.random() * (FIRE_MAX - FIRE_MIN)) * k;
+      _fire(playerPos, playerVel, playerDist);
+    }
+    if (leaderOpp) {
+      _oppFireTimer -= dt;
+      if (_oppFireTimer <= 0) {
+        _oppFireTimer = (FIRE_MIN + Math.random() * (FIRE_MAX - FIRE_MIN)) * FIRE_LEAD_K;
+        _fireAtOpp(leaderOpp);
+      }
+    } else {
+      _oppFireTimer = 1.5;
+    }
   }
 
   // Projectiles
-  let hit = false;
   const startY = _creatureGroup.position.y - 5;
   for (let i = 0; i < PROJ_COUNT; i++) {
     const p = _projData[i];
@@ -454,7 +534,12 @@ export function updateOceanCreature(dt, playerPos, playerVel = { x: 0, z: 0 }, l
     if (p.y < 2.1) { p.active = false; }
 
     const dx = p.x - playerPos.x, dy = p.y - playerPos.y, dz = p.z - playerPos.z;
-    if (dx*dx + dy*dy + dz*dz < PROJ_HIT_R * PROJ_HIT_R) { p.active = false; hit = true; }
+    if (dx*dx + dy*dy + dz*dz < PROJ_HIT_R * PROJ_HIT_R) { p.active = false; _hits.player = true; }
+    if (p.active && leaderOpp) {
+      const o = leaderOpp.mesh.position;
+      const ox = p.x - o.x, oy = p.y - o.y, oz = p.z - o.z;
+      if (ox*ox + oy*oy + oz*oz < PROJ_HIT_R * PROJ_HIT_R) { p.active = false; _hits.opp = true; }
+    }
 
     const t = Math.max(0, Math.min(1, (p.y - 2.1) / Math.max(1, startY - 2.1)));
 
@@ -484,5 +569,196 @@ export function updateOceanCreature(dt, playerPos, playerVel = { x: 0, z: 0 }, l
   _projGlow.instanceMatrix.needsUpdate  = true;
   _projTrail.instanceMatrix.needsUpdate = true;
 
-  return hit;
+  return _hits;
+}
+
+// ── ENCRE ─────────────────────────────────────────────────────────────────────
+// Nuage noir qui part de la créature et noie la piste quelques secondes. Le
+// brouillard lui-même est resserré par camera.js (fogExtra) et le voile par le
+// HUD ; ici seulement le rythme, l'annonce et la bouffée visible.
+function _buildInk() {
+  _inkMesh = new THREE.Mesh(
+    new THREE.SphereGeometry(1, 16, 12),
+    new THREE.MeshBasicMaterial({ color: 0x02030A, transparent: true, opacity: 0.85,
+      depthWrite: false, side: THREE.DoubleSide }));
+  _inkMesh.visible = false;
+  scene.add(_inkMesh); _objs.push(_inkMesh);
+}
+
+function _updateInk(dt) {
+  if (_inkWarn > 0) {
+    _inkWarn -= dt;
+    if (_inkWarn <= 0) {
+      _inkT = INK_TIME; _inkBurst = 0;
+      _inkMesh.position.copy(_creatureGroup.position);
+      _inkMesh.visible = true;
+      _setHazardFog(false);
+      playSfx('run-ink', 0.6);
+    }
+  } else if (_inkT > 0) {
+    _inkT -= dt;
+    if (_inkT <= 0) { _inkCd = INK_EVERY[0] + Math.random() * (INK_EVERY[1] - INK_EVERY[0]); _setHazardFog(true); }
+  } else {
+    _inkCd -= dt;
+    if (_inkCd <= 0) { _inkWarn = INK_WARN; playSfx('run-ink-warn', 0.5); }
+  }
+  if (_inkMesh.visible) {
+    _inkBurst += dt;
+    const t = Math.min(1, _inkBurst / 0.7);
+    _inkMesh.scale.setScalar(4 + t * 36);
+    _inkMesh.material.opacity = 0.85 * (1 - t);
+    if (t >= 1) _inkMesh.visible = false;
+  }
+}
+
+// 0 → 1 : épaisseur de l'encre, pour le brouillard et le voile du HUD.
+export function getInkK() {
+  if (_inkT <= 0) return 0;
+  const since = INK_TIME - _inkT;
+  return Math.min(1, since / INK_IN, _inkT / INK_OUT);
+}
+
+// Les dangers restent lisibles dans l'encre : seuls leurs halos traversent le fog.
+function _setHazardFog(on) {
+  for (const m of [_jellyHalo, _geyserRing]) {
+    if (!m || m.material.fog === on) continue;
+    m.material.fog = on;
+    m.material.needsUpdate = true;
+  }
+}
+
+// ── MÉDUSES ───────────────────────────────────────────────────────────────────
+// Dérivent d'un bord à l'autre de la piste, chacune à son rythme. Les toucher
+// paralyse et fait tomber des spores — adversaires compris, qui ne les évitent
+// pas : c'est ce qui les rend faillibles.
+function _buildJellies(path) {
+  const n = JELLY_FRACS.length;
+  const bellGeo = new THREE.SphereGeometry(0.85, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2);
+  _jellyBell = new THREE.InstancedMesh(bellGeo,
+    new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.8, side: THREE.DoubleSide }), n);
+  _jellyHalo = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 10, 8),
+    new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.22,
+      depthWrite: false, blending: THREE.AdditiveBlending }), n);
+  const tentGeo = new THREE.ConeGeometry(0.6, 1.1, 8, 1, true);
+  tentGeo.rotateX(Math.PI);
+  _jellyTent = new THREE.InstancedMesh(tentGeo,
+    new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.35, side: THREE.DoubleSide,
+      depthWrite: false, blending: THREE.AdditiveBlending }), n);
+  const col = new THREE.Color();
+  for (let i = 0; i < n; i++) {
+    const d = path.totalLen * JELLY_FRACS[i];
+    const { pos, right } = path.getAt(d);
+    _jellies.push({ px: pos.x, pz: pos.z, y: pos.y, rx: right.x, rz: right.z,
+      w: (Math.PI * 2) / (3.5 + Math.random() * 2), phase: Math.random() * Math.PI * 2, x: 0, z: 0 });
+    col.setHex(JELLY_COLS[i % JELLY_COLS.length]);
+    _jellyBell.setColorAt(i, col); _jellyHalo.setColorAt(i, col); _jellyTent.setColorAt(i, col);
+  }
+  for (const m of [_jellyBell, _jellyHalo, _jellyTent]) {
+    m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    m.frustumCulled = false;
+    scene.add(m); _objs.push(m);
+  }
+}
+
+// ── GEYSERS ───────────────────────────────────────────────────────────────────
+// Pris au centre ils lancent droit vers l'appât (oceanSpores) ; pris sur le
+// bord, ils éjectent sur le côté. Le décalage latéral est fixé à la construction
+// pour que l'appât reste aligné d'une course à l'autre.
+function _buildGeysers(path) {
+  const n = GEYSER_FRACS.length;
+  const ringGeo = new THREE.RingGeometry(0.78, 1, 32);
+  ringGeo.rotateX(-Math.PI / 2);
+  _geyserRing = new THREE.InstancedMesh(ringGeo,
+    new THREE.MeshBasicMaterial({ color: 0x66EEFF, transparent: true, opacity: 0.8,
+      side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }), n * 2);
+  _geyserBub = new THREE.InstancedMesh(new THREE.SphereGeometry(0.22, 6, 5),
+    new THREE.MeshBasicMaterial({ color: 0xAAF6FF, transparent: true, opacity: 0.7,
+      depthWrite: false, blending: THREE.AdditiveBlending }), n * GEYSER_BUBBLES);
+  for (let i = 0; i < n; i++) {
+    const d   = path.totalLen * GEYSER_FRACS[i];
+    const lat = (Math.random() * 2 - 1) * ROAD_HALF4 * 0.45;
+    const { pos, right } = path.getAt(d);
+    oceanGeysers.push({ dist: d, lat, x: pos.x + right.x * lat, z: pos.z + right.z * lat, y: pos.y,
+      rx: right.x, rz: right.z, cd: 0,
+      bub: Array.from({ length: GEYSER_BUBBLES }, () => ({ t: Math.random(), a: Math.random() * Math.PI * 2, r: Math.random() })) });
+  }
+  for (const m of [_geyserRing, _geyserBub]) {
+    m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    m.frustumCulled = false;
+    scene.add(m); _objs.push(m);
+  }
+}
+
+export function updateOceanHazards(dt) {
+  if (!_jellyBell) return;
+  _hazardT += dt;
+  for (let i = 0; i < _jellies.length; i++) {
+    const j   = _jellies[i];
+    const lat = Math.sin(_hazardT * j.w + j.phase) * ROAD_HALF4 * 0.9;
+    j.x = j.px + j.rx * lat;
+    j.z = j.pz + j.rz * lat;
+    const pump = Math.sin(_hazardT * 3 + j.phase);
+    const y    = j.y + 0.85 + pump * 0.12;
+    _dummy.position.set(j.x, y, j.z);
+    _dummy.rotation.set(0, 0, 0);
+    _dummy.scale.set(1 + pump * 0.08, 1 - pump * 0.12, 1 + pump * 0.08);
+    _dummy.updateMatrix(); _jellyBell.setMatrixAt(i, _dummy.matrix);
+    _dummy.position.y = y - 0.55;
+    _dummy.scale.set(1, 1 + pump * 0.2, 1);
+    _dummy.updateMatrix(); _jellyTent.setMatrixAt(i, _dummy.matrix);
+    _dummy.position.y = y;
+    _dummy.scale.setScalar(2.2 + pump * 0.2);
+    _dummy.updateMatrix(); _jellyHalo.setMatrixAt(i, _dummy.matrix);
+  }
+  _jellyBell.instanceMatrix.needsUpdate = true;
+  _jellyTent.instanceMatrix.needsUpdate = true;
+  _jellyHalo.instanceMatrix.needsUpdate = true;
+
+  for (let i = 0; i < oceanGeysers.length; i++) {
+    const g = oceanGeysers[i];
+    g.cd = Math.max(0, g.cd - dt);
+    // Deux anneaux : le bord fixe (zone de déclenchement) et une onde qui s'en échappe
+    _dummy.rotation.set(0, 0, 0);
+    _dummy.position.set(g.x, g.y + 0.06, g.z);
+    _dummy.scale.setScalar(GEYSER_R);
+    _dummy.updateMatrix(); _geyserRing.setMatrixAt(i * 2, _dummy.matrix);
+    const w = (_hazardT * 0.8 + i * 0.33) % 1;
+    _dummy.scale.setScalar(GEYSER_R * w);
+    _dummy.updateMatrix(); _geyserRing.setMatrixAt(i * 2 + 1, _dummy.matrix);
+    // Colonne de bulles, plus haute et plus rapide juste après un lancement
+    const boost = g.cd > 0 ? 2.5 : 1;
+    for (let k = 0; k < GEYSER_BUBBLES; k++) {
+      const b = g.bub[k];
+      b.t = (b.t + dt * 0.45 * boost) % 1;
+      const rr = (0.3 + b.r * 0.9) * GEYSER_R * 0.5;
+      _dummy.position.set(g.x + Math.cos(b.a + b.t * 3) * rr, g.y + 0.3 + b.t * 6 * boost, g.z + Math.sin(b.a + b.t * 3) * rr);
+      _dummy.scale.setScalar(0.6 + b.t * 0.8);
+      _dummy.updateMatrix(); _geyserBub.setMatrixAt(i * GEYSER_BUBBLES + k, _dummy.matrix);
+    }
+  }
+  _geyserRing.instanceMatrix.needsUpdate = true;
+  _geyserBub.instanceMatrix.needsUpdate  = true;
+}
+
+// Contact méduse au sol (x, z) ; hauteur au-dessus du sol pour le saut.
+export function touchesJelly(x, z, aboveGround = 0) {
+  if (aboveGround > JELLY_TOP) return false;
+  for (const j of _jellies) {
+    const dx = x - j.x, dz = z - j.z;
+    if (dx * dx + dz * dz < JELLY_R * JELLY_R) return true;
+  }
+  return false;
+}
+
+// Décalage latéral (−1 bord gauche … 1 bord droit, repère `right` du tracé) si
+// le joueur déclenche un geyser cette frame, sinon null.
+export function geyserLaunch(x, z) {
+  for (const g of oceanGeysers) {
+    if (g.cd > 0) continue;
+    const dx = x - g.x, dz = z - g.z;
+    if (dx * dx + dz * dz > GEYSER_R * GEYSER_R) continue;
+    g.cd = 1.2;
+    return (dx * g.rx + dz * g.rz) / GEYSER_R;
+  }
+  return null;
 }

@@ -1,0 +1,58 @@
+// État de la partie partagé entre index.js (la règle, les ennemis au sol) et les
+// modules d'ennemis (air.js, sea.js, bosses.js). index.js le remplit au départ et
+// le tient à jour à chaque frame ; les modules le lisent et appellent ses crochets.
+import * as THREE from 'three';
+
+export const G = {
+  H: null,                 // relief de l'île
+  waterY: 0,
+  bound: 112,              // rayon où les ennemis au sol restent (île : jusqu'au bord de l'eau ; arène : le mur)
+  gates: [],               // arène : portes d'où entrent les escouades
+  pads: [],                // arène : trampolines (minimap)
+  floor: null,             // arène : (mode) — change le sol à chaque vague
+  drift: null,             // arène : (x, z, dt) → { x, z } — ce que le sol (manège) fait glisser
+  react: () => {},         // arène : réaction du public ('cheer' | 'roar' | 'boo')
+  t: 0,                    // temps de partie
+  phase: 'off',            // 'play' | 'dying' | 'end' — on ne tire que pendant 'play'
+  vel: new THREE.Vector3(),   // vitesse du joueur, pour la visée prédictive
+  spawned: 0, killed: 0,   // pour le « shot down » du bilan
+  // Crochets posés par index.js
+  hurt: null,              // () — le joueur encaisse (respecte l'invulnérabilité)
+  invulnerable: null,      // () → bool
+  say: null,               // (texte, durée) — la radio parle
+  dropItem: null,          // (pos) — lâche un ravitaillement
+  queueSquad: null,        // (squad, maxGround) — renforts envoyés par un boss
+  ring: null,              // (x, z, col, vitesse, rayon max) — onde au sol, à sauter
+  spawnMerc: null,         // (type, x, z, y0) — un ennemi au sol ou volant, là où le boss le crache
+  heal: null, invuln: null,         // fioles : soin (n cœurs), invulnérabilité (s)
+  addMaxHp: null, setMaxHp: null,   // objets : cœurs max en plus / fixés
+};
+
+export const rr = (a, b) => a + Math.random() * (b - a);
+
+// Point dans l'eau (profondeur sous minDepth), à une distance [r0, r1] du joueur,
+// du côté du large. Si le joueur est loin de la mer, on s'éloigne par paliers de
+// 10 u (jusqu'à +40) plutôt que de ne rien faire apparaître. null si rien trouvé.
+export function seaSpot(p, r0, r1, minDepth) {
+  const a0 = Math.atan2(p.x, p.z);
+  for (let ext = 0; ext <= 40; ext += 10) {
+    for (let i = 0; i < 16; i++) {
+      const a = a0 + rr(-1.1, 1.1), R = rr(r0, r1) + ext;
+      const x = p.x + Math.sin(a) * R, z = p.z + Math.cos(a) * R;
+      if (G.H(x, z) < -minDepth) return { x, z };
+    }
+  }
+  return null;
+}
+
+// Point sur la terre ferme à une distance [r0, r1] du joueur.
+export function landSpot(p, r0, r1, around = null) {
+  for (let i = 0; i < 20; i++) {
+    const a = around ?? Math.random() * Math.PI * 2;
+    const aa = around != null ? a + rr(-1, 1) : a, R = rr(r0, r1);
+    const x = p.x + Math.sin(aa) * R, z = p.z + Math.cos(aa) * R;
+    const h = G.H(x, z);
+    if (h > G.waterY + 0.1 && h < p.y + 10 && Math.hypot(x, z) < G.bound - 10) return { x, z };
+  }
+  return null;
+}

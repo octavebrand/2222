@@ -1,5 +1,5 @@
 export const track = {
-  file: '/audio/level9.mp3',
+  file: '/audio/island.mp3',
   bpmBeats: [0, 0.517, 1.034, 1.552],  // ← remplacer par 4 timestamps de beats consécutifs (en secondes)
   cues: [
     // { t: 0,    type: 'fadeIn',     duration: 3 },

@@ -9,25 +9,40 @@ Album-jeu : chaque morceau = un niveau. Techno/trance → circuits de course (ru
 ```
 2222/
   main.js          — boucle principale, clavier, import de tout
+  quality.js       — mode léger (paramètres) : résolution à 1 px/point, pas d'ombres, moins de particules, public de l'arène réduit ; localStorage
   world.js         — renderer, scene, camera, fog, H(), mat(), rr(), rp(), enableShadows(), occupiedPositions, isFreeSpot(), registerExclusionZone(), BOUND=72
   sky.js           — cycle jour/nuit VISUEL (dayTime, lockDayTime/setDayTime = mise en scène par niveau), CYCLE, sun (DirectionalLight, castShadow=true)
   worldClock.js    — horloge globale (worldTime), jamais figée par lockDayTime, base du futur calendrier déterministe. tickWorldClock() en boucle, restoreWorldTime() avance pendant l'absence (1h réelle = 1 jour de jeu)
+  snow.js          — neige qui tombe autour du joueur (glacier), sur le modèle de rain.js : startSnow/setSnow (densité, vent, chute)/updateSnow/stopSnow
   idle.js          — économie data/gauge, upgrades, buyUpgrade(), addData(), shop Tab
   npc.js           — npcs[], openDialogue(), openDialogueRaw(), closeDialogue(), TALK_DIST=4.5u
-  dialogues.js     — TOUT le texte narratif du jeu (voir règle ci-dessous)
+  raceLobby.js     — lobby des courses (ouvert par le Directeur) : tuiles de circuits, tracé animé, portrait 3D, records
+  vicieux.js       — fantôme du Vicieux (ex-prêtre), visible seulement en mode photo : apparitions furtives (mountains), traque en 3 clichés qui libère les créatures (space)
+  worldHint.js     — bulle de texte ancrée sur un point du monde (tuto, « Touche P… », cinématiques)
+  cinematics/      — socle des cinématiques (index.js : file, caméra pilotée, Échap, une seule fois) + scripts : portalGuide, arrival, monolithFlashback, sphereIntercept
+  dialogues.js     — point d'entrée des textes : assemble dialogues/ sous les noms importés partout (DIALOGUES, MONOLOGUES…)
+  dialogues/       — TOUT le texte narratif, un fichier par niveau (forest, ocean, island, mountains, space, desert, city) + antenna.js + common.js (voir règle ci-dessous)
   objects.js       — makeTree(), makeColorBall(), makeColumn(), makeTemple(), …
   vegetation.js    — scatterGrass(), scatterFerns(), scatterFlowers(), scatterRocks() — font scene.add() en interne
   portals.js       — liens entre niveaux, setPortalsBlocked(), setPortalsVisible()
   levelManager.js  — LEVELS[], load/unload, npcs.length=0 au unload
   levels/
-    level1.js      — lobby (forêt, herbe, temples, miroirs) — H() de world.js
-    level2.js
-    level3.js      — île Madère, moutons fluos, oiseaux — H3() locale
-    level4.js      — méduses, océan
-    level5.js      — ville, pétales
-    level6.js      — piscine
-    level7.js      — lobby course, NPC Directeur, décor Mario-kart coloré
+    forest.js      — lobby (forêt, herbe, temples, miroirs) — H() de world.js
+    ocean.js       — méduses, océan
+    mountains.js      — île Madère, moutons fluos, oiseaux — H3() locale
+    space.js       — espace
+    desert.js      — désert
+    city.js        — ville, pétales
+    island.js      — île déserte, 3e dans l'histoire : mode de tir (radio), découverte de l'appareil photo + relevé en 4 clichés (îlot au large, raie, plante du cratère)
+    cave.js        — caverne d'Ali Baba
+    arena.js       — arène du mode de tir (mission 3) : jeu télévisé, public de droïdes instancié, portes ; on y arrive enlevé par une soucoupe
+    glacier.js     — montagne enneigée du mode de tir (mission 4, ère glaciaire) : neige profonde hors des sentiers, lac gelé qui se fend, blizzard par vague ; on y arrive par un voyage dans le temps
+    levelAntenna.js / levelRestaurant.js
+    level7.js      — ancien lobby course, hors LEVELS[] (code mort)
   minigames/
+    opticModule.js — cinématique d'éveil du module optique de la sonde (island, première venue) → mode photo
+    photo.js       — mode photo (touche P, vue FPS, Tab = album) + zones photo par niveau (initPhotoZone) : Relevé de mountains (clichés demandés à la place du sonar, planche de fin), sujets propres au niveau (update/onShot). Partout une fois l'appareil trouvé sur island
+    dance.js       — Danseur de la forêt : danse en rythme (saut/dash, timeline en bas d'écran + picto sur le joueur), partition générée depuis bpmBeats/danceLevels (forest-dance-1/-2), paie en addDataFlat
     runner/
       index.js     — boucle de course, physique, near-miss, shield, chrono (durée du morceau)
       circuits.js  — catalogue CIRCUITS (par, durée, slug audio) + records. Aucun import THREE
@@ -35,14 +50,24 @@ Album-jeu : chaque morceau = un niveau. Techno/trance → circuits de course (ru
       shop.js      — overlay shop runner (ouvert via NPC, Tab pour fermer)
       track.js     — Circuit 0 Neon
       track2.js    — Circuit 1 Forêt
+      track7.js    — Circuit 5 Espace (mode 'shoot', façon Rez) : décor filaire, route en shader
       path.js      — path-based terrain
       camera.js    — caméra de course
       obstacles.js
+    sortie.js      — sortie du restaurant (city en vue de dessus) : créatures façon Isaac abattues au rail shooter, réticule à la souris, 3 cœurs
+    islandShooter/ — mode de tir de l'île (FPS, déplacement libre, clin d'œil Far Cry) : 5 missions (missions.js) choisies au lobby de la radio, couches façon Rez qui font entrer les stems, ennemis au sol (index.js), drones et tératornis (air.js), mer (sea.js), boss (bosses.js), cinématiques de départ (abduction.js, timeTravel.js)
+    railshooter/   — rail shooter commun (verrouillage, salves sur le beat) : réutilisable hors du runner
+      combat.js    — la règle : salves, points × salve × chaîne, surcharge, bouclier ; l'hôte fournit caméra/origine/cibles/réticule
+      lockon.js    — réticule (position fournie par l'hôte), verrous, marqueurs, textes flottants (DOM)
+      shots.js     — missiles, tirs ennemis, éclats ; cibles génériques { kind, pos, alive, hull?, onHit?, onKill? }
+      drones.js    — vagues de drones le long d'un tracé (circuits)
   audio/
-    cues/level{n+1}.js  — time cues par track (optionnels, catch silencieux si absent)
+    cues/{slug}.js      — time cues par track (optionnels, catch silencieux si absent)
 ```
 
-**Indices LEVELS[] :** 0=level1, 1=level4, 2=level3, 3=level2, 4=level6, 5=level5, 6=level9, 7=runner/index.js, 8=level8, 9=levelAntenna, 10=levelRestaurant. `level7.js` existe encore sur le disque mais n'est plus dans `LEVELS[]`. `AUDIO_SLUG[]` (levelManager.js) doit rester aligné index par index sur ce tableau.
+**Ordre de l'histoire :** `STORY_ORDER` (levelIds.js) — forêt, océan, island, mountains, space, désert, ville — distinct des index. Portails et `unlockLevel(storyNext(LV.X))` le suivent ; ne jamais coder « niveau suivant = index + 1 ».
+
+**Indices LEVELS[] :** toujours passer par les constantes `LV` de `2222/levelIds.js` (`LV.FOREST`, `LV.OCEAN`…), jamais un index numérique en dur. Ordre : FOREST, OCEAN, MOUNTAINS, SPACE, DESERT, CITY, ISLAND, RUNNER, CAVE, ANTENNA, RESTAURANT, ARENA, GLACIER. `LEVELS[]` et `AUDIO_SLUG[]` (levelManager.js) doivent rester alignés sur `LV`.
 
 ---
 
@@ -56,7 +81,7 @@ Album-jeu : chaque morceau = un niveau. Techno/trance → circuits de course (ru
 
 **Pas de récapitulatif en fin de réponse.**
 
-**Aucun texte narratif en dur.** Tout texte qu'un joueur peut lire ou entendre — réplique NPC (`npc.lines`), monologue voix off (`triggerMonologue`), node sonar (`addSonarTextNodes` ou `initSonar({ nodes })`), texte de stèle/capsule (`makeMonolith`/`makeBuriedSphere`), transmission d'antenne, prompt/réponse ARIA — va dans `2222/dialogues.js`, jamais en chaîne inline dans un fichier de niveau/NPC/mini-jeu. Ajouter la chaîne dans l'export approprié (`DIALOGUES`, `MONOLOGUES`, `SONAR_NODES`/`SONAR_FIXED`, `VESTIGES`, `ANTENNA_TRANSMISSIONS`, `ARIA`, `MISC`) et importer/référencer depuis le site d'appel. But : un seul fichier à ouvrir pour tout réécrire. Seule exception : les menus HTML de `director.js` (texte trop entrelacé avec la logique des boutons pour être extrait proprement).
+**Aucun texte narratif en dur.** Tout texte qu'un joueur peut lire ou entendre — réplique NPC (`npc.lines`), monologue voix off (`triggerMonologue`), node sonar (`addSonarTextNodes` ou `initSonar({ nodes })`), texte de stèle/capsule (`makeMonolith`/`makeBuriedSphere`), transmission d'antenne, prompt/réponse ARIA — va dans `2222/dialogues/<niveau>.js` (texte propre à un niveau, ses PNJ, sa stèle, son sonar, sa réplique de Sphère rouge, ses cinématiques…), `antenna.js` (transmissions, Observatoire) ou `common.js` (interface, monologues génériques), jamais en chaîne inline dans un fichier de niveau/NPC/mini-jeu. Chaque fichier de niveau suit les mêmes exports (`DIALOGUES`, `MONOLOGUES`, `SONAR`, `VESTIGES`, `SPHERE_ROUGE`…) ; `2222/dialogues.js` les assemble — le code continue d'importer depuis `dialogues.js` (`DIALOGUES`, `MONOLOGUES`, `SONAR_FIXED`…). Un nouvel export doit être ajouté à l'assemblage. But : un fichier par niveau à ouvrir pour tout réécrire. Seule exception : les menus HTML de `director.js` (texte trop entrelacé avec la logique des boutons pour être extrait proprement).
 
 ---
 
@@ -65,7 +90,7 @@ Album-jeu : chaque morceau = un niveau. Techno/trance → circuits de course (ru
 ### shadowMap global
 `renderer.shadowMap.enabled = true` (PCFShadowMap) est actif en permanence. `sun.castShadow = true` (DirectionalLight dans sky.js) est confirmé. **N'importe quel mesh avec `castShadow = true` participe aux passes d'ombre.**
 
-Conséquence : `makeTree` appelle `enableShadows(g)` → chaque blob/leaf du Group a `castShadow = true` → ~10-14 objets shadow-eligible par arbre. OK pour 150 arbres (level1 ne lag pas). Problématique si combiné avec de nombreux `PointLight`.
+Conséquence : `makeTree` appelle `enableShadows(g)` → chaque blob/leaf du Group a `castShadow = true` → ~10-14 objets shadow-eligible par arbre. OK pour 150 arbres (forest ne lag pas). Problématique si combiné avec de nombreux `PointLight`.
 
 ### PointLights — coût élevé
 Chaque `PointLight` déclenche des calculs Phong sur **tous les fragments** dans son rayon, dans toutes les directions (pas de frustum culling). 5 PointLights dans level7 = lag. Garder ≤ 3 PointLights par niveau.
@@ -74,9 +99,9 @@ Chaque `PointLight` déclenche des calculs Phong sur **tous les fragments** dans
 Font `scene.add()` en interne. Retournent le(s) mesh(es). Stocker et faire `scene.remove()` + `geometry.dispose()` dans `unload()`.
 
 ### makeTree — putA() interne
-`makeTree` appelle `putA()` qui fait `scene.add(g)` + `occupiedPositions.push()`. Pas besoin de scene.add manuel. `unload()` doit traverser le Group pour disposer (voir `disposeGroup` dans level1/level3).
+`makeTree` appelle `putA()` qui fait `scene.add(g)` + `occupiedPositions.push()`. Pas besoin de scene.add manuel. `unload()` doit traverser le Group pour disposer (voir `disposeGroup` dans forest/mountains).
 
-### InstancedMesh dans swapTrees (level1)
+### InstancedMesh dans swapTrees (forest)
 `_treeObjects.forEach(o => scene.remove(o))` fonctionne identiquement avec des InstancedMesh — pas de traversal enfant nécessaire.
 
 ### occupiedPositions + isFreeSpot + registerExclusionZone
@@ -102,7 +127,7 @@ Array global dans npc.js. Vidé dans levelManager : `npcs.length = 0`.
 - `addData(n)` remplit la **jauge** ; `addDataFlat(n)` crédite directement la **data**
 - Les courses paient en data (`addDataFlat`), pas en jauge — le plafond de jauge écrêterait le gain
 - Gain de course = `perf × combo × BASE_DATA_RATE × 1.5^dataRateLevel × (1 + 0.35 × transmissionCount)`
-  où `perf = tours / par du circuit`, plafonnée. Jamais indexé sur la fortune
+  où `perf = score / par du circuit` (contre la montre : `par / temps`), plafonnée. Jamais indexé sur la fortune
 - Consommables (shieldRun, startBoost) : prix = max(plancher, data × %)
 - Pas de bonus passif post-course — supprimé, ainsi que l'upgrade Bonus Lap
 
@@ -115,6 +140,6 @@ Array global dans npc.js. Vidé dans levelManager : `npcs.length = 0`.
 
 ## Audio
 
-- `AudioManager` : load/play/stop
+- `AudioManager` : load/play/stop ; `loadStems(urls)` + `setStemLevel(n)` pour un morceau en stems (boucles de même durée, lancées ensemble)
 - `CueManager` : time cues par track
-- Cues dans `audio/cues/level{n+1}.js`, importés avec catch silencieux dans levelManager
+- Un slug par piste = nom du mp3 (`public/audio/{slug}.mp3`) = nom du fichier de cues (`audio/cues/{slug}.js`), importé avec catch silencieux dans levelManager. Niveaux : nom du niveau (`ocean`) ; circuits : `{nom}-circuit`

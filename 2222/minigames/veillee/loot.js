@@ -10,17 +10,33 @@ const LIFE        = LOOT.life;
 const PICK_RADIUS = LOOT.pickRadius;
 
 const KINDS = {
-  signal: { color: 0xFFC94D, size: 0.30, ...LOOT.signal },
-  data:   { color: 0xFFF0B8, size: 0.36, ...LOOT.data },
+  signal:   { color: 0xFFC94D, size: 0.30, ...LOOT.signal },
+  data:     { color: 0xFFF0B8, size: 0.36, ...LOOT.data },
+  fragment: { color: 0xFFD27A, size: 0.55 },
 };
 
 let _items = []; // [{ mesh, mat, kind, value, x, z, life, phase }]
 let _clock = 0;
 
 function _geometryFor(kind, size) {
+  if (kind === 'fragment') {
+    // Éclat étiré, la même silhouette que l'icône des Fragments dans les menus.
+    const g = new THREE.OctahedronGeometry(size, 0);
+    g.scale(0.55, 1.4, 0.55);
+    return g;
+  }
   return kind === 'signal'
     ? new THREE.OctahedronGeometry(size, 0)
     : new THREE.IcosahedronGeometry(size, 0);
+}
+
+function _spawn(kind, x, z, value, life) {
+  const def  = KINDS[kind];
+  const mat  = new THREE.MeshBasicMaterial({ color: def.color, transparent: true, opacity: 1 });
+  const mesh = new THREE.Mesh(_geometryFor(kind, def.size), mat);
+  mesh.position.set(x, 0.75, z);
+  scene.add(mesh);
+  _items.push({ mesh, mat, kind, value, x, z, life, maxLife: life, phase: Math.random() * Math.PI * 2 });
 }
 
 // Appelé à chaque ennemi tué. Le tirage vit ici pour que le reste du code n'ait
@@ -33,16 +49,14 @@ export function maybeDrop(x, z, forced = false) {
   if (!forced && Math.random() > DROP_CHANCE) return false;
   const kind = Math.random() < LOOT.signalShare ? 'signal' : 'data';
   const def  = KINDS[kind];
-  const mat  = new THREE.MeshBasicMaterial({ color: def.color, transparent: true, opacity: 1 });
-  const mesh = new THREE.Mesh(_geometryFor(kind, def.size), mat);
-  mesh.position.set(x, 0.75, z);
-  scene.add(mesh);
-  _items.push({
-    mesh, mat, kind,
-    value: Math.round(def.min + Math.random() * (def.max - def.min)),
-    x, z, life: LIFE, phase: Math.random() * Math.PI * 2,
-  });
+  _spawn(kind, x, z, Math.round(def.min + Math.random() * (def.max - def.min)), LIFE);
   return true;
+}
+
+// Fragment lâché par un boss (cf defs.js/BOSS) : précieux, il reste deux fois
+// plus longtemps au sol que le loot ordinaire.
+export function dropFragment(x, z) {
+  _spawn('fragment', x, z, 1, LIFE * 2);
 }
 
 function _remove(i) {
@@ -76,8 +90,8 @@ export function updateLoot(dt, playerPos, onPick) {
     it.mesh.position.y = 0.75 + Math.sin(_clock * 2.4 + it.phase) * 0.12;
     // Le clignotement accélère à l'approche de la disparition : on voit de loin
     // qu'il faut se dépêcher.
-    const urgency = 1 - it.life / LIFE;
+    const urgency = 1 - it.life / it.maxLife;
     const blink   = Math.sin(_clock * (6 + urgency * 26) + it.phase);
-    it.mat.opacity = it.life > LIFE * 0.45 ? 1 : 0.45 + 0.55 * (blink * 0.5 + 0.5);
+    it.mat.opacity = it.life > it.maxLife * 0.45 ? 1 : 0.45 + 0.55 * (blink * 0.5 + 0.5);
   }
 }

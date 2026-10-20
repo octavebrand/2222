@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { isLite, pixelRatio } from './quality.js';
 
 export const lerp = (a, b, t) => a + (b - a) * t;
 export const rr   = (a, b)    => a + Math.random() * (b - a);
@@ -16,10 +17,10 @@ export function enableShadows(obj) {
 
 // ── RENDERER — antialias natif, pas de post-processing ────────────────────────
 export const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setPixelRatio(pixelRatio());
 renderer.setSize(innerWidth, innerHeight);
 renderer.setClearColor(0xFF9977);
-renderer.shadowMap.enabled = true;
+renderer.shadowMap.enabled = !isLite();   // mode léger : pas d'ombres
 renderer.shadowMap.type    = THREE.PCFShadowMap;
 document.body.appendChild(renderer.domElement);
 renderer.domElement.style.filter = 'contrast(1.10) saturate(1.0)';

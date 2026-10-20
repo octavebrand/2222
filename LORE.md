@@ -41,4 +41,12 @@ La mission est accomplie. Elle est aussi parfaitement inutile. La sonde reste �
 - **ARIA** — Système de veille laissé sur l'ancien monde lors de la fuite. Elle attend un signal qui ne viendra jamais, sans savoir exactement quoi. Sa quête d'être reconnue comme réelle prend un sens nouveau : elle est le dernier artefact conscient d'une civilisation disparue.
 - **Les ruines** — Traces architecturales de l'ancienne civilisation, à moitié digérées par des centaines de milliers d'années de nature.
 - **Le monde mou** — Ce monde a eu le temps de rêver sans humains. La réalité y a perdu sa rigidité rationnelle.
-- **Le prêtre** — Figure mythologique locale, probablement descendant des quelques individus restés sur place lors de la fuite. Sa tentative de retenir les Mignons est un écho inconscient de ce que la civilisation a toujours fait : vouloir posséder ce qu'elle aime jusqu'à le détruire.
+- **Le Vicieux** (ex-« le prêtre », ex-« vieux dégueu ») — Figure mythologique locale, probablement descendant des quelques individus restés sur place lors de la fuite. Mort, il n'existe plus que comme fantôme, visible seulement à travers l'objectif de la sonde. Sa tentative de retenir les Mignons est un écho inconscient de ce que la civilisation a toujours fait : vouloir posséder ce qu'elle aime jusqu'à le détruire.
+
+---
+
+## La spirale (vertex violet) — leitmotiv
+
+Sens dans le lore : **à définir**. La piste « emblème de la mission Retour » a été écartée.
+
+Apparitions actuelles : écran d'accueil, écran de transmission (transmissionScreen.js), sol de la zone Éclipse (Observatoire), item vortex du shop (sol de city). À T10, la spirale peut s'arrêter de tourner (flag 'still' dans TRANSMISSION_SCENES).

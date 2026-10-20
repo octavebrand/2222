@@ -1,5 +1,5 @@
-// Dialogue de la Sphère Rouge sur level6 — remplace (via npc.customOpen, assigné
-// dans level6.js) le dialogue linéaire habituel : affiche le texte de
+// Dialogue de la Sphère Rouge sur desert — remplace (via npc.customOpen, assigné
+// dans desert.js) le dialogue linéaire habituel : affiche le texte de
 // SPHERE_ROUGE_LINES[4] (dialogues.js) puis un choix Oui/Non, les deux menant à
 // la même réplique — c'est la question qui compte, pas la réponse du joueur.
 import { openDialogueRaw, closeDialogue } from './npc.js';

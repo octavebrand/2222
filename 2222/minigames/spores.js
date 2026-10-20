@@ -5,7 +5,7 @@ import { npcs }       from '../npc.js';
 import { getData, addData, showFlash, setShopOpen,
          activateDataMult, activateSpeedBuff, activateJumpBuff } from '../idle.js';
 import { fmtNumber } from './index.js';
-import { playHoverClick, playValidateClick } from '../audio/sfx.js';
+import { playHoverClick, playValidateClick, playSfxVariant } from '../audio/sfx.js';
 
 // Hover sur les boutons de la table de ferme — panel.innerHTML est réécrit à
 // chaque _renderTable(), mais le conteneur #farm-table survit, donc un seul
@@ -961,7 +961,8 @@ export function updateSpores(dt, playerPos) {
     const dx = playerPos.x - s.mesh.position.x, dz = playerPos.z - s.mesh.position.z;
     if (Math.sqrt(dx*dx + dz*dz) < COLLECT_R) {
       scene.remove(s.mesh); s.mesh.geometry.dispose(); s.mesh.material.dispose();
-      _floating.splice(i, 1); _addSpore(s.typeId); _spawnTimer = Math.min(_spawnTimer, 2);
+      _floating.splice(i, 1); _addSpore(s.typeId); playSfxVariant('spore', 5, 0.5, '');
+      _spawnTimer = Math.min(_spawnTimer, 2);
       if (_tableOpen) _renderTable(_tableCi);
     }
   }

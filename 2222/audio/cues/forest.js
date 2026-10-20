@@ -1,5 +1,7 @@
 export const track = {
-  file: '/audio/level1.mp3',
+  file: '/audio/forest.mp3',
+  // Enchaînées en boucle — forest-2 sautée tant que le fichier n'existe pas.
+  playlist: ['/audio/forest.mp3', '/audio/forest-2.mp3'],
   bpmBeats: [0.00, 0.4725, 0.9375, 1.4061],  // ← remplacer par 4 timestamps de beats consécutifs (en secondes)
   cues: [
     // { t: 0,    type: 'fadeIn',     duration: 2 },

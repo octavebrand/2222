@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SOFTBODY — un album jouable</title>
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="description" content="SOFTBODY, un album qu'on joue : chaque morceau est un monde. Musique, synthés en Lego et jeu vidéo par Octave Brand.">
+<meta property="og:title" content="SOFTBODY — un album jouable">
+<meta property="og:description" content="Chaque morceau est un monde. Joue dans ton navigateur.">
+<!-- À REMPLIR : capture 1200×630 du jeu ou du rig Lego, déposée dans site/og.jpg -->
+<meta property="og:image" content="og.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=VT323&family=Press+Start+2P&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<canvas id="spiral" aria-hidden="true"></canvas>
+
+<header class="nav">
+  <a class="nav-name" href="#top">OCTAVE BRAND</a>
+  <nav>
+    <a href="#jeu">Jeu</a>
+    <a href="#musique">Musique</a>
+    <a href="#lego">Lego</a>
+    <a href="#about">À propos</a>
+  </nav>
+</header>
+
+<main id="top">
+
+  <section class="hero">
+    <h1>SOFTBODY</h1>
+    <p class="tagline">What am I doing here?</p>
+    <div class="cta">
+      <a class="btn btn-primary" href="jouer/" data-play>Jouer dans le navigateur</a>
+      <!-- À REMPLIR : lien Bandcamp -->
+      <a class="btn" href="https://BANDCAMP.bandcamp.com" target="_blank" rel="noopener" data-listen>Écouter sur Bandcamp</a>
+    </div>
+    <p class="touch-note" data-touch-note hidden>Le jeu se joue sur ordinateur, au clavier.</p>
+  </section>
+
+  <section class="cards">
+    <article class="card" id="jeu">
+      <h2>Le jeu</h2>
+      <p>Tu es une sonde envoyée sur un monde abandonné. Les morceaux techno sont des courses, les morceaux ambient sont des terres à explorer.</p>
+      <a class="card-link" href="jouer/" data-play>Jouer →</a>
+      <p class="touch-note" data-touch-note hidden>Se joue sur ordinateur.</p>
+    </article>
+
+    <article class="card" id="musique">
+      <h2>La musique</h2>
+      <p>Toute la bande-son du jeu est un album, à écouter aussi sans jouer.</p>
+      <!-- À REMPLIR : liens Bandcamp / Spotify / autres plateformes -->
+      <a class="card-link" href="https://BANDCAMP.bandcamp.com" target="_blank" rel="noopener">Bandcamp →</a>
+      <a class="card-link" href="https://open.spotify.com/artist/ID" target="_blank" rel="noopener">Spotify →</a>
+    </article>
+
+    <article class="card" id="lego">
+      <h2>Les synthés Lego</h2>
+      <p>Tout le matériel sur lequel l'album est joué est construit en Lego, à la main. Les machines, les sessions et les coulisses sont sur Instagram.</p>
+      <!-- À REMPLIR : handle Instagram -->
+      <a class="card-link" href="https://instagram.com/HANDLE" target="_blank" rel="noopener">Instagram →</a>
+    </article>
+  </section>
+
+  <section class="about" id="about">
+    <!-- À REMPLIR : photo du rig Lego, déposée dans site/rig.jpg -->
+    <img class="about-photo" src="rig.jpg" alt="Le rig de synthés en Lego" width="800" height="600" loading="lazy">
+    <div class="about-text">
+      <h2>À propos</h2>
+      <!-- À REMPLIR : bio -->
+      <p>Octave Brand compose la musique, construit les instruments en Lego et a développé SOFTBODY de bout en bout, de la première note à la dernière ligne de code.</p>
+      <p>Disponible pour de la musique de jeu vidéo, des projets artistiques et du live.</p>
+      <!-- À REMPLIR : adresse de contact -->
+      <a class="btn" href="mailto:CONTACT@EXEMPLE.FR">Contact</a>
+    </div>
+  </section>
+
+</main>
+
+<footer class="footer">
+  <a href="jouer/" data-play>Jouer</a>
+  <a href="https://BANDCAMP.bandcamp.com" target="_blank" rel="noopener">Bandcamp</a>
+  <a href="https://instagram.com/HANDLE" target="_blank" rel="noopener">Instagram</a>
+  <!-- À REMPLIR : chaîne YouTube -->
+  <a href="https://youtube.com/@HANDLE" target="_blank" rel="noopener">YouTube</a>
+</footer>
+
+<script src="spiral.js"></script>
+<script src="mobile.js"></script>
+</body>
+</html>

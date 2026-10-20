@@ -5,7 +5,6 @@ import { getPlayer, setCamPhi, resetCamPhi, setPhiRangeOverride, setCamDistOverr
 import * as pacte from '../minigames/pacte.js';
 import * as race  from '../minigames/race.js';
 import { triggerMonologue, clearAmbientPool } from '../monologue.js';
-import { spawnPriest, removePriest } from '../priest.js';
 import { initSonar, disposeSonar, addSonarTextNodes } from '../minigames/sonar.js';
 import { makeMonolith, removeVestige } from '../vestiges.js';
 import { makeDirector } from '../director.js';
@@ -14,23 +13,24 @@ import { addBoxCollider, clearColliders } from '../collision.js';
 import { lockDayTime, unlockDayTime, CYCLE } from '../sky.js';
 import { setPortalsVisible, setPortalsBlocked, refreshPortalLocks } from '../portals.js';
 import { createHudSlot, removeHudSlot } from '../minigames/index.js';
+import { initSortie, updateSortie, finishSortie, disposeSortie } from '../minigames/sortie.js';
 import { upgrades, unlockLevel } from '../idle.js';
 import { DIALOGUES, MONOLOGUES, VESTIGES, SONAR_NODES, SONAR_FIXED, SONAR_COMPLETION } from '../dialogues.js';
 import { getLastMainLevel, currentLevel } from '../levelManager.js';
 import { save } from '../saveManager.js';
+import { LV, storyNext } from '../levelIds.js';
 
-// Complétion sonar → débloque le portail vers level9 (LEVELS[6]).
+// Complétion sonar → débloque le niveau suivant de l'histoire (STORY_ORDER).
 function _onSonarComplete() {
-  unlockLevel(6);
+  unlockLevel(storyNext(LV.CITY));
   refreshPortalLocks(getLastMainLevel());
   save(currentLevel);
 }
 
-// LEVELS[11] = levels/levelRestaurant.js — un vrai petit bâtiment-vitrine dans
+// LV.RESTAURANT = levels/levelRestaurant.js — un vrai petit bâtiment-vitrine dans
 // la ville (pas un portail générique), échelle humaine pour trancher avec les
 // tours, proche du spawn pour être facile à trouver. Zone réservée avant le
 // placement des tours/blocs pour ne pas être noyée dedans.
-const RESTAURANT_INDEX = 10;
 const RESTAURANT_POS   = { x: 10, z: -26 };
 
 // "Minijeu" vue de haut — pas un niveau à part : l'Hôte du restaurant appelle
@@ -38,7 +38,8 @@ const RESTAURANT_POS   = { x: 10, z: -26 };
 // caméra basculée quasi à la verticale (léger angle gardé pour lire la
 // perspective, façon GTA1/2 moderne). Le flag est consommé une seule fois par
 // load() — la navigation normale (portails, points de niveau) garde la
-// caméra habituelle.
+// caméra habituelle. La ville s'y défend : créatures à abattre au rail
+// shooter (minigames/sortie.js).
 const GTA_DURATION = 60;
 let _gtaViewPending = false;
 let _gtaViewActive  = false;
@@ -76,9 +77,7 @@ let _droidNPC        = null;
 let _director        = null;
 let _jukebox         = null;
 let _droidBrotherNPC = null;
-let _priestNPC       = null;
 let _monolithNPC2    = null;
-let _priestTimer     = null;
 let _restaurantDoorNPC       = null;
 let _redBallNPC              = null;
 let _unregisterRestaurantZone = null;
@@ -630,7 +629,7 @@ function makeRestaurantBuilding(cx, cz) {
     mesh: anchor, name: 'Entrée du restaurant', beltGroup, buildingGroup: g,
     lines: [], lineIndex: 0, type: 'immobile', visible: true, gameModule: null,
     raceState: null, pacteState: null,
-    customOpen: () => { window._loadLevel(RESTAURANT_INDEX); },
+    customOpen: () => { window._loadLevel(LV.RESTAURANT); },
   };
   npcs.push(npc);
   return npc;
@@ -662,6 +661,7 @@ function buildPerimeterRing(innerR, outerR, count) {
 // ── LOAD ──────────────────────────────────────────────────────────────────────
 export function load(_scene) {
   triggerMonologue(MONOLOGUES.l5_arrival, 'l5_arrival');
+  triggerMonologue(MONOLOGUES.l9_arrival, 'l9_arrival'); // ex-island : trop tôt depuis qu'island est 3e dans l'histoire
 
   if (_gtaViewPending) {
     _gtaViewPending = false;
@@ -680,16 +680,18 @@ export function load(_scene) {
   initSonar({
     heightFn: H5,
     color: 0xFF44DD,
+    hardcore: 'sonar-hardcore-city',
+    pitch: [-1.63, -1.63, -6.01], // pings sur E (city.mp3 en E mineur)
     nodes: [
-      { x:  32, z: -18, text: SONAR_FIXED.level5[0], reward: 1200 },
-      { x: -28, z:  30, text: SONAR_FIXED.level5[1], reward: 1200 },
-      { x:  15, z: -45, text: SONAR_FIXED.level5[2], reward: 1200 },
-      { x: -40, z:  12, text: SONAR_FIXED.level5[3], reward: 1200 },
+      { x:  32, z: -18, text: SONAR_FIXED.city[0], reward: 1200 },
+      { x: -28, z:  30, text: SONAR_FIXED.city[1], reward: 1200 },
+      { x:  15, z: -45, text: SONAR_FIXED.city[2], reward: 1200 },
+      { x: -40, z:  12, text: SONAR_FIXED.city[3], reward: 1200 },
     ],
-    completion: { text: SONAR_COMPLETION.level5, reward: 1200 },
+    completion: { text: SONAR_COMPLETION.city, reward: 1200 },
     onComplete: _onSonarComplete,
   });
-  addSonarTextNodes(SONAR_NODES.level5);
+  addSonarTextNodes(SONAR_NODES.city);
   _monolithNPC2 = makeMonolith(-18, 22, H5, VESTIGES.l5_monolith_2);
   lockDayTime(DUSK_TIME);
 
@@ -765,9 +767,6 @@ export function load(_scene) {
 
   _droidNPC = makeDroid(-18, -20);
 
-  const _priestDelay = 30000 + Math.random() * 60000;
-  _priestTimer = setTimeout(() => { _priestNPC = spawnPriest(4, H5); }, _priestDelay);
-
   // Frère sur le toit plat le plus haut (sans extension pour qu'il soit visible)
   if (_buildingRoofs.length > 0) {
     const clean = _buildingRoofs.filter(b => !b.hasExtension);
@@ -777,18 +776,22 @@ export function load(_scene) {
     const bz = (tallest.minZ + tallest.maxZ) / 2;
     _droidBrotherNPC = makeDroidBrother(bx, tallest.roofY, bz);
   }
-  _director = makeDirector(0);
-  _jukebox  = makeJukebox(5);
+  _director = makeDirector(0, { near: true });
+  _jukebox  = makeJukebox(5, { far: true });
   _restaurantDoorNPC = makeRestaurantBuilding(RESTAURANT_POS.x, RESTAURANT_POS.z);
 
   let rbx, rbz, rbTries = 0;
   do { rbx = rr(-64, 64); rbz = rr(-64, 64); rbTries++; } while (!isFreeSpot(rbx, rbz, 8) && rbTries < 20);
   _redBallNPC = makeRedBall(rbx, rbz, 5);
+
+  // Après les bâtiments : la sortie lit heightFn pour ne pas faire naître de créature dans un mur.
+  if (_gtaViewActive) initSortie({ heightFn, duration: GTA_DURATION });
 }
 
 // ── UNLOAD ────────────────────────────────────────────────────────────────────
 export function unload(_scene) {
   clearAmbientPool();
+  disposeSortie();
   if (_gtaViewActive) {
     _gtaViewActive = false;
     resetCamPhi();
@@ -799,9 +802,6 @@ export function unload(_scene) {
     _vortexTime = null;
   }
   disposeSonar();
-  clearTimeout(_priestTimer);
-  removePriest(_priestNPC);
-  _priestNPC = null;
   unlockDayTime();
   clearColliders();
   if (_origTerrainMat) { terrainMesh_.material = _origTerrainMat; _origTerrainMat = null; }
@@ -858,7 +858,8 @@ export function animateCity(dt, now) {
     _gtaTimer -= dt;
     const timerEl = document.getElementById('mg-gta-timer');
     if (timerEl) timerEl.textContent = Math.max(0, _gtaTimer).toFixed(1);
-    if (_gtaTimer <= 0) window._loadLevel(RESTAURANT_INDEX);
+    if (updateSortie(dt)) { window._loadLevel(LV.RESTAURANT); return; }
+    if (_gtaTimer <= 0) { finishSortie(); window._loadLevel(LV.RESTAURANT); }
   }
 }
 
@@ -874,7 +875,7 @@ export function updateRestaurantDoor(dt, playerPos) {
   const dz = playerPos.z - _restaurantDoorNPC.mesh.position.z;
   if (Math.sqrt(dx * dx + dz * dz) < 2.0) {
     _restaurantCooldown = 2;
-    window._loadLevel(RESTAURANT_INDEX);
+    window._loadLevel(LV.RESTAURANT);
   }
 }
 

@@ -1,5 +1,5 @@
 export const track = {
-  file: '/audio/level6.mp3',
+  file: '/audio/desert.mp3',
   bpmBeats: [],
   cues: [],
 };

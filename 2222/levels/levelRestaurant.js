@@ -5,15 +5,15 @@ import { makePortal } from '../objects.js';
 import { triggerMonologue, clearAmbientPool } from '../monologue.js';
 import { sun, ambLight, hemiLight, sunDisc, sunHalo, clouds, skyMat } from '../sky.js';
 import { setJumpBlocked, setOnJumpBlocked, getPlayer } from '../player.js';
-import { enterGtaView } from './level5.js';
+import { enterGtaView } from './city.js';
 import { DIALOGUES, MONOLOGUES, MISC } from '../dialogues.js';
+import { LV } from '../levelIds.js';
 
-// LEVELS[11] = ce fichier. LEVELS[5] = level5.js (ville, point d'entrée — porte
-// posée là-bas, et destination de l'Hôte : pas un niveau séparé, juste level5
-// rechargé avec la caméra basculée en vue de dessus, cf level5.js/enterGtaView).
-const CITY_INDEX = 5;
+// LV.RESTAURANT = ce fichier. LV.CITY = city.js (ville, point d'entrée — porte
+// posée là-bas, et destination de l'Hôte : pas un niveau séparé, juste city
+// rechargé avec la caméra basculée en vue de dessus, cf city.js/enterGtaView).
 
-// Teinte ambre — même accent que la façade dans level5.js, contraste chaud
+// Teinte ambre — même accent que la façade dans city.js, contraste chaud
 // volontaire sur la salle bleu-violette (bars). Néons bleu/violet pour
 // l'éclairage d'ambiance (lampadaires, cf buildNeonLamp) — teinte pâle pour la
 // PointLight elle-même (plus de luminance perçue qu'un bleu/violet saturé),
@@ -260,7 +260,7 @@ const LAMP_POSITIONS = [
   { x: -10, z:   0, col: NEON_BLUE,   lightCol: null,              light: false },
 ];
 
-// Murs d'enceinte — même principe que buildMountainRing (level3.js/level5.js) :
+// Murs d'enceinte — même principe que buildMountainRing (mountains.js/city.js) :
 // une bande qui referme le niveau sur son pourtour, adaptée à un plan carré
 // plutôt que polaire. Pas un papier peint (motif qui se répète) mais un shader
 // procédural — un seul environnement de vagues qui enveloppe les 4 murs,
@@ -526,7 +526,7 @@ function makeHost(x, z) {
         ${`<button id="h-close" style="${_GHOST}">Rester</button>`}
       </div>
     `, null);
-    document.getElementById('h-city').addEventListener('click', () => { closeDialogue(); enterGtaView(); window._loadLevel(CITY_INDEX); });
+    document.getElementById('h-city').addEventListener('click', () => { closeDialogue(); enterGtaView(); window._loadLevel(LV.CITY); });
     document.getElementById('h-close').addEventListener('click', closeDialogue);
   }
 
@@ -546,7 +546,7 @@ function makeExitDoor(x, z) {
     mesh: group, name: 'Sortie',
     lines: [], lineIndex: 0, type: 'immobile', visible: true, gameModule: null,
     raceState: null, pacteState: null,
-    customOpen: () => { window._loadLevel(CITY_INDEX); },
+    customOpen: () => { window._loadLevel(LV.CITY); },
   };
   npcs.push(npc);
   return npc;
@@ -558,7 +558,7 @@ export function load(_scene) {
 
   // Ce niveau est exclu du cycle jour/nuit (main.js) — sinon updateDayNight()
   // réécrase fog/lumières à chaque frame et notre ambiance ne tient jamais.
-  // Contrôle manuel complet, façon levelAntenna.js/level8.js.
+  // Contrôle manuel complet, façon levelAntenna.js/cave.js.
   // L'ambiant (AmbientLight) éclaire chaque surface de façon identique quelle
   // que soit sa normale : poussé trop haut, il écrase le dégradé de l'ombrage
   // et "aplatit" tout — gardé bas, en simple fill. Le sun (directionnel) porte
@@ -582,7 +582,7 @@ export function load(_scene) {
   renderer.setClearColor(0x2E1E4E, 1);
 
   // Terrain partagé (world.js) caché — il porte de vrais reliefs (collines),
-  // incompatibles avec cet intérieur plat. Même pattern que level5.js/level9.js.
+  // incompatibles avec cet intérieur plat. Même pattern que city.js/island.js.
   _origTerrainMat       = terrainMesh_.material;
   terrainMesh_.material = new THREE.MeshBasicMaterial({ visible: false });
 
@@ -664,9 +664,9 @@ export function animate(dt, now) {
   }
 
   // Sortie au contact, comme les vrais portails (portals.js) — pas besoin de
-  // E. makePortal n'a aucun collider (cf level5.js), donc une simple distance
+  // E. makePortal n'a aucun collider (cf city.js), donc une simple distance
   // au centre suffit ici, pas besoin d'un anchor décalé comme pour la porte du
-  // restaurant dans level5.js.
+  // restaurant dans city.js.
   if (_exitDoor) {
     if (_exitCooldown > 0) {
       _exitCooldown -= dt;
@@ -676,7 +676,7 @@ export function animate(dt, now) {
       const dz = p.z - _exitDoor.mesh.position.z;
       if (Math.sqrt(dx * dx + dz * dz) < 2) {
         _exitCooldown = 2;
-        window._loadLevel(CITY_INDEX);
+        window._loadLevel(LV.CITY);
       }
     }
   }

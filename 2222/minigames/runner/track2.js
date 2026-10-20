@@ -2,6 +2,14 @@ import * as THREE from 'three';
 import { scene } from '../../world.js';
 import { makeTemple } from '../../objects.js';
 import { buildPath, buildForestPts } from './path.js';
+import { cueManager } from '../../audio/CueManager.js';
+
+// Continuous 2 (30/09) : intensité de base des lumières, pulsée sur le beat
+// réel dans updateTrack2Beat() — équivalent forêt du glow des bords néon
+// (pas d'arêtes lumineuses ici, donc on fait "respirer" l'éclairage propre
+// du circuit à la place).
+const _AMB_BASE = 1.4, _SUN_BASE = 1.6;
+let _ambLight2 = null, _sunLight2 = null;
 
 export const ROAD_W2    = 12;
 export const ROAD_HALF2 = ROAD_W2 / 2 - 0.7;
@@ -469,9 +477,9 @@ export function initTrack2() {
 
   _buildTerrain();
 
-  const amb = new THREE.AmbientLight(0x3A2808, 1.4); scene.add(amb); _objs.push(amb);
-  const sun = new THREE.DirectionalLight(0xFFCC66, 1.6);
-  sun.position.set(8, 12, -20); scene.add(sun); _objs.push(sun);
+  _ambLight2 = new THREE.AmbientLight(0x3A2808, _AMB_BASE); scene.add(_ambLight2); _objs.push(_ambLight2);
+  _sunLight2 = new THREE.DirectionalLight(0xFFCC66, _SUN_BASE);
+  _sunLight2.position.set(8, 12, -20); scene.add(_sunLight2); _objs.push(_sunLight2);
 
   _buildTrees(circuitPath2);
   _buildTemples(circuitPath2);
@@ -480,6 +488,15 @@ export function initTrack2() {
   _buildFerns(circuitPath2);
   _buildFlowers(circuitPath2);
   _inScene = true;
+}
+
+// Continuous 2 : appelé depuis animateRunner (circuit Forêt uniquement) —
+// pulse l'intensité des lumières du circuit sur le beat réel du morceau.
+export function updateTrack2Beat() {
+  if (!_ambLight2 || !cueManager.isBeatCalibrated()) return;
+  const beat = Math.pow(1 - cueManager.getBeatPhase(), 3);
+  _ambLight2.intensity = _AMB_BASE * (1 + beat * 0.35);
+  _sunLight2.intensity = _SUN_BASE * (1 + beat * 0.35);
 }
 
 export function disposeTrack2() {

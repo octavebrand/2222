@@ -1,8 +1,8 @@
 import { getPlayer, setCamPhi, getCamPhi, setPhiRangeOverride, setCamDistOverride,
-         setJumpBlocked, setPlayerFrozen } from '../../player.js';
-import { isShopOpen, showFlash, addDataFlat } from '../../idle.js';
+         setJumpBlocked, setPlayerFrozen, isGamepadMenuActive, addCameraShake } from '../../player.js';
+import { isShopOpen, addDataFlat } from '../../idle.js';
 import { playSfx, playSfxAt, playSfxAtDelayed, setListenerPosition } from '../../audio/sfx.js';
-import { isAntennaOverlayOpen } from '../../antenna.js';
+import { isAntennaOverlayOpen, openObservatoryMenu } from '../../antenna.js';
 import { setPortalsBlocked, setReturnPortalVisible } from '../../portals.js';
 import { setPlazaSeamColor, setPlazaGroundColor, setPlazaVortex,
          setStarsColor, setSkyOverride, setPlanetsVisible, setPlanetsWireframe, setBlackHoleVisible,
@@ -14,6 +14,9 @@ import {
   waveCount, routeCount, baseMaxHP, startSignal,
   waveEnemyHP, dataReward, waveGroups, ENEMY_DEFS,
   getVeilleeRank, setVeilleeRank, markEnemySeen, getZone,
+  victoryStars, recordVictory, unlockedBranches,
+  ABILITY_DEFS, abilityStats, getAbilityLevel, getLoadout,
+  BOSS, grantFragments, recordWave, STAR_TIERS, COMBAT_SPEED,
 } from './defs.js';
 import * as board   from './board.js';
 import * as enemies from './enemies.js';
@@ -21,12 +24,17 @@ import * as towers  from './towers.js';
 import * as hud     from './hud.js';
 import * as sonar   from './sonar.js';
 import * as loot    from './loot.js';
+import * as fx      from './fx.js';
 
 export { TOWER_DEFS } from './towers.js';         // antenna.js n'a qu'un module à connaître
 export { getVeilleeRank, setVeilleeRank } from './defs.js'; // pour saveManager.js
 export { waveCount, routeCount } from './defs.js'; // aperçu de difficulté dans le menu de sélection (antenna.js)
 export { hasSeenEnemy, getSeenEnemies, setSeenEnemies, ENEMY_DEFS } from './defs.js';
-export { getZone, ZONES } from './defs.js'; // case « Ennemis » (antenna.js)
+export { getZone, ZONES, isChallengeRank } from './defs.js'; // case « Ennemis », épreuves (antenna.js)
+export { getFragments, getBestStars, isBranchUnlocked, tryUnlockBranch, BRANCH_PRICE,
+         getBestWave, starGoal } from './defs.js'; // menus Voies et rangs (antenna.js)
+export { ABILITY_DEFS, ABILITY_MAX_LEVEL, abilityStats, getAbilityLevel, abilityUpgradePrice, tryUpgradeAbility,
+         getSlots, nextSlotPrice, tryBuySlot, getLoadout, toggleEquip } from './defs.js'; // menu Capacités (antenna.js)
 
 const ANNOUNCE_LEAD = 1.6; // préavis de la porte avant qu'elle lâche un ennemi
 
@@ -41,7 +49,7 @@ const PAUSE_HOLD = 0.22; // secondes avant qu'un appui devienne une pause
 const OVERVIEW_KEY   = 'KeyC';
 const OVERVIEW_PHI   = 1.15;
 const OVERVIEW_RANGE = [1.05, 1.25];
-const OVERVIEW_DIST  = 30;
+const OVERVIEW_DIST  = 38; // suit le rayon de la plaza (levelAntenna.js bound)
 
 // Couleur des lignes de la plaza par tiers de partie : la tension se lit au sol,
 // sans rien ajouter au HUD. Jamais de rouge ni de rose — ce sont les teintes des
@@ -67,6 +75,7 @@ let _schedule = [];        // [{ at, hp, route, spawned }]
 let _waveTime = 0;
 let _breakLeft = 0;
 let _signal   = 0;
+let _shownSignal = 0;      // ce qu'affiche le HUD : rattrape _signal en quelques frames (compteur qui défile)
 let _baseHP   = 0;
 let _baseMax  = 0;
 let _waveEarned = 0;       // signal gagné dans la vague courante, pour le bonus base intacte
@@ -76,6 +85,20 @@ let _sensorTick = 0;       // accumulateur du tic sonore des Capteurs, remis à 
 let _spaceHeld  = -1;      // durée de l'appui en cours sur espace, -1 = relâché
 let _holdPause  = false;
 
+// ── CAPACITÉS ────────────────────────────────────────────────────────────────
+// Touches par position PHYSIQUE (e.code), pas par caractère : sur AZERTY la
+// rangée du haut donne &é"' sans Maj, sur QWERTY 1234 — c'est la même touche
+// dans les deux cas. Le pavé numérique double la rangée quand il existe.
+const ABILITY_KEYS = { Digit1: 0, Digit2: 1, Digit3: 2, Digit4: 3,
+                       Numpad1: 0, Numpad2: 1, Numpad3: 2, Numpad4: 3 };
+let _abilities    = []; // [{ def, st, left }] — loadout figé au lancement de la partie
+let _cashflowLeft = 0;
+let _cashflowMult = 1;
+// Fragments ramassés sur les boss pendant la partie : versés seulement si
+// l'observatoire tient — une défaite ne rapporte jamais rien.
+let _fragmentsLooted = 0;
+let _kills = 0, _bossKills = 0; // bilan affiché à l'écran de fin
+
 export function isVeilleeMode() { return _veilleeMode; }
 
 // Les libellés lisibles vivent dans dialogues.js, pas dans defs.js.
@@ -83,7 +106,7 @@ export function towerLabel(def) { return VEILLEE.towerLabel[def.id] ?? def.id; }
 export function getSignal()     { return _signal; }
 
 // Un menu ouvert met la partie en pause : rien ne doit avancer dans le dos du joueur.
-function _paused() { return _holdPause || isShopOpen || isAntennaOverlayOpen() || hud.isBranchChoiceOpen(); }
+function _paused() { return _holdPause || isShopOpen || isAntennaOverlayOpen() || hud.isBranchChoiceOpen() || hud.isEndScreenOpen(); }
 
 function _setHoldPause(on) {
   if (_holdPause === on) return;
@@ -124,7 +147,8 @@ function _applyZone(rank) {
 }
 
 function _refreshHud() {
-  hud.setStatus(VEILLEE.statusHud(_signal, _waveIndex, waveCount(_rank), _baseHP, _baseMax));
+  hud.setStatus(VEILLEE.statusHud(Math.round(_shownSignal), _waveIndex, waveCount(_rank), _baseHP, _baseMax));
+  board.setBaseHP(_baseHP);
 }
 
 // rank : par défaut le rang courant (la progression), mais antenna.js permet
@@ -141,8 +165,12 @@ export function enterVeillee(rank = getVeilleeRank()) {
   // ce qui rend leur mémorisation possible. Ils ne sont jamais affichés.
   _routes   = generateRoutes(board.getHub(), routeCount(_rank));
   _signal   = startSignal(_rank);
+  _shownSignal = _signal;
   _baseMax  = baseMaxHP(_rank);
   _baseHP   = _baseMax;
+  board.buildBaseRing(_baseMax);
+  fx.warm();
+  fx.clearFx();
   _waveIndex = 0;
   _waveTime = 0;
   _sensorTick = 0;
@@ -155,6 +183,16 @@ export function enterVeillee(rank = getVeilleeRank()) {
   board.setBoardVisible(true);
   hud.showFrame();
   hud.showPrompt(VEILLEE.startPrompt);
+  // Le loadout se choisit hors partie (menu Capacités) : on le fige ici, et
+  // toutes les capacités démarrent prêtes.
+  _abilities = getLoadout().map(id => {
+    const def = ABILITY_DEFS.find(d => d.id === id);
+    return { def, st: abilityStats(def, getAbilityLevel(id)), left: 0 };
+  });
+  _cashflowLeft = 0;
+  _fragmentsLooted = 0;
+  _kills = 0; _bossKills = 0;
+  hud.showAbilityBar(_abilities.map((a, i) => ({ key: i + 1, name: VEILLEE.abilityLabel[a.def.id], color: a.def.color })));
   playSfx('obs-entree');
   setJumpBlocked(true);
   // Le portail de retour de l'antenne est planté entre deux anneaux du
@@ -186,6 +224,12 @@ export function exitVeillee() {
   hud.clearAction();
   hud.clearStatus();
   hud.hideBranchChoice(); // Tab pendant le choix de voie laisserait le panneau ouvert
+  hud.hideAbilityBar();
+  fx.disposeFx(); // recréé à la volée au prochain éclat : rien ne survit au déchargement du niveau
+  board.disposeBaseRing();
+  _abilities    = [];
+  _cashflowLeft = 0;
+  _fragmentsLooted = 0;
   _spaceHeld = -1;
   _setHoldPause(false);
   setJumpBlocked(false);
@@ -212,25 +256,33 @@ export function tryBuyTower(def) {
 function _applyUpgrade(t, price, branch) {
   _signal -= price;
   towers.upgradeTower(t, branch);
-  showFlash(VEILLEE.upgraded(towerLabel(t.def), t.level), true);
+  hud.toast(VEILLEE.upgraded(towerLabel(t.def), t.level), 'gold');
   playSfx('obs-upgrade-ok');
   _refreshHud();
 }
 
 function _tryUpgrade(t) {
-  if (t.level >= TOWER_MAX_LEVEL) { showFlash(VEILLEE.upgradeMaxed(towerLabel(t.def))); playSfx('obs-upgrade-max'); return; }
+  if (t.level >= TOWER_MAX_LEVEL) { hud.toast(VEILLEE.upgradeMaxed(towerLabel(t.def))); playSfx('obs-upgrade-max'); return; }
   const price = upgradePrice(t.def, t.level);
-  if (_signal < price) { showFlash(VEILLEE.notEnough); playSfx('obs-refus'); return; }
+  if (_signal < price) { hud.toast(VEILLEE.notEnough); playSfx('obs-refus'); return; }
 
   // Chaque amélioration rouvre le choix de voie (cf towers.js/needsBranchChoice) —
   // c'est lui qui fait la différence entre deux défenses de même coût, et on
   // peut s'y reprendre à chaque niveau plutôt que se figer une fois pour toutes.
+  // L'arbre s'affiche TOUJOURS en entier : les voies pas encore débloquées en
+  // Fragments (menu Voies) y restent visibles mais grisées. Les cacher faisait
+  // disparaître l'arbre du jeu tant qu'on n'avait rien acheté — on ne savait
+  // plus qu'il existait. Sans aucune voie débloquée, un choix « monter sans
+  // voie » permet quand même d'améliorer.
   if (towers.needsBranchChoice(t)) {
+    const open    = unlockedBranches(t.def);
     const options = t.def.branches.map(id => ({
       id,
       label:  VEILLEE.branchLabel[id],
       effect: VEILLEE.branchEffect[id],
+      locked: !open.includes(id),
     }));
+    if (!open.length) options.push({ id: null, label: VEILLEE.branchNone, effect: VEILLEE.branchNoneEffect });
     hud.showBranchChoice(VEILLEE.branchTitle(towerLabel(t.def)), options,
                          branch => _applyUpgrade(t, price, branch));
     return;
@@ -260,13 +312,18 @@ function _interact() {
 function _updateActionHint() {
   const pos = getPlayer().position;
   if (_heldTower) {
-    hud.setAction(board.freeNodeNear(pos)
+    const node = board.freeNodeNear(pos);
+    hud.setAction(node
       ? VEILLEE.placeHere(towerLabel(_heldTower))
       : VEILLEE.carrying(towerLabel(_heldTower)));
+    // La portée du niveau 1 : c'est ce que la tourelle aura en arrivant.
+    if (node) towers.showRange(node, _heldTower.range, _heldTower.color);
+    else      towers.hideRange();
     return;
   }
   const t = towers.towerNear(pos);
-  if (!t) { hud.clearAction(); return; }
+  if (!t) { hud.clearAction(); towers.hideRange(); return; }
+  towers.showRange(t.mesh.position, towerStats(t.def, t.level, t.branch).range, t.def.color);
   hud.setAction(t.level >= TOWER_MAX_LEVEL
     ? VEILLEE.upgradeMaxed(towerLabel(t.def))
     : VEILLEE.upgradeHere(towerLabel(t.def), t.level, upgradePrice(t.def, t.level)));
@@ -295,7 +352,8 @@ function _startWave() {
       _schedule.push({
         at:      (slot + i) * g.gap * 0.6,
         type:    g.type,
-        hp:      Math.max(1, Math.round(baseHP * def.hpMul)),
+        boss:    !!g.boss,
+        hp:      Math.max(1, Math.round(baseHP * def.hpMul * (g.boss ? BOSS.hpMul : 1))),
         route:    _routes[(slot + i) % _routes.length],
         spawned:  false,
         announced: false,
@@ -313,10 +371,15 @@ function _startWave() {
 function _endWave() {
   // Bonus si la base n'a rien pris : récompense le joueur qui tient vraiment sa
   // ligne, plutôt que celui qui laisse filtrer en comptant sur ses PV.
+  let bonus = 0;
   if (_waveLeaks === 0 && _waveEarned > 0) {
-    _signal += Math.round(_waveEarned * ECONOMY.intactBonus);
+    bonus = Math.round(_waveEarned * ECONOMY.intactBonus);
+    _signal += bonus;
   }
   if (_waveIndex >= waveCount(_rank)) { _endParty('victory'); return; }
+  hud.toast(VEILLEE.waveCleared(_waveIndex), 'gold');
+  if (bonus > 0) hud.toast(VEILLEE.intactBonus(bonus), 'gold');
+  playSfx('obs-vague-tenue');
   _phase     = 'break';
   _breakLeft = ECONOMY.waveBreak;
   _refreshHud();
@@ -330,17 +393,160 @@ function _endParty(result) {
   if (result === 'victory') {
     const gain = dataReward(_rank, _signal);
     addDataFlat(gain);
+    const stars = victoryStars(_baseHP, _baseMax);
+    const { fragments, bonus } = recordVictory(_rank, stars);
+    grantFragments(_fragmentsLooted);
     // La progression n'avance que si c'est le rang courant qui vient d'être
     // battu — rejouer un rang déjà tenu (menu de sélection, antenna.js) est
     // gratuit pour s'entraîner, ni avance ni recule la difficulté.
     if (_rank === getVeilleeRank()) setVeilleeRank(_rank + 1);
-    hud.showPrompt(VEILLEE.victory(gain, getVeilleeRank()));
     playSfx('obs-victoire');
+    _scheduleEndScreen({ win: true, stars, fragments, bonus, data: gain });
   } else {
-    hud.showPrompt(VEILLEE.defeat);
     playSfx('obs-defaite');
+    _scheduleEndScreen({ win: false });
   }
   _refreshHud();
+}
+
+// Recommence le MÊME rang sans repasser par l'antenne : exit puis enter remettent
+// à zéro tourelles, signal, PV, capacités et décor — comme un lancement neuf.
+function _restart(rank) {
+  exitVeillee();
+  enterVeillee(rank);
+}
+
+function _scheduleEndScreen(r) {
+  const rank = _rank, total = waveCount(rank);
+  const wave = r.win ? total : _waveIndex;
+  const prevBest = recordWave(rank, wave);
+  const S = VEILLEE.endStats;
+  const stats = [
+    [S.wave, `${wave}/${total}`],
+    [S.kills, _kills],
+    [S.hp, `${_baseHP}/${_baseMax}`],
+    ..._bossKills ? [[S.boss, _bossKills]] : [],
+    [S.signal, Math.round(_signal)],
+  ];
+  const rewards = [];
+  let note;
+  if (r.win) {
+    if (r.fragments > 0)        rewards.push({ label: VEILLEE.endFragments, value: r.fragments });
+    if (r.bonus > 0)            rewards.push({ label: VEILLEE.endBonus, value: r.bonus });
+    if (_fragmentsLooted > 0)   rewards.push({ label: VEILLEE.endLooted, value: _fragmentsLooted });
+    if (r.data > 0)             rewards.push({ label: VEILLEE.endData, value: r.data });
+    note = r.fragments === 0 && r.bonus === 0 ? VEILLEE.endAlreadyBest : '';
+  } else {
+    const rec = wave > prevBest && prevBest > 0 ? ` · <span class="ve-record">${VEILLEE.endNewRecord}</span>`
+              : prevBest ? ` · ${VEILLEE.endRecord(prevBest)}` : '';
+    note = VEILLEE.endNoReward + rec;
+  }
+  const next = r.win && rank + 1 <= getVeilleeRank() ? rank + 1 : null;
+  setTimeout(() => {
+    // Quitté entre-temps (Tab) : rien à afficher.
+    if (!_veilleeMode || _phase !== 'over') return;
+    hud.showEndScreen({
+      win: r.win, title: r.win ? VEILLEE.endWin : VEILLEE.endLose,
+      rankLabel: VEILLEE.rankLabel(rank), stars: r.stars ?? 0,
+      caption: VEILLEE.endStarsCaption(Math.round(STAR_TIERS[0].minHP * 100), Math.round(STAR_TIERS[1].minHP * 100)),
+      stats, rewards, note,
+      next, replayLabel: VEILLEE.endReplay(rank), nextLabel: next ? VEILLEE.endNext(next) : '', menuLabel: VEILLEE.endMenu,
+      // Menu : on quitte la partie et on rouvre le menu de l'Observatoire — c'est
+      // là qu'on dépense ses Fragments (voies, capacités) avant de relancer.
+      onReplay: () => _restart(rank), onNext: () => _restart(next),
+      onMenu: () => { exitVeillee(); openObservatoryMenu(); },
+    });
+  }, r.win ? 1300 : 1600);
+}
+
+// Toute mort d'ennemi passe par ici, qu'elle vienne d'une tourelle ou de la
+// capacité impulse — même son, même loot, même scission de l'Écho, même gain.
+function _onKill(e) {
+  _kills++; if (e.boss) _bossKills++;
+  playSfxAt('obs-mort', e.x, e.z);
+  enemies.splitOnDeath(e); // l'Écho laisse deux fragments là où il tombe
+  // Layers en plus du son de mort générique, pas à sa place : l'Écho qui se
+  // scinde et le bouclier du Porteur qui tombe sont des événements distincts
+  // de « cet ennemi est mort », qui se produisent au même instant. Décalés
+  // de quelques dizaines de ms pour se lire comme une suite plutôt que comme
+  // un seul bruit confus — sans ça la mort et le loot partaient pile ensemble.
+  if (e.def.split && !e.isFragment) playSfxAtDelayed('obs-echo-scission', e.x, e.z, 120);
+  if (e.def.shield) playSfxAtDelayed('obs-bouclier-chute', e.x, e.z, 120);
+  if (loot.maybeDrop(e.x, e.z, e.def.alwaysDrops)) playSfxAtDelayed('obs-loot-drop', e.x, e.z, 160);
+  if (e.boss && Math.random() < BOSS.fragmentChance) {
+    loot.dropFragment(e.x, e.z);
+    playSfxAtDelayed('obs-fragment-drop', e.x, e.z, 220);
+  }
+  // cashflow : TOUS les ennemis tués pendant l'effet rapportent double, où
+  // qu'ils meurent — pas seulement autour du joueur.
+  const gain = enemyReward(e.maxHP ?? 0, _rank) * (_cashflowLeft > 0 ? _cashflowMult : 1);
+  _signal     += gain;
+  _waveEarned += gain;
+  // Retour visuel : éclats de la couleur de l'ennemi, et le gain là où il tombe.
+  // Un boss éclate en grand et fait trembler l'écran ; cashflow grossit le chiffre.
+  fx.burst(e.x, e.z, e.def.core, e.boss ? 34 : 7, e.boss ? 7 : 4, e.boss ? 0.3 : 0.13, e.boss ? 0.9 : 0.55);
+  if (e.boss) addCameraShake(0.7);
+  const sp = fx.screenPos(e.x, 1.2 * (e.scale ?? 1), e.z);
+  if (sp.visible && gain > 0) hud.floatText(`+${gain}`, sp.x, sp.y, e.boss || _cashflowLeft > 0);
+  _refreshHud();
+}
+
+// La recharge tourne en permanence (répits compris), seulement suspendue par
+// la pause — comme tout le reste de la partie.
+// Barre de vie des boss : une seule barre, cumulée s'il y en a plusieurs.
+function _updateBossBar() {
+  let hp = 0, max = 0, n = 0, type = null;
+  for (const e of enemies.getEnemies()) {
+    if (!e.boss || !e.alive) continue;
+    hp += Math.max(0, e.hp); max += e.maxHP; n++; type ??= e.type;
+  }
+  if (!n) { hud.hideBossBar(); return; }
+  hud.updateBossBar(VEILLEE.bossBarName(n, VEILLEE.enemyLabel[type]), hp / max);
+}
+
+function _tickAbilities(dt) {
+  for (const a of _abilities) if (a.left > 0) a.left = Math.max(0, a.left - dt);
+  if (_cashflowLeft > 0) _cashflowLeft -= dt;
+  hud.updateAbilityBar(_abilities.map(a => ({ left: a.left, max: a.st.cooldown })));
+}
+
+function _enemiesWithin(pos, radius) {
+  const r2 = radius * radius;
+  return enemies.getEnemies().filter(e => {
+    if (!e.alive) return false;
+    const dx = e.x - pos.x, dz = e.z - pos.z;
+    return dx * dx + dz * dz <= r2;
+  });
+}
+
+function _castAbility(slot) {
+  const a = _abilities[slot];
+  if (!a || _phase === 'over') return;
+  const name = VEILLEE.abilityLabel[a.def.id];
+  // Même refus que « signal insuffisant » : même famille de sens, pas de son de plus.
+  if (a.left > 0) { hud.toast(VEILLEE.abilityRecharging(name, a.left)); playSfx('obs-refus'); return; }
+  a.left = a.st.cooldown;
+  const pos = getPlayer().position;
+  const st  = a.st;
+
+  if (a.def.id === 'impulse') {
+    const dmg = st.damage * waveEnemyHP(_rank, Math.max(1, _waveIndex));
+    for (const e of _enemiesWithin(pos, st.radius)) {
+      e.hp -= dmg * (1 - (e.shielded ?? 0)); // le bouclier du Porteur protège aussi de l'onde
+      e.flash = 0.18;
+      if (e.hp <= 0) { e.alive = false; _onKill(e); }
+    }
+  } else if (a.def.id === 'freeze') {
+    for (const e of _enemiesWithin(pos, st.radius)) enemies.freezeEnemy(e, st.duration);
+  } else if (a.def.id === 'overclock') {
+    towers.overclockTowers(pos, st.radius, st.boost, st.duration);
+  } else if (a.def.id === 'cashflow') {
+    _cashflowLeft = st.duration;
+    _cashflowMult = st.mult;
+    hud.toast(VEILLEE.cashflowOn(st.duration), 'gold');
+  }
+  if (st.radius > 0) towers.flashRing(pos, st.radius, a.def.color);
+  playSfx(`obs-${a.def.id}`);
 }
 
 // La caméra orbite autour du joueur : lui rendre son angle exact évite de lui
@@ -364,9 +570,9 @@ function _setOverview(on) {
 function _triggerSonar() {
   const drawn = sonar.trigger(_routes, getPlayer().position);
   // « en recharge » réutilise le refus des tourelles : même famille de sens.
-  if (drawn < 0) { showFlash(VEILLEE.sonarRecharging(sonar.cooldownLeft())); playSfx('obs-refus'); return; }
+  if (drawn < 0) { hud.toast(VEILLEE.sonarRecharging(sonar.cooldownLeft())); playSfx('obs-refus'); return; }
   playSfx('obs-sonar-emission'); // la pulsion part du joueur, qu'elle révèle ou non quelque chose
-  if (drawn === 0) showFlash(VEILLEE.sonarNothing);
+  if (drawn === 0) hud.toast(VEILLEE.sonarNothing);
 }
 
 window.addEventListener('keyup', e => {
@@ -387,26 +593,73 @@ window.addEventListener('keyup', e => {
 window.addEventListener('keydown', e => {
   if (e.code === OVERVIEW_KEY && _veilleeMode && !_paused()) { _setOverview(true); return; }
   if (e.repeat || !_veilleeMode || _paused()) return;
+  if (e.code in ABILITY_KEYS) { _castAbility(ABILITY_KEYS[e.code]); return; }
   if (e.code === 'KeyQ') { _triggerSonar(); return; }
   if (e.code === 'Space') { _spaceHeld = 0; return; } // l'action part au relâchement
   if (e.code === 'KeyE') _interact();
 });
 
+// ── MANETTE ──────────────────────────────────────────────────────────────────
+// Les boutons rejouent les touches du clavier plutôt que de dupliquer la
+// logique : Croix = espace (appui bref : lancer/appeler la vague, maintenu :
+// pause — Croix est déjà le saut, bloqué ici), R1 maintenu = vue d'ensemble
+// (C), croix directionnelle = capacités (haut 1, droite 2, bas 3, gauche 4,
+// dans le sens des aiguilles). Rond = E, Triangle = Q et Start = Tab passent
+// déjà par player.js. Un appui qui sert à un menu manette ouvert n'est pas
+// relayé : sinon valider un choix avec Croix lançait aussi la vague.
+const GP_PAD = [
+  { button: 0,  code: 'Space',   hold: true },
+  { button: 5,  code: 'KeyC',    hold: true },
+  { button: 12, code: 'Digit1' },
+  { button: 15, code: 'Digit2' },
+  { button: 13, code: 'Digit3' },
+  { button: 14, code: 'Digit4' },
+];
+const _gpDown = new Map(); // bouton → vrai s'il a été relayé au clavier
+
+function _pollGamepad() {
+  const gp = [...(navigator.getGamepads?.() ?? [])].find(g => g?.connected);
+  if (!gp) return;
+  if (gp.buttons.some(b => b.pressed)) hud.noteGamepadInput(); // la barre de capacités affiche alors les flèches
+  for (const { button, code, hold } of GP_PAD) {
+    const pressed = !!gp.buttons[button]?.pressed;
+    if (pressed && !_gpDown.has(button)) {
+      const relay = !isGamepadMenuActive();
+      _gpDown.set(button, relay);
+      if (relay) window.dispatchEvent(new KeyboardEvent('keydown', { code }));
+    } else if (!pressed && _gpDown.has(button)) {
+      if (_gpDown.get(button) && hold) window.dispatchEvent(new KeyboardEvent('keyup', { code }));
+      _gpDown.delete(button);
+    }
+  }
+}
+
 export function update(dt) {
   if (!_veilleeMode) return;
+  _pollGamepad();
   if (_spaceHeld >= 0) {
     _spaceHeld += dt;
     if (_spaceHeld >= PAUSE_HOLD && _phase !== 'over') _setHoldPause(true);
   }
   if (_paused()) return;
+  _tickAbilities(dt);
+  _updateBossBar();
+  fx.updateFx(dt);
+  board.updateBaseRing(dt);
+  if (_shownSignal !== _signal) {
+    const d = _signal - _shownSignal;
+    _shownSignal = Math.abs(d) < 1 ? _signal : _shownSignal + d * Math.min(1, dt * 9);
+    _refreshHud();
+  }
   const playerPos = getPlayer().position;
   setListenerPosition(playerPos.x, playerPos.z); // pour le volume des sons positionnés
   _updateActionHint();
   sonar.update(dt);
   // Le loot se ramasse hors combat aussi : il reste au sol entre deux vagues.
   loot.updateLoot(dt, playerPos, (kind, value) => {
-    if (kind === 'signal') { _signal += value; showFlash(VEILLEE.lootSignal(value), true); playSfx('obs-loot-signal'); _refreshHud(); }
-    else                   { addDataFlat(value); showFlash(VEILLEE.lootData(value), true); }
+    if (kind === 'signal') { _signal += value; hud.toast(VEILLEE.lootSignal(value), 'gold'); playSfx('obs-loot-signal'); _refreshHud(); }
+    else if (kind === 'fragment') { _fragmentsLooted += value; hud.toast(VEILLEE.lootFragment(_fragmentsLooted), 'gold'); playSfx('obs-loot-fragment'); }
+    else                   { addDataFlat(value); hud.toast(VEILLEE.lootData(value), 'gold'); }
   });
 
   if (_phase === 'break') {
@@ -430,7 +683,8 @@ export function update(dt) {
 
   if (_phase !== 'wave') { board.updateGates(dt); return; }
 
-  _waveTime += dt;
+  const cdt = dt * COMBAT_SPEED;
+  _waveTime += cdt;
 
   // Les drapeaux d'annonce se recalculent à chaque frame — une porte ne clignote
   // que pour l'apparition à venir, jamais après. updateGates() doit passer APRÈS,
@@ -440,7 +694,8 @@ export function update(dt) {
     if (s.spawned) return;
     if (_waveTime >= s.at) {
       s.spawned = true;
-      enemies.spawnEnemy(s.route, s.type, s.hp);
+      enemies.spawnEnemy(s.route, s.type, s.hp, s.boss);
+      if (s.boss) hud.toast(VEILLEE.bossIncoming(VEILLEE.enemyLabel[s.type]), 'boss');
       markEnemySeen(s.type); // débloque sa fiche dans la case « Ennemis » de l'antenne
       playSfxAt('obs-spawn', s.route.points[0].x, s.route.points[0].z);
     } else if (_waveTime >= s.at - ANNOUNCE_LEAD) {
@@ -448,7 +703,7 @@ export function update(dt) {
       if (!s.announced) {
         s.announced = true; // le son, lui, ne part qu'une fois par apparition
         const pos = board.getGatePos(s.route.gateSpoke);
-        if (pos) playSfxAt('obs-porte-annonce', pos.x, pos.z);
+        if (pos) playSfxAt(s.boss ? 'obs-boss-annonce' : 'obs-porte-annonce', pos.x, pos.z);
       }
     }
   });
@@ -461,31 +716,22 @@ export function update(dt) {
   enemies.updateShields();
   towers.applySabotage(enemies.getSaboteurs());
 
-  enemies.updateEnemies(dt, e => {
-    _baseHP = Math.max(0, _baseHP - e.def.damage); // le Bruit coûte trois fois plus cher
+  enemies.updateEnemies(cdt, e => {
+    _baseHP = Math.max(0, _baseHP - e.damage); // le Bruit coûte trois fois plus cher, un boss encore ×3
     _waveLeaks++;
     playSfx('obs-base-touchee');
+    // Plus le coup est lourd (un Bruit = 3, un boss = 9), plus l'écran encaisse.
+    const hit = Math.min(1, e.damage / 6);
+    addCameraShake(0.25 + hit * 0.9);
+    hud.hurtFlash(0.35 + hit * 0.65);
+    board.flashBase();
+    fx.burst(board.getHub().x, board.getHub().z, 0xFF6B5A, 10 + Math.round(hit * 14), 5, 0.16);
     _refreshHud();
     if (_baseHP <= 0) _endParty('defeat');
   });
   if (_phase === 'over') return;
 
-  towers.updateTowers(dt, enemies.getEnemies(), e => {
-    playSfxAt('obs-mort', e.x, e.z);
-    enemies.splitOnDeath(e); // l'Écho laisse deux fragments là où il tombe
-    // Layers en plus du son de mort générique, pas à sa place : l'Écho qui se
-    // scinde et le bouclier du Porteur qui tombe sont des événements distincts
-    // de « cet ennemi est mort », qui se produisent au même instant. Décalés
-    // de quelques dizaines de ms pour se lire comme une suite plutôt que comme
-    // un seul bruit confus — sans ça la mort et le loot partaient pile ensemble.
-    if (e.def.split && !e.isFragment) playSfxAtDelayed('obs-echo-scission', e.x, e.z, 120);
-    if (e.def.shield) playSfxAtDelayed('obs-bouclier-chute', e.x, e.z, 120);
-    if (loot.maybeDrop(e.x, e.z, e.def.alwaysDrops)) playSfxAtDelayed('obs-loot-drop', e.x, e.z, 160);
-    const gain = enemyReward(e.maxHP ?? 0, _rank);
-    _signal     += gain;
-    _waveEarned += gain;
-    _refreshHud();
-  });
+  towers.updateTowers(cdt, enemies.getEnemies(), _onKill);
   enemies.sweepDead();
 
   // Mémoire du sonar : un tronçon devient « connu » dès qu'un ennemi le parcourt.

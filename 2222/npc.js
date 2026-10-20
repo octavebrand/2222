@@ -8,6 +8,7 @@ import { isShopOpen, markSphereLoreSeen } from './idle.js';
 import { closeShop }  from './shop.js';
 import { DIALOGUES, SPHERE_ROUGE_LINES } from './dialogues.js';
 import { playHoverClick, playValidateClick } from './audio/sfx.js';
+import { LV } from './levelIds.js';
 
 // ── DIALOGUE UI ───────────────────────────────────────────────────────────────
 const dialogueEl     = document.getElementById('dialogue');
@@ -142,10 +143,10 @@ export function updateNPCProximity() {
 // Sonde de reconnaissance envoyée avant la reviabilisation du monde, hors service
 // depuis — elle erre de niveau en niveau. levelIndex sélectionne sa réplique
 // (SPHERE_ROUGE_LINES, dialogues.js) et marque son fil narratif comme vu.
-// Le mini-jeu de course-poursuite (race.js) ne se déclenche que sur level4 et
-// level2 (indices 1 et 3 dans LEVELS[], levelManager.js) — ailleurs elle ne fait
+// Le mini-jeu de course-poursuite (race.js) ne se déclenche que sur ocean et
+// space — ailleurs elle ne fait
 // que parler.
-const RACE_ENABLED_LEVELS = [1, 3];
+const RACE_ENABLED_LEVELS = [LV.OCEAN, LV.SPACE];
 export function makeRedBall(x, z, levelIndex) {
   const g       = new THREE.Group();
   const ballMat = new THREE.MeshPhongMaterial({
@@ -175,6 +176,9 @@ export function makeRedBall(x, z, levelIndex) {
   };
   race.init(npc);
   npc.gameModule    = race;
+  // Rencontre comptée dès l'ouverture : onDialogueEnd ne part qu'à la fermeture
+  // automatique, pas quand on ferme avec E (la forêt en dépend : cf. interception).
+  npc.customOpen    = () => { openDialogue(npc); markSphereLoreSeen(levelIndex); };
   npc.onDialogueEnd = () => {
     markSphereLoreSeen(levelIndex);
     if (RACE_ENABLED_LEVELS.includes(levelIndex)) race.start(npc);
@@ -381,11 +385,11 @@ export function makeSeaCreature(x, z) {
   return npc;
 }
 
-// ── MOLLUSQUE (plage, level9) ─────────────────────────────────────────────────
+// ── MOLLUSQUE (plage, island) ─────────────────────────────────────────────────
 // Déteste les mollusques, ignore qu'il en est un lui-même — toute la blague
 // tient dans le dialogue (DIALOGUES.mollusque). wanderBandFn(x,z) optionnel :
 // restreint sa dérive à une zone (ex. la bande de plage du niveau appelant,
-// npc.js n'a pas accès à la heightFn locale de level9 pour le savoir lui-même).
+// npc.js n'a pas accès à la heightFn locale de island pour le savoir lui-même).
 export function makeMollusk(x, z, wanderBandFn = null) {
   const g = new THREE.Group();
 
@@ -565,12 +569,16 @@ export function updateNPCs(dt, now, playerPos) {
     }
 
     if (npc.type === 'wanderer') {
-      npc.nextDirChange -= dt;
+      // Immobile le temps qu'on lui parle (sinon la Sphère rouge repartait en plein dialogue).
+      const talking = dialogueOpen && nearbyNPC === npc;
+      if (!talking) npc.nextDirChange -= dt;
       const dx   = npc.targetX - npc.mesh.position.x;
       const dz   = npc.targetZ - npc.mesh.position.z;
       const dist = Math.sqrt(dx*dx + dz*dz);
 
-      if (dist < 1 || npc.nextDirChange <= 0) {
+      if (talking) {
+        // rien : ni nouveau but, ni déplacement
+      } else if (dist < 1 || npc.nextDirChange <= 0) {
         if (npc.gameModule) npc.gameModule.pickTarget(npc);
         else {
           npc.targetX       = rr(-60, 60);
