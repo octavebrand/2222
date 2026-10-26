@@ -171,7 +171,9 @@ export const VEILLEE = {
   cashflowOn:      s => `cashflow — tout rapporte double pendant ${s.toFixed(0)} s`,
 
   startPrompt:  '{espace} pour commencer',
-  quitHint:     'observatoire · {espace} maintenu pour la pause · quitter ({tab})',
+  quitHint:     'observatoire · {espace} maintenu pour la pause · {vitesse} vitesse · quitter ({tab})',
+  speedOn:      s => s === 1 ? 'vitesse normale' : `vitesse ×${s}`,
+  multiKill:    n => `onde de choc · ${n} abattus`,
   pausePrompt:  'pause',
   breakPrompt:  s => `vague suivante dans ${s.toFixed(0)} · {espace} pour l'appeler`,
   // stars : 1..3 selon les PV restants ; fragments : la différence avec le

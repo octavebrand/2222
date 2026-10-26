@@ -198,7 +198,6 @@ export function updateEnemies(dt, onReach) {
   _enemies.forEach(e => {
     if (!e.alive) return;
 
-    if (e.flash > 0) e.flash -= dt;
     if (e.slowLeft > 0) {
       e.slowLeft -= dt;
       if (e.slowLeft <= 0) e.slowMul = 1;
@@ -230,6 +229,12 @@ export function updateEnemies(dt, onReach) {
     e.roll += step;  // le Bruit roule : rotation proportionnelle au chemin parcouru
     e.heading = Math.atan2(p1.x - p0.x, p1.z - p0.z); // le Saboteur glisse face à sa route
   });
+}
+
+// Le flash d'impact se joue en temps RÉEL : décrémenté dans le temps de jeu, il
+// durerait moins d'une image à ×5 et ne se verrait plus.
+export function tickFlash(dt) {
+  for (const e of _enemies) if (e.flash > 0) e.flash -= dt;
 }
 
 // Compactage en place, puis insertion des fragments en attente. Les tourelles

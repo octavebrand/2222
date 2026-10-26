@@ -4,15 +4,13 @@ import { NODE_REACH } from './board.js';
 import { TOWER_DEFS, TOWER_MAX_LEVEL, upgradePrice, towerStats } from './defs.js';
 import { enemyPos, slowEnemy } from './enemies.js';
 import { playSfx, playSfxAt, startSfxLoop, stopSfxLoop } from '../../audio/sfx.js';
+import * as fx from './fx.js';
 
 // Catalogue, prix et statistiques vivent dans defs.js (module pur, chargé aussi
 // par le simulateur) ; on les ré-exporte pour n'offrir qu'un point d'entrée.
 export { TOWER_DEFS, TOWER_MAX_LEVEL, upgradePrice, towerStats };
 
-const BEAM_LIFE = 0.22;
-
-let _placed = []; // [{ mesh, def, level, branch, cooldown, rings, disabledLeft, boosted }]
-let _beams  = []; // [{ mesh, mat, elapsed }]
+let _placed = []; // [{ mesh, def, level, branch, cooldown, rings, disabledLeft, boosted, spawn, kick, pop, glow }]
 
 export function getTowers() { return _placed; }
 
@@ -21,6 +19,7 @@ export function getTowers() { return _placed; }
 function _buildTower(def) {
   const g   = new THREE.Group();
   const mat = new THREE.MeshPhongMaterial({ color: def.color, emissive: def.color, emissiveIntensity: 0.35, flatShading: true });
+  g.userData.mat = mat; // la lueur de surcadence/amplification pilote son émissif (cf updateVisuals)
 
   const socle = new THREE.Mesh(
     new THREE.CylinderGeometry(0.62, 0.72, 0.4, 10),
@@ -90,12 +89,19 @@ function _refreshLevelRings(t) {
   }
 }
 
+// La tourelle tombe d'une hauteur de 4 sur son nœud (spawn 0 → 1, cf
+// updateVisuals), et ce n'est qu'à l'impact qu'on lance les effets : un achat
+// doit se SENTIR, pas apparaître d'un coup.
+const DROP_HEIGHT = 4, DROP_TIME = 0.42;
+
 export function placeTower(node, def) {
   const mesh = _buildTower(def);
-  mesh.position.set(node.x, 0, node.z);
+  mesh.position.set(node.x, DROP_HEIGHT, node.z);
+  mesh.scale.setScalar(0.55);
   scene.add(mesh);
   const tower = { mesh, def, level: 1, branch: null, cooldown: 0, rings: [],
-                  disabledLeft: 0, boosted: 0, overclockLeft: 0, overclockBoost: 0, kick: 0 };
+                  disabledLeft: 0, boosted: 0, overclockLeft: 0, overclockBoost: 0,
+                  kick: 0, pop: 0, glow: 0, spawn: 0, landed: false };
   _placed.push(tower);
   return tower;
 }
@@ -104,6 +110,8 @@ export function upgradeTower(t, branch = null) {
   t.level++;
   if (branch) t.branch = branch;
   _refreshLevelRings(t);
+  t.pop = 1; // la tourelle gonfle un instant, plus fort qu'au tir
+  fx.levelUp(t.mesh.position.x, t.mesh.position.z, t.def.color);
 }
 
 // Chaque amélioration rouvre le choix de voie, pas seulement la première — on
@@ -154,17 +162,73 @@ export function applySabotage(saboteurs) {
 // rayon, pendant `seconds`. Relancée sur une tourelle déjà surcadencée, elle
 // garde le plus fort des deux effets plutôt que de les cumuler.
 export function overclockTowers(pos, radius, boost, seconds) {
-  const r2 = radius * radius;
+  const r2 = radius * radius, hit = [];
   for (const t of _placed) {
     const dx = pos.x - t.mesh.position.x, dz = pos.z - t.mesh.position.z;
     if (dx * dx + dz * dz > r2) continue;
     t.overclockLeft  = Math.max(t.overclockLeft, seconds);
     t.overclockBoost = Math.max(t.overclockBoost, boost);
+    hit.push(t);
   }
+  return hit; // l'appelant fait étinceler chacune
 }
 
-// Anneau au sol qui montre la portée d'une capacité au moment où elle part.
-export function flashRing(at, radius, color) { _groundRing(at, radius, color); }
+// ── ANIMATIONS (temps réel) ──────────────────────────────────────────────────
+// Appelée chaque frame, hors du combat : la pose se joue aussi pendant un répit,
+// et la lueur doit suivre même sans vague. Retourne le nombre de tourelles qui
+// viennent de toucher le sol (l'appelant y ajoute une secousse d'écran).
+export function updateVisuals(dt) {
+  let landings = 0;
+  for (const t of _placed) {
+    let s = 1;
+    if (!t.landed) {
+      t.spawn = Math.min(1, t.spawn + dt / DROP_TIME);
+      t.mesh.position.y = DROP_HEIGHT * (1 - t.spawn * t.spawn);
+      s = 0.55 + 0.45 * t.spawn;
+      if (t.spawn >= 1) {
+        t.landed = true; t.mesh.position.y = 0; t.pop = 0.8; landings++;
+        fx.landing(t.mesh.position.x, t.mesh.position.z, t.def.color);
+      }
+    }
+    if (t.kick > 0) t.kick = Math.max(0, t.kick - dt * 7);
+    if (t.pop  > 0) t.pop  = Math.max(0, t.pop  - dt * 3.2);
+    t.mesh.scale.setScalar(s * (1 + 0.16 * t.kick + 0.28 * t.pop));
+
+    // Lueur : surcadencée = pleine, amplifiée = discrète. L'émissif suit en douceur.
+    const target = t.overclockLeft > 0 ? 1 : t.boosted > 0 ? 0.4 : 0;
+    t.glow += (target - t.glow) * Math.min(1, dt * 8);
+    const mat = t.mesh.userData.mat;
+    if (mat) mat.emissiveIntensity = 0.35 + 0.95 * t.glow;
+  }
+  return landings;
+}
+
+// ── TOURELLE PORTÉE ──────────────────────────────────────────────────────────
+// Une miniature qui flotte au-dessus du personnage tant qu'il porte une tourelle
+// achetée : on voit qu'on la tient, et laquelle.
+let _carry = null; // { group, def }
+
+export function setCarry(def) {
+  clearCarry();
+  const group = _buildTower(def);
+  group.scale.setScalar(0.42);
+  scene.add(group);
+  _carry = { group, def, t: 0 };
+}
+
+export function updateCarry(pos, dt) {
+  if (!_carry) return;
+  _carry.t += dt;
+  _carry.group.position.set(pos.x, pos.y + 2.5 + Math.sin(_carry.t * 3.2) * 0.12, pos.z);
+  _carry.group.rotation.y += dt * 1.6;
+}
+
+export function clearCarry() {
+  if (!_carry) return;
+  scene.remove(_carry.group);
+  _carry.group.traverse(c => { if (c.geometry) c.geometry.dispose(); if (c.material) c.material.dispose(); });
+  _carry = null;
+}
 
 // Aperçu de portée : anneau + disque très léger posés sur le sol, autour d'une
 // tourelle qu'on s'apprête à améliorer ou d'un nœud où l'on va poser celle qu'on
@@ -210,7 +274,7 @@ export function disposeTowers() {
     });
   });
   _placed.length = 0;
-  clearBeams();
+  clearCarry();
   if (_range) {
     scene.remove(_range.group);
     _range.group.children.forEach(m => { m.geometry.dispose(); m.material.dispose(); });
@@ -220,48 +284,6 @@ export function disposeTowers() {
   // updateTowers() pour arrêter le bourdon — quitter en pleine amplification
   // le laisserait tourner indéfiniment.
   stopSfxLoop('obs-bourdon-ampli');
-}
-
-export function clearBeams() {
-  _beams.forEach(b => { scene.remove(b.mesh); b.mesh.geometry.dispose(); b.mat.dispose(); });
-  _beams.length = 0;
-}
-
-// Un Mesh volumique plutôt qu'une THREE.Line : la plupart des navigateurs
-// ignorent linewidth et rendent les Line à 1px, invisible sur un tir bref.
-function _fireBeam(from, to, color, width) {
-  const fromV = new THREE.Vector3(from.x, 0.9, from.z);
-  const toV   = new THREE.Vector3(to.x, 0.5, to.z);
-  const geo = new THREE.BoxGeometry(width, width, fromV.distanceTo(toV));
-  const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 1 });
-  const mesh = new THREE.Mesh(geo, mat);
-  mesh.position.copy(fromV).add(toV).multiplyScalar(0.5);
-  mesh.lookAt(toV);
-  scene.add(mesh);
-  _beams.push({ mesh, mat, elapsed: 0 });
-}
-
-// Anneau au sol : c'est lui qui rend lisibles le rayon d'explosion du Torpilleur
-// et la zone d'effet du Brouilleur, invisibles autrement.
-function _groundRing(at, radius, color) {
-  const mat  = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.8, side: THREE.DoubleSide });
-  const mesh = new THREE.Mesh(new THREE.RingGeometry(radius * 0.45, radius, 24), mat);
-  mesh.rotation.x = -Math.PI / 2;
-  mesh.position.set(at.x, 0.08, at.z);
-  scene.add(mesh);
-  _beams.push({ mesh, mat, elapsed: 0 });
-}
-
-function _updateBeams(dt) {
-  for (let i = _beams.length - 1; i >= 0; i--) {
-    const b = _beams[i];
-    b.elapsed += dt;
-    b.mat.opacity = Math.max(0, 1 - b.elapsed / BEAM_LIFE);
-    if (b.elapsed > BEAM_LIFE) {
-      scene.remove(b.mesh); b.mesh.geometry.dispose(); b.mat.dispose();
-      _beams.splice(i, 1);
-    }
-  }
 }
 
 // Priorité de tir : l'ennemi le PLUS AVANCÉ à portée, c'est-à-dire celui à qui
@@ -304,12 +326,6 @@ export function updateTowers(dt, enemies, onKill) {
   else            stopSfxLoop('obs-bourdon-ampli');
 
   _placed.forEach(t => {
-    // Recul au tir : la tourelle « gonfle » un instant puis revient — on voit
-    // qui tire, même quand le trait est court.
-    if (t.kick > 0) {
-      t.kick = Math.max(0, t.kick - dt * 7);
-      t.mesh.scale.setScalar(1 + 0.16 * t.kick);
-    }
     if (t.overclockLeft > 0) {
       t.overclockLeft -= dt;
       if (t.overclockLeft <= 0) t.overclockBoost = 0;
@@ -327,7 +343,7 @@ export function updateTowers(dt, enemies, onKill) {
     const target = _pickTarget(t, st, enemies);
     if (!target) return;
     t.cooldown = 1 / (st.fireRate * (1 + t.overclockBoost));
-    t.kick = 1;
+    t.kick = 1; // le recul se joue dans updateVisuals
 
     // Le Brouilleur ne blesse pas : il arrose tout ce qui est à portée. C'est ce
     // qui en fait une tourelle de contrôle et non un tir de plus.
@@ -338,7 +354,7 @@ export function updateTowers(dt, enemies, onKill) {
         const dx = e.x - t.mesh.position.x, dz = e.z - t.mesh.position.z;
         if (dx * dx + dz * dz <= range2) slowEnemy(e, st.slowMul, st.slowTime);
       }
-      _groundRing(t.mesh.position, st.range * 0.5, t.def.color);
+      fx.pulse(t.mesh.position.x, t.mesh.position.z, t.def.color, st.range);
       // ⚠ Ces quatre sons ont la SOURCE de leur bruit dans le monde (la
       // tourelle, ou le point d'impact) : playSfxAt, jamais playSfx. Une
       // ancienne version utilisait playSfx par erreur, ce qui les rendait à
@@ -348,7 +364,7 @@ export function updateTowers(dt, enemies, onKill) {
       return;
     }
 
-    _fireBeam(t.mesh.position, enemyPos(target), t.def.color, t.def.kind === 'splash' ? 0.24 : 0.16);
+    fx.shot(t.mesh.position, enemyPos(target), t.def.color, t.def.kind === 'splash');
     playSfxAt(t.def.kind === 'splash' ? 'obs-tir-torpille' : 'obs-tir-relais', t.mesh.position.x, t.mesh.position.z);
 
     // mult : part des dégâts principaux qu'encaisse chaque cible du tir — 1
@@ -362,7 +378,7 @@ export function updateTowers(dt, enemies, onKill) {
         const dx = e.x - target.x, dz = e.z - target.z;
         if (dx * dx + dz * dz <= s2) hit.push({ e, mult: 1 });
       }
-      _groundRing(enemyPos(target), st.splash, t.def.color);
+      fx.blast(target.x, target.z, t.def.color, st.splash);
       playSfxAt('obs-impact-torpille', target.x, target.z); // au point d'impact, pas à la tourelle
     } else if (t.branch === 'pierce' && st.pierceDamage > 0) {
       // Le tir perfore et continue jusqu'au prochain ennemi trouvé près de la
@@ -386,5 +402,4 @@ export function updateTowers(dt, enemies, onKill) {
       if (e.hp <= 0) { e.alive = false; onKill(e); }
     }
   });
-  _updateBeams(dt);
 }

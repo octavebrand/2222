@@ -9,9 +9,11 @@ let _promptRaw = '';  // texte avec ses {touches}, pour le réafficher si le pé
 
 // {espace} et {tab} suivent le dernier périphérique utilisé : ce que dit le
 // rappel doit être ce qu'on peut réellement appuyer (Croix et Start à la manette).
-const PAD_NAMES = { espace: 'croix', tab: 'start' };
+const PAD_NAMES = { espace: 'croix', tab: 'start', vitesse: 'l2 / r2' };
+const KEY_NAMES = { vitesse: '← →' };
 function _keys(text) {
-  return text.replace(/\{(\w+)\}/g, (_, k) => (_inputMode === 'pad' ? PAD_NAMES[k] : k) ?? k);
+  const names = _inputMode === 'pad' ? PAD_NAMES : KEY_NAMES;
+  return text.replace(/\{(\w+)\}/g, (_, k) => names[k] ?? k);
 }
 
 // Texte courant des slots HUD — sans ce garde on réécrirait l'innerHTML à chaque
@@ -34,7 +36,7 @@ function _build() {
     #veillee-hint {
       position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%);
       font: 9px 'Courier New', monospace; letter-spacing: .15em;
-      text-transform: uppercase; text-align: center;
+      text-transform: uppercase; text-align: center; white-space: nowrap;
       color: rgba(var(--obs-rgb),0.72); z-index: 65; pointer-events: none;
       text-shadow: 0 1px 3px rgba(0,0,0,0.85);
       opacity: 0; transition: opacity 1.4s ease;
@@ -76,6 +78,13 @@ function _build() {
     }
     body.font-press #mg-veillee-status .mg-label,
     body.font-press #mg-veillee-action .mg-label { font-size: 10px !important; }
+    /* Le compteur réagit : doré quand le signal monte, secoué quand un achat est
+       refusé, lueur continue pendant cashflow. */
+    #mg-veillee-status.pulse-gain { animation: vp-gain .38s ease-out; }
+    #mg-veillee-status.pulse-bad  { animation: vp-bad .32s linear; }
+    #mg-veillee-status.cashflow   { border-color: rgba(255,210,120,0.85); box-shadow: 0 0 16px rgba(255,200,90,0.45); }
+    @keyframes vp-gain { 0% { box-shadow: 0 0 0 rgba(255,200,90,0); } 25% { box-shadow: 0 0 18px rgba(255,200,90,0.85); border-color: rgba(255,210,120,0.9); transform: scale(1.05); } 100% { box-shadow: 0 0 0 rgba(255,200,90,0); transform: scale(1); } }
+    @keyframes vp-bad  { 0%,100% { transform: translateX(0); } 20% { transform: translateX(-7px); border-color: rgba(255,110,90,0.9); } 40% { transform: translateX(6px); } 60% { transform: translateX(-4px); } 80% { transform: translateX(3px); } }
   `;
   document.head.appendChild(style);
 
@@ -94,12 +103,31 @@ export function showFrame() {
   _hintEl.classList.add('visible');
 }
 
+let _lastGainPulse = 0;
+export function pulseStatus(kind) {
+  const el = document.getElementById('mg-veillee-status');
+  if (!el) return;
+  if (kind === 'gain') {                       // une mort par image ne doit pas faire clignoter en continu
+    const now = performance.now();
+    if (now - _lastGainPulse < 140) return;
+    _lastGainPulse = now;
+  }
+  el.classList.remove('pulse-gain', 'pulse-bad');
+  void el.offsetWidth;
+  el.classList.add(kind === 'bad' ? 'pulse-bad' : 'pulse-gain');
+}
+
+export function setCashflowGlow(on) {
+  document.getElementById('mg-veillee-status')?.classList.toggle('cashflow', on);
+}
+
 export function hideFrame() {
   if (_hintEl)   _hintEl.classList.remove('visible');
   if (_promptEl) _promptEl.classList.remove('visible');
   clearToasts();
   hideBossBar();
   hideEndScreen();
+  hideSpeed();
 }
 
 export function showPrompt(text) {
@@ -193,11 +221,63 @@ function _setInputMode(mode) {
   _barCells.forEach((c, i) => { c.key.innerHTML = _keyLabel(i); });
   if (_hintEl)   _hintEl.textContent   = _keys(VEILLEE.quitHint);
   if (_promptEl && _promptRaw) _promptEl.textContent = _keys(_promptRaw);
+  _renderSpeed();
 }
 // isTrusted : les touches que la manette rejoue (index.js, player.js) sont des
 // événements synthétiques, elles ne doivent pas repasser en mode clavier.
 window.addEventListener('keydown', e => { if (e.isTrusted) _setInputMode('key'); }, true);
 export function noteGamepadInput() { _setInputMode('pad'); }
+
+// ── VITESSE DE JEU ───────────────────────────────────────────────────────────
+// Badge en haut à droite : ◀ ×3 ▶. Les flèches s'éteignent aux extrémités ;
+// à la manette elles deviennent L2 / R2. La couleur monte avec la vitesse, et
+// à ×5 le badge pulse — on ne l'oublie pas.
+let _speedEl = null, _speedState = null;
+
+function _buildSpeed() {
+  if (_speedEl) return;
+  const style = document.createElement('style');
+  style.textContent = `
+    #veillee-speed {
+      position: fixed; top: 16px; right: 22px; display: none; align-items: center; gap: 8px;
+      z-index: 66; pointer-events: none; font-family: 'Courier New', monospace;
+      padding: 5px 12px; border-radius: 3px; background: rgba(6,14,24,0.7);
+      border: 1px solid rgba(var(--obs-rgb),0.25); color: rgba(var(--obs-rgb),0.7);
+    }
+    #veillee-speed .vs-val { font-size: 18px; letter-spacing: .05em; min-width: 38px; text-align: center; }
+    #veillee-speed .vs-key { font-size: 9px; letter-spacing: .1em; opacity: .6; }
+    #veillee-speed svg { width: 11px; height: 11px; fill: currentColor; }
+    #veillee-speed .vs-off { opacity: .2; }
+    #veillee-speed.vs-2 { color: #8FE3FF; border-color: rgba(143,227,255,0.6); }
+    #veillee-speed.vs-3 { color: #FFD98A; border-color: rgba(255,210,120,0.7); box-shadow: 0 0 10px rgba(255,200,90,0.3); }
+    #veillee-speed.vs-5 { color: #FF9A6B; border-color: rgba(255,140,90,0.85); box-shadow: 0 0 14px rgba(255,120,70,0.5); animation: vs-throb .8s ease-in-out infinite; }
+    @keyframes vs-throb { 50% { box-shadow: 0 0 24px rgba(255,120,70,0.9); } }
+    body.font-press #veillee-speed .vs-val { font-size: 12px !important; }
+    body.font-press #veillee-speed .vs-key { font-size: 8px !important; }
+  `;
+  document.head.appendChild(style);
+  _speedEl = document.createElement('div');
+  _speedEl.id = 'veillee-speed';
+  document.body.appendChild(_speedEl);
+}
+
+function _renderSpeed() {
+  if (!_speedEl || !_speedState) return;
+  const { val, canDown, canUp } = _speedState, pad = _inputMode === 'pad';
+  const tri = (flip, on) => `<svg class="${on ? '' : 'vs-off'}" viewBox="0 0 10 10" style="transform:scaleX(${flip})"><path d="M8 1 L2 5 L8 9 Z"/></svg>`;
+  _speedEl.className = val > 1 ? `vs-${val}` : '';
+  _speedEl.id = 'veillee-speed';
+  _speedEl.innerHTML = `${pad ? '<span class="vs-key">L2</span>' : ''}${tri(1, canDown)}<span class="vs-val">×${val}</span>${tri(-1, canUp)}${pad ? '<span class="vs-key">R2</span>' : ''}`;
+}
+
+export function setSpeed(val, canDown, canUp) {
+  _buildSpeed();
+  _speedState = { val, canDown, canUp };
+  _speedEl.style.display = 'flex';
+  _renderSpeed();
+}
+
+export function hideSpeed() { if (_speedEl) _speedEl.style.display = 'none'; _speedState = null; }
 
 // slots : [{ name, color }] dans l'ordre des touches.
 export function showAbilityBar(slots) {
@@ -273,17 +353,21 @@ function _buildToasts() {
   document.body.appendChild(_toastEl);
 }
 
-// kind : 'gold' (gain), 'boss', ou rien.
-export function toast(text, kind = '') {
+// kind : 'gold' (gain), 'boss', ou rien. key : un message portant la même clé
+// REMPLACE le précédent (trois appuis rapides sur la vitesse n'empilent pas
+// « ×2 », « ×3 », « ×5 » : seul le dernier reste).
+export function toast(text, kind = '', key = '') {
   _buildToasts();
   // Un message identique déjà affiché (ramassages en rafale) est rafraîchi
   // plutôt que dupliqué.
-  const same = [..._toastEl.children].find(c => c.textContent === text && !c.classList.contains('vt-toast--out'));
-  if (same) { clearTimeout(same._t); same.style.animation = 'none'; void same.offsetWidth; same.style.animation = ''; }
+  const same = [..._toastEl.children].find(c => !c.classList.contains('vt-toast--out') &&
+    (key ? c.dataset.key === key : c.textContent === text));
+  if (same) { clearTimeout(same._t); same.textContent = text; same.style.animation = 'none'; void same.offsetWidth; same.style.animation = ''; }
   const el = same ?? document.createElement('div');
   if (!same) {
     el.className = 'vt-toast' + (kind ? ` vt-toast--${kind}` : '');
     el.textContent = text;
+    if (key) el.dataset.key = key;
     _toastEl.appendChild(el);
     while (_toastEl.children.length > 3) _toastEl.firstChild.remove();
   }

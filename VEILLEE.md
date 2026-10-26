@@ -152,6 +152,7 @@ Trois affordances qui ne coûtent rien à un TD classique mais que SOFTBODY peut
 | Sonar | Q | Triangle (Y) |
 | Vue d'ensemble (maintenue) | C | R1 |
 | Capacités, emplacements 1 à 4 | 1 2 3 4 (`&é"'` en AZERTY) ou pavé numérique | croix directionnelle ↑ → ↓ ← |
+| Vitesse de jeu : un palier de plus / de moins (×1 ×2 ×3 ×5) | → / ← | R2 / L2 |
 | Quitter la partie | Tab | Start |
 | Menus (antenne, Observatoire, choix de voie) | souris | croix/stick pour se déplacer, Croix valider, Rond retour/fermer |
 
@@ -390,6 +391,7 @@ Format court, décodé une fois puis rejoué en buffer (voir `2222/audio/sfx.js`
 | Boss : Fragment lâché | 1 chance sur 2 à la mort d'un boss | `obs-fragment-drop` câblé, fichier à produire | Cristallin, précieux — distinct de `obs-loot-drop` |
 | Fragment ramassé | `VEILLEE.lootFragment` | `obs-loot-fragment` câblé, fichier à produire | Récompense rare, plus marquante que le signal |
 | Fin de vague tenue | `VEILLEE.waveCleared` | `obs-vague-tenue` câblé, fichier à produire | Petite fanfare, distincte de `obs-victoire` (fin de partie) |
+| Changement de vitesse de jeu | flèches / R2-L2 | `obs-vitesse` câblé, fichier à produire | Un petit « clic » mécanique ; idéalement une hauteur qui monte avec le palier, mais un seul fichier suffit |
 | Capacité en recharge | `VEILLEE.abilityRecharging` | `obs-refus` ✅ câblé | Même refus que « signal insuffisant ». Volontairement AUCUN son quand une capacité redevient prête (choix du joueur : sinon trop facile) |
 
 ---
@@ -682,6 +684,36 @@ Résultat : **206 → 178 appels en partie armée, 180 → 150 en vague** (~15 %
 **Ce qui reste coûteux et n'a pas été touché** : ~40 marqueurs de nœuds et portes sont des Mesh individuels (30 nœuds depuis le 3e anneau, 10 portes) — instanciables, mais l'état par nœud (occupé/libre) rend le refactor moins trivial ; et `towers.js/_fireBeam` crée une géométrie + un matériau par tir (existant avant cette passe). À faire si un vrai problème apparaît sur une machine modeste. **Non vérifié** : la saccade de début de vague (image la plus lente ~80-180 ms dans le test) — le correctif sur la couleur d'instance est logiquement fondé mais les mesures, trop bruitées par la charge de la machine, ne permettent pas de l'affirmer.
 
 **Restent** : menu principal et hub (pas encore repris) ; défi du jour (partie identique pour tous, prime de Fragments — nécessite un tirage d'itinéraires à graine, que `generateRoutes(hub, count, rng)` accepte déjà) ; sons à produire : `obs-vague-tenue` (+ les précédents).
+
+## Vitesse de jeu et retours visuels v2 (2026-10-24)
+
+Deux demandes du joueur : pouvoir accélérer le temps, et des retours visuels plus généreux quand il se passe des choses (tirs, morts, achats…) — « c'est ce qui rend les tower defense agréables et addictifs ».
+
+### Vitesse de jeu ×1 / ×2 / ×3 / ×5
+Flèche droite ou R2 = un palier de plus, flèche gauche ou L2 = un palier de moins (`defs.js/TIME_STEPS`, `index.js/_stepSpeed`). Badge en haut à droite (« ◀ ×3 ▶ », « L2 ×3 R2 » à la manette) dont la couleur monte avec la vitesse et qui pulse à ×5 ; message à chaque changement. La vitesse retombe à ×1 en quittant la partie, mais **survit à « Rejouer »** (on vient souvent de passer à ×5).
+
+**Ce qui est multiplié** : tout le temps de jeu — combat (en plus de `COMBAT_SPEED`, qui reste un facteur de réglage séparé), répit, recharges des capacités et du sonar, durée de cashflow, vie du butin, revenu des Capteurs — **et le personnage** (`player.js/setPlayerTimeScale`, qui ne touche que la locomotion : la rotation de caméra au stick reste réelle). Sans ça, un répit raccourci par ×5 ne laisserait pas le temps d'aller poser une tourelle. Mesuré en jeu : marche ×4,9, avance d'un Bruit ×4,9.
+
+**Ce qui reste en temps réel** : interface, caméra, secousses, effets visuels, flash d'impact, halos de statut — ce qu'on regarde doit rester lisible. Les effets raccourcissent même leur durée de vie à grande vitesse (`fx.setFxSpeed`), sinon cinq fois plus d'événements par seconde saturent les couches.
+
+**Précision de la simulation** : le combat est découpé en pas d'au plus 1/30 s (`SIM_STEP`, le même que le simulateur) — à ×5 une image dure 5 fois plus de temps de jeu, et un seul grand pas ferait sauter des tirs (une tourelle ne tire qu'une fois par pas) et traverser des segments d'itinéraire.
+
+**Flèches gauche/droite réservées** (`player.js/setArrowsReserved`) tant qu'on est dans l'Observatoire : elles ne font plus marcher le personnage (haut/bas et ZQSD/WASD inchangés). Sans ça, régler la vitesse aurait aussi fait pivoter le personnage. Les touches rejouées par la manette envoient un `keyup` (`hold: true`) pour ne jamais laisser une flèche « enfoncée » côté `player.js`.
+
+### Retours visuels
+Le système de tirs précédent créait une géométrie et un matériau **par tir** (cf. section performances) — il aurait été multiplié par 5 à ×5. `fx.js` est réécrit autour de **quatre couches additives et une de particules, chacune un seul `InstancedMesh`**, toutes créées à l'entrée en partie :
+- **Tirs** : flash à la bouche, trait en deux couches (halo coloré + cœur blanc), flash et éclats à l'impact. L'obus du Torpilleur ajoute une onde qui s'étend jusqu'à son rayon d'explosion réel ; le Brouilleur, une onde lente sur toute sa portée.
+- **Mort** : flash, onde, gerbe d'éclats à l'échelle de l'ennemi ; un boss ajoute double onde, colonne de lumière et **temps d'arrêt** (le temps de jeu se fige 0,14 s, effets et caméra continuent — le coup « porte »).
+- **Pose** : la tourelle tombe de 4 unités, et c'est à l'impact que partent onde, colonne et éclats (+ petite secousse). Pendant le trajet, une miniature de la tourelle portée flotte au-dessus du personnage.
+- **Amélioration** : colonne dorée, ondes, étincelles qui montent, la tourelle pulse. Un refus d'achat secoue le compteur de signal ; un gain le fait briller.
+- **Apparition** : onde et flash à la porte au moment où l'ennemi surgit.
+- **Statuts lisibles** : un halo coloré suit les ennemis gelés (cyan), ralentis (violet) ou protégés par un Porteur (or) — rafraîchi 20 fois par seconde, pas une couleur d'instance (elle se multiplierait à la couleur de l'ennemi, rouge × cyan = méconnaissable).
+- **Capacités** : chacune a sa signature à l'échelle de son rayon (impulse : double onde + flash + éclats, avec « onde de choc · N abattus » à partir de 3 ; freeze : onde glacée et flocons lents ; overclock : chaque tourelle touchée étincelle puis **brille** tant qu'elle est surcadencée — une tourelle amplifiée brille discrètement ; cashflow : pluie de pièces et compteur de signal doré tant que tout rapporte double).
+- **Fins** : fin de vague = onde dorée qui balaye la plaza ; victoire = fontaine d'éclats en trois temps ; défaite = la base éclate en rouge, grosse secousse et temps d'arrêt. Les effets continuent derrière l'écran de bilan.
+
+### Technique à retenir
+- L'animation de pose, le recul au tir, la pulsation et la lueur sont mises à jour **chaque image hors du combat** (`towers.updateVisuals`) : auparavant le recul n'était mis à jour que pendant une vague, donc jamais pour une tourelle posée pendant un répit.
+- Le flash d'impact des ennemis se décrémente en temps réel (`enemies.tickFlash`) : dans le temps de jeu à ×5 il durait moins d'une image.
 
 ## Débloquage temporaire pour test
 

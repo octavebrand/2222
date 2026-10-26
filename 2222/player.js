@@ -313,7 +313,17 @@ touchMenuBtn?.addEventListener('touchstart', e => {
 }, { passive: false });
 
 // ── MOVEMENT ──────────────────────────────────────────────────────────────────
-const SPEED   = 5;
+const BASE_SPEED = 5;
+let   SPEED   = BASE_SPEED;
+// Vitesse de jeu de l'Observatoire (x2, x3, x5) : le personnage court d'autant, sinon
+// un répit raccourci laisserait trop peu de temps pour aller poser une tourelle.
+// Ne touche QUE la locomotion — la rotation de caméra au stick, elle, reste réelle.
+export function setPlayerTimeScale(v) { SPEED = BASE_SPEED * v; }
+
+// Flèches gauche/droite réservées à la vitesse de jeu (Observatoire) : elles ne
+// font plus avancer le personnage. Haut/bas et ZQSD/WASD restent inchangés.
+let _arrowsReserved = false;
+export function setArrowsReserved(v) { _arrowsReserved = v; }
 let facing    = 0;
 let lastMoveX = 0, lastMoveZ = -1;
 
@@ -452,8 +462,8 @@ export function movePlayer(dt) {
   let mx = 0, mz = 0;
   if (keys['KeyW'] || keys['ArrowUp'])    mz = -1;
   if (keys['KeyS'] || keys['ArrowDown'])  mz =  1;
-  if (keys['KeyA'] || keys['ArrowLeft'])  mx = -1;
-  if (keys['KeyD'] || keys['ArrowRight']) mx =  1;
+  if (keys['KeyA'] || (!_arrowsReserved && keys['ArrowLeft']))  mx = -1;
+  if (keys['KeyD'] || (!_arrowsReserved && keys['ArrowRight'])) mx =  1;
   if (joyId !== null)                       { mx = joyDX; mz = joyDY; }
   else if (!_gpMenuActive && (gpLX || gpLY)) { mx = gpLX;  mz = gpLY;  }
   if (_danceControls) { mx = 0; mz = 0; }

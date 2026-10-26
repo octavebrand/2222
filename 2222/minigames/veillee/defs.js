@@ -89,6 +89,12 @@ export function towerStats(def, level, branch) {
 // restent identiques. Le répit et les capacités du joueur restent en temps réel.
 export const COMBAT_SPEED = 1.4;
 
+// Vitesse de jeu choisie par le joueur (flèches droite/gauche, R2/L2) : un palier
+// de plus ou de moins à chaque appui. Elle multiplie TOUT le temps de jeu —
+// combat (en plus de COMBAT_SPEED), répit, recharges, butin, et le personnage —
+// mais pas l'interface ni les effets visuels, qui restent en temps réel.
+export const TIME_STEPS = [1, 2, 3, 5];
+
 export const ENEMY_BASE = { speed: 1.6, hp: 3, damage: 1 };
 
 // ── BESTIAIRE ────────────────────────────────────────────────────────────────

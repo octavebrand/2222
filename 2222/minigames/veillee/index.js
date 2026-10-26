@@ -1,5 +1,6 @@
 import { getPlayer, setCamPhi, getCamPhi, setPhiRangeOverride, setCamDistOverride,
-         setJumpBlocked, setPlayerFrozen, isGamepadMenuActive, addCameraShake } from '../../player.js';
+         setJumpBlocked, setPlayerFrozen, isGamepadMenuActive, addCameraShake,
+         setPlayerTimeScale, setArrowsReserved } from '../../player.js';
 import { isShopOpen, addDataFlat } from '../../idle.js';
 import { playSfx, playSfxAt, playSfxAtDelayed, setListenerPosition } from '../../audio/sfx.js';
 import { isAntennaOverlayOpen, openObservatoryMenu } from '../../antenna.js';
@@ -16,7 +17,7 @@ import {
   getVeilleeRank, setVeilleeRank, markEnemySeen, getZone,
   victoryStars, recordVictory, unlockedBranches,
   ABILITY_DEFS, abilityStats, getAbilityLevel, getLoadout,
-  BOSS, grantFragments, recordWave, STAR_TIERS, COMBAT_SPEED,
+  BOSS, grantFragments, recordWave, STAR_TIERS, COMBAT_SPEED, TIME_STEPS,
 } from './defs.js';
 import * as board   from './board.js';
 import * as enemies from './enemies.js';
@@ -37,6 +38,12 @@ export { ABILITY_DEFS, ABILITY_MAX_LEVEL, abilityStats, getAbilityLevel, ability
          getSlots, nextSlotPrice, tryBuySlot, getLoadout, toggleEquip } from './defs.js'; // menu Capacités (antenna.js)
 
 const ANNOUNCE_LEAD = 1.6; // préavis de la porte avant qu'elle lâche un ennemi
+
+// Le combat est simulé par pas d'au plus 1/30 s, quelle que soit la vitesse de
+// jeu : à ×5 une image dure 5 fois plus de temps de jeu, et un seul grand pas
+// ferait sauter des tirs (une tourelle ne tire qu'une fois par pas) et traverser
+// des segments entiers d'itinéraire. C'est le même pas que le simulateur.
+const SIM_STEP = 1 / 30;
 
 // Espace ne fait pas sauter pendant une Veillée : sauter n'y sert à rien, et la
 // touche la plus large du clavier est mieux employée en pause. Appui bref =
@@ -84,6 +91,9 @@ let _heldTower  = null;    // def de TOWER_DEFS en cours de transport
 let _sensorTick = 0;       // accumulateur du tic sonore des Capteurs, remis à zéro chaque seconde
 let _spaceHeld  = -1;      // durée de l'appui en cours sur espace, -1 = relâché
 let _holdPause  = false;
+let _speedIdx   = 0;       // indice dans TIME_STEPS : ×1, ×2, ×3, ×5
+let _hitStop    = 0;       // secondes réelles de temps de jeu figé (gros impact)
+let _haloT      = 0;
 
 // ── CAPACITÉS ────────────────────────────────────────────────────────────────
 // Touches par position PHYSIQUE (e.code), pas par caractère : sur AZERTY la
@@ -100,6 +110,23 @@ let _fragmentsLooted = 0;
 let _kills = 0, _bossKills = 0; // bilan affiché à l'écran de fin
 
 export function isVeilleeMode() { return _veilleeMode; }
+
+function _applySpeed() {
+  const s = TIME_STEPS[_speedIdx];
+  setPlayerTimeScale(s);
+  fx.setFxSpeed(s);
+  hud.setSpeed(s, _speedIdx > 0, _speedIdx < TIME_STEPS.length - 1);
+}
+
+// Un palier de plus (+1) ou de moins (-1). Sans effet aux extrémités.
+function _stepSpeed(dir) {
+  const next = Math.max(0, Math.min(TIME_STEPS.length - 1, _speedIdx + dir));
+  if (next === _speedIdx) return;
+  _speedIdx = next;
+  _applySpeed();
+  hud.toast(VEILLEE.speedOn(TIME_STEPS[_speedIdx]), '', 'speed');
+  playSfx('obs-vitesse');
+}
 
 // Les libellés lisibles vivent dans dialogues.js, pas dans defs.js.
 export function towerLabel(def) { return VEILLEE.towerLabel[def.id] ?? def.id; }
@@ -176,13 +203,15 @@ export function enterVeillee(rank = getVeilleeRank()) {
   _sensorTick = 0;
   _schedule.length = 0;
   enemies.resetEnemies();
-  towers.clearBeams();
   sonar.reset(); // la mémoire des tronçons ne survit pas à une partie
   loot.clearLoot();
   board.clearGateAnnounces();
   board.setBoardVisible(true);
   hud.showFrame();
   hud.showPrompt(VEILLEE.startPrompt);
+  _hitStop = 0;
+  setArrowsReserved(true); // ← → règlent la vitesse de jeu, ils ne font plus marcher
+  _applySpeed();
   // Le loadout se choisit hors partie (menu Capacités) : on le fige ici, et
   // toutes les capacités démarrent prêtes.
   _abilities = getLoadout().map(id => {
@@ -211,6 +240,7 @@ export function exitVeillee() {
   _phase       = 'idle';
   _partyResult = null;
   _heldTower   = null;
+  towers.clearCarry();
   _routes      = [];
   _schedule.length = 0;
   _setOverview(false); // relâcher la vue d'ensemble, même si la touche est tenue
@@ -225,6 +255,8 @@ export function exitVeillee() {
   hud.clearStatus();
   hud.hideBranchChoice(); // Tab pendant le choix de voie laisserait le panneau ouvert
   hud.hideAbilityBar();
+  _speedIdx = 0; setPlayerTimeScale(1); setArrowsReserved(false); // la vitesse ne survit pas à la partie
+  hud.setCashflowGlow(false);
   fx.disposeFx(); // recréé à la volée au prochain éclat : rien ne survit au déchargement du niveau
   board.disposeBaseRing();
   _abilities    = [];
@@ -248,6 +280,7 @@ export function tryBuyTower(def) {
   _signal -= def.price;
   playSfx('obs-tour-achat');
   _heldTower = def;
+  towers.setCarry(def);
   hud.setAction(VEILLEE.carrying(towerLabel(def)));
   _refreshHud();
   return true;
@@ -258,13 +291,15 @@ function _applyUpgrade(t, price, branch) {
   towers.upgradeTower(t, branch);
   hud.toast(VEILLEE.upgraded(towerLabel(t.def), t.level), 'gold');
   playSfx('obs-upgrade-ok');
+  addCameraShake(0.1);
+  hud.pulseStatus('gain');
   _refreshHud();
 }
 
 function _tryUpgrade(t) {
   if (t.level >= TOWER_MAX_LEVEL) { hud.toast(VEILLEE.upgradeMaxed(towerLabel(t.def))); playSfx('obs-upgrade-max'); return; }
   const price = upgradePrice(t.def, t.level);
-  if (_signal < price) { hud.toast(VEILLEE.notEnough); playSfx('obs-refus'); return; }
+  if (_signal < price) { hud.toast(VEILLEE.notEnough); hud.pulseStatus('bad'); playSfx('obs-refus'); return; }
 
   // Chaque amélioration rouvre le choix de voie (cf towers.js/needsBranchChoice) —
   // c'est lui qui fait la différence entre deux défenses de même coût, et on
@@ -301,6 +336,7 @@ function _interact() {
       board.occupyNode(node);
       playSfx('obs-tour-pose');
       _heldTower = null;
+      towers.clearCarry();
       hud.clearAction();
       return;
     }
@@ -377,6 +413,8 @@ function _endWave() {
     _signal += bonus;
   }
   if (_waveIndex >= waveCount(_rank)) { _endParty('victory'); return; }
+  fx.waveClear(board.getHub().x, board.getHub().z);
+  addCameraShake(0.15);
   hud.toast(VEILLEE.waveCleared(_waveIndex), 'gold');
   if (bonus > 0) hud.toast(VEILLEE.intactBonus(bonus), 'gold');
   playSfx('obs-vague-tenue');
@@ -401,9 +439,14 @@ function _endParty(result) {
     // gratuit pour s'entraîner, ni avance ni recule la difficulté.
     if (_rank === getVeilleeRank()) setVeilleeRank(_rank + 1);
     playSfx('obs-victoire');
+    fx.victory(board.getHub().x, board.getHub().z);
+    addCameraShake(0.3);
     _scheduleEndScreen({ win: true, stars, fragments, bonus, data: gain });
   } else {
     playSfx('obs-defaite');
+    fx.defeat(board.getHub().x, board.getHub().z);
+    addCameraShake(1.0);
+    _hitStop = 0.25;
     _scheduleEndScreen({ win: false });
   }
   _refreshHud();
@@ -412,8 +455,11 @@ function _endParty(result) {
 // Recommence le MÊME rang sans repasser par l'antenne : exit puis enter remettent
 // à zéro tourelles, signal, PV, capacités et décor — comme un lancement neuf.
 function _restart(rank) {
+  const speed = _speedIdx; // rejouer ne doit pas ramener à ×1 : on vient souvent de passer à ×5
   exitVeillee();
   enterVeillee(rank);
+  _speedIdx = speed;
+  _applySpeed();
 }
 
 function _scheduleEndScreen(r) {
@@ -484,8 +530,9 @@ function _onKill(e) {
   _waveEarned += gain;
   // Retour visuel : éclats de la couleur de l'ennemi, et le gain là où il tombe.
   // Un boss éclate en grand et fait trembler l'écran ; cashflow grossit le chiffre.
-  fx.burst(e.x, e.z, e.def.core, e.boss ? 34 : 7, e.boss ? 7 : 4, e.boss ? 0.3 : 0.13, e.boss ? 0.9 : 0.55);
-  if (e.boss) addCameraShake(0.7);
+  fx.deathPop(e.x, e.z, e.def.core, e.scale ?? 1, !!e.boss);
+  if (e.boss) { addCameraShake(0.7); _hitStop = 0.14; } // le temps se fige une fraction de seconde : le coup « porte »
+  if (gain > 0) hud.pulseStatus('gain');
   const sp = fx.screenPos(e.x, 1.2 * (e.scale ?? 1), e.z);
   if (sp.visible && gain > 0) hud.floatText(`+${gain}`, sp.x, sp.y, e.boss || _cashflowLeft > 0);
   _refreshHud();
@@ -506,7 +553,10 @@ function _updateBossBar() {
 
 function _tickAbilities(dt) {
   for (const a of _abilities) if (a.left > 0) a.left = Math.max(0, a.left - dt);
-  if (_cashflowLeft > 0) _cashflowLeft -= dt;
+  if (_cashflowLeft > 0) {
+    _cashflowLeft -= dt;
+    if (_cashflowLeft <= 0) hud.setCashflowGlow(false);
+  }
   hud.updateAbilityBar(_abilities.map(a => ({ left: a.left, max: a.st.cooldown })));
 }
 
@@ -531,21 +581,32 @@ function _castAbility(slot) {
 
   if (a.def.id === 'impulse') {
     const dmg = st.damage * waveEnemyHP(_rank, Math.max(1, _waveIndex));
+    let killed = 0;
     for (const e of _enemiesWithin(pos, st.radius)) {
       e.hp -= dmg * (1 - (e.shielded ?? 0)); // le bouclier du Porteur protège aussi de l'onde
       e.flash = 0.18;
-      if (e.hp <= 0) { e.alive = false; _onKill(e); }
+      if (e.hp <= 0) { e.alive = false; _onKill(e); killed++; }
     }
+    addCameraShake(0.3);
+    if (killed >= 3) hud.toast(VEILLEE.multiKill(killed), 'gold'); // la salve qui nettoie un groupe se célèbre
   } else if (a.def.id === 'freeze') {
     for (const e of _enemiesWithin(pos, st.radius)) enemies.freezeEnemy(e, st.duration);
   } else if (a.def.id === 'overclock') {
-    towers.overclockTowers(pos, st.radius, st.boost, st.duration);
+    // Chaque tourelle touchée étincelle : on voit d'un coup d'œil qui est boostée.
+    for (const t of towers.overclockTowers(pos, st.radius, st.boost, st.duration)) {
+      fx.overclockSpark(t.mesh.position.x, t.mesh.position.z, a.def.color);
+    }
+    addCameraShake(0.12);
   } else if (a.def.id === 'cashflow') {
     _cashflowLeft = st.duration;
     _cashflowMult = st.mult;
     hud.toast(VEILLEE.cashflowOn(st.duration), 'gold');
+    hud.setCashflowGlow(true); // le compteur de signal brille tant que tout rapporte double
+    addCameraShake(0.1);
+  } else if (a.def.id === 'freeze') {
+    addCameraShake(0.15);
   }
-  if (st.radius > 0) towers.flashRing(pos, st.radius, a.def.color);
+  fx.abilityCast(a.def.id, pos.x, pos.z, a.def.color, st.radius);
   playSfx(`obs-${a.def.id}`);
 }
 
@@ -593,6 +654,8 @@ window.addEventListener('keyup', e => {
 window.addEventListener('keydown', e => {
   if (e.code === OVERVIEW_KEY && _veilleeMode && !_paused()) { _setOverview(true); return; }
   if (e.repeat || !_veilleeMode || _paused()) return;
+  if (e.code === 'ArrowRight') { _stepSpeed(1);  return; }
+  if (e.code === 'ArrowLeft')  { _stepSpeed(-1); return; }
   if (e.code in ABILITY_KEYS) { _castAbility(ABILITY_KEYS[e.code]); return; }
   if (e.code === 'KeyQ') { _triggerSonar(); return; }
   if (e.code === 'Space') { _spaceHeld = 0; return; } // l'action part au relâchement
@@ -604,8 +667,9 @@ window.addEventListener('keydown', e => {
 // logique : Croix = espace (appui bref : lancer/appeler la vague, maintenu :
 // pause — Croix est déjà le saut, bloqué ici), R1 maintenu = vue d'ensemble
 // (C), croix directionnelle = capacités (haut 1, droite 2, bas 3, gauche 4,
-// dans le sens des aiguilles). Rond = E, Triangle = Q et Start = Tab passent
-// déjà par player.js. Un appui qui sert à un menu manette ouvert n'est pas
+// dans le sens des aiguilles), R2/L2 = vitesse de jeu plus/moins (flèches droite/
+// gauche au clavier). Rond = E, Triangle = Q et Start = Tab passent déjà par
+// player.js. Un appui qui sert à un menu manette ouvert n'est pas
 // relayé : sinon valider un choix avec Croix lançait aussi la vague.
 const GP_PAD = [
   { button: 0,  code: 'Space',   hold: true },
@@ -614,6 +678,9 @@ const GP_PAD = [
   { button: 15, code: 'Digit2' },
   { button: 13, code: 'Digit3' },
   { button: 14, code: 'Digit4' },
+  // hold : sans le keyup rejoué, une flèche resterait « enfoncée » pour player.js
+  { button: 7,  code: 'ArrowRight', hold: true },
+  { button: 6,  code: 'ArrowLeft',  hold: true },
 ];
 const _gpDown = new Map(); // bouton → vrai s'il a été relayé au clavier
 
@@ -634,72 +701,39 @@ function _pollGamepad() {
   }
 }
 
-export function update(dt) {
-  if (!_veilleeMode) return;
-  _pollGamepad();
-  if (_spaceHeld >= 0) {
-    _spaceHeld += dt;
-    if (_spaceHeld >= PAUSE_HOLD && _phase !== 'over') _setHoldPause(true);
+// Temps de jeu accéléré pour les retours qui doivent rester lisibles : un ennemi
+// gelé, ralenti ou protégé porte un halo coloré, rafraîchi plusieurs fois par
+// seconde (jamais une couleur d'instance : elle se multiplierait à celle de
+// l'ennemi et le rendrait méconnaissable).
+const HALO = { frozen: 0x8FE3FF, shielded: 0xFFC94D, slowed: 0xB07DFF };
+function _statusHalos(dt) {
+  _haloT += dt;
+  if (_haloT < 0.05) return;
+  _haloT = 0;
+  for (const e of enemies.getEnemies()) {
+    if (!e.alive) continue;
+    const color = e.frozenLeft > 0 ? HALO.frozen : e.shielded > 0 ? HALO.shielded
+                : e.slowLeft > 0 && e.slowMul < 1 ? HALO.slowed : 0;
+    if (color) fx.flash(e.x, 0.7 * (e.scale ?? 1), e.z, color, e.def.size * (e.scale ?? 1) * 2.8, 0.11);
   }
-  if (_paused()) return;
-  _tickAbilities(dt);
-  _updateBossBar();
-  fx.updateFx(dt);
-  board.updateBaseRing(dt);
-  if (_shownSignal !== _signal) {
-    const d = _signal - _shownSignal;
-    _shownSignal = Math.abs(d) < 1 ? _signal : _shownSignal + d * Math.min(1, dt * 9);
-    _refreshHud();
-  }
-  const playerPos = getPlayer().position;
-  setListenerPosition(playerPos.x, playerPos.z); // pour le volume des sons positionnés
-  _updateActionHint();
-  sonar.update(dt);
-  // Le loot se ramasse hors combat aussi : il reste au sol entre deux vagues.
-  loot.updateLoot(dt, playerPos, (kind, value) => {
-    if (kind === 'signal') { _signal += value; hud.toast(VEILLEE.lootSignal(value), 'gold'); playSfx('obs-loot-signal'); _refreshHud(); }
-    else if (kind === 'fragment') { _fragmentsLooted += value; hud.toast(VEILLEE.lootFragment(_fragmentsLooted), 'gold'); playSfx('obs-loot-fragment'); }
-    else                   { addDataFlat(value); hud.toast(VEILLEE.lootData(value), 'gold'); }
-  });
+}
 
-  if (_phase === 'break') {
-    // Les Capteurs ne défendent rien : ils financent la vague d'après. C'est le
-    // pari économique, et il ne paie que si on survit jusque-là.
-    const income = towers.signalYield() * dt;
-    if (income > 0) {
-      _signal += income;
-      _refreshHud();
-      // Un tic par seconde tant qu'un Capteur rapporte, pas un son par frame :
-      // au delta-time du jeu ce serait un bourdonnement continu, pas un « tic ».
-      _sensorTick += dt;
-      if (_sensorTick >= 1) { _sensorTick -= 1; playSfx('obs-tic-capteur'); }
-    } else {
-      _sensorTick = 0;
-    }
-    _breakLeft -= dt;
-    hud.showPrompt(VEILLEE.breakPrompt(Math.max(0, _breakLeft)));
-    if (_breakLeft <= 0) _startWave();
-  }
-
-  if (_phase !== 'wave') { board.updateGates(dt); return; }
-
-  const cdt = dt * COMBAT_SPEED;
+// Un pas de combat de `cdt` secondes de jeu (déjà multiplié par COMBAT_SPEED et la
+// vitesse choisie). Appelé plusieurs fois par image à grande vitesse.
+function _stepCombat(cdt, playerPos) {
   _waveTime += cdt;
 
-  // Les drapeaux d'annonce se recalculent à chaque frame — une porte ne clignote
-  // que pour l'apparition à venir, jamais après. updateGates() doit passer APRÈS,
-  // sinon il écrirait l'opacité avant que les drapeaux de la frame soient posés.
-  board.clearGateAnnounces();
   _schedule.forEach(s => {
     if (s.spawned) return;
     if (_waveTime >= s.at) {
       s.spawned = true;
       enemies.spawnEnemy(s.route, s.type, s.hp, s.boss);
-      if (s.boss) hud.toast(VEILLEE.bossIncoming(VEILLEE.enemyLabel[s.type]), 'boss');
+      fx.spawnPop(s.route.points[0].x, s.route.points[0].z, ENEMY_DEFS[s.type].core); // la porte « crache » l'ennemi
+      if (s.boss) { hud.toast(VEILLEE.bossIncoming(VEILLEE.enemyLabel[s.type]), 'boss'); addCameraShake(0.25); }
       markEnemySeen(s.type); // débloque sa fiche dans la case « Ennemis » de l'antenne
       playSfxAt('obs-spawn', s.route.points[0].x, s.route.points[0].z);
     } else if (_waveTime >= s.at - ANNOUNCE_LEAD) {
-      board.announceGate(s.route.gateSpoke); // purement visuel, retriggeré chaque frame par design
+      board.announceGate(s.route.gateSpoke); // purement visuel
       if (!s.announced) {
         s.announced = true; // le son, lui, ne part qu'une fois par apparition
         const pos = board.getGatePos(s.route.gateSpoke);
@@ -707,9 +741,8 @@ export function update(dt) {
       }
     }
   });
-  board.updateGates(dt);
 
-  // Ces trois états se recalculent à chaque frame plutôt que d'être mémorisés :
+  // Ces trois états se recalculent à chaque pas plutôt que d'être mémorisés :
   // tuer le Porteur retire aussitôt le bouclier, perdre le Brouilleur recache
   // aussitôt le Spectre. C'est ce qui rend les priorités de tir lisibles.
   enemies.updateReveal(playerPos, towers.getJammerZones());
@@ -724,8 +757,11 @@ export function update(dt) {
     const hit = Math.min(1, e.damage / 6);
     addCameraShake(0.25 + hit * 0.9);
     hud.hurtFlash(0.35 + hit * 0.65);
+    hud.pulseStatus('bad');
     board.flashBase();
     fx.burst(board.getHub().x, board.getHub().z, 0xFF6B5A, 10 + Math.round(hit * 14), 5, 0.16);
+    fx.ring(board.getHub().x, board.getHub().z, 0xFF6B5A, 1, 7 + hit * 8, 0.5);
+    if (hit > 0.4) _hitStop = 0.1;
     _refreshHud();
     if (_baseHP <= 0) _endParty('defeat');
   });
@@ -738,6 +774,81 @@ export function update(dt) {
   for (const e of enemies.getEnemies()) sonar.markSeen(e.route, e.seg);
 
   if (_schedule.every(s => s.spawned) && enemies.getEnemies().length === 0) _endWave();
+}
 
-  enemies.syncInstances();
+// Deux temps. Temps RÉEL : interface, caméra, effets visuels, halos — ce qu'on
+// regarde doit rester fluide et lisible quelle que soit la vitesse. Temps de JEU
+// (× la vitesse choisie) : recharges, butin, répit, combat.
+export function update(dt) {
+  if (!_veilleeMode) return;
+  _pollGamepad();
+  if (_spaceHeld >= 0) {
+    _spaceHeld += dt;
+    if (_spaceHeld >= PAUSE_HOLD && _phase !== 'over') _setHoldPause(true);
+  }
+  // Les effets continuent derrière un menu ou l'écran de fin (les éclats d'une
+  // victoire retombent derrière le bilan) ; seule la pause maintenue les fige.
+  if (!_holdPause) { fx.updateFx(dt); board.updateBaseRing(dt); }
+  if (_paused()) return;
+
+  const playerPos = getPlayer().position;
+  let sdt = dt * TIME_STEPS[_speedIdx];
+  if (_hitStop > 0) { _hitStop -= dt; sdt = 0; }
+
+  // ── temps réel
+  _updateBossBar();
+  if (_shownSignal !== _signal) {
+    const d = _signal - _shownSignal;
+    _shownSignal = Math.abs(d) < 1 ? _signal : _shownSignal + d * Math.min(1, dt * 9);
+    _refreshHud();
+  }
+  setListenerPosition(playerPos.x, playerPos.z); // pour le volume des sons positionnés
+  _updateActionHint();
+  if (towers.updateVisuals(dt) > 0) addCameraShake(0.12); // une tourelle qui touche le sol
+  towers.updateCarry(playerPos, dt);
+  _statusHalos(dt);
+  enemies.tickFlash(dt);
+
+  // ── temps de jeu
+  _tickAbilities(sdt);
+  sonar.update(sdt);
+  // Le loot se ramasse hors combat aussi : il reste au sol entre deux vagues.
+  loot.updateLoot(sdt, playerPos, (kind, value) => {
+    if (kind === 'signal') { _signal += value; hud.toast(VEILLEE.lootSignal(value), 'gold'); playSfx('obs-loot-signal'); _refreshHud(); }
+    else if (kind === 'fragment') { _fragmentsLooted += value; hud.toast(VEILLEE.lootFragment(_fragmentsLooted), 'gold'); playSfx('obs-loot-fragment'); }
+    else                   { addDataFlat(value); hud.toast(VEILLEE.lootData(value), 'gold'); }
+  });
+
+  if (_phase === 'break') {
+    // Les Capteurs ne défendent rien : ils financent la vague d'après. C'est le
+    // pari économique, et il ne paie que si on survit jusque-là.
+    const income = towers.signalYield() * sdt;
+    if (income > 0) {
+      _signal += income;
+      _refreshHud();
+      // Un tic par seconde tant qu'un Capteur rapporte, pas un son par frame :
+      // au delta-time du jeu ce serait un bourdonnement continu, pas un « tic ».
+      _sensorTick += sdt;
+      if (_sensorTick >= 1) { _sensorTick -= 1; playSfx('obs-tic-capteur'); }
+    } else {
+      _sensorTick = 0;
+    }
+    _breakLeft -= sdt;
+    hud.showPrompt(VEILLEE.breakPrompt(Math.max(0, _breakLeft)));
+    if (_breakLeft <= 0) _startWave();
+  }
+
+  if (_phase !== 'wave') { board.updateGates(dt); return; }
+
+  // Les drapeaux d'annonce se recalculent à chaque image — une porte ne clignote
+  // que pour l'apparition à venir, jamais après. updateGates() passe APRÈS les
+  // pas, sinon il écrirait l'opacité avant que les drapeaux soient posés.
+  board.clearGateAnnounces();
+  const total = sdt * COMBAT_SPEED;
+  if (total > 0) {
+    const steps = Math.ceil(total / SIM_STEP);
+    for (let i = 0; i < steps && _phase === 'wave'; i++) _stepCombat(total / steps, playerPos);
+  }
+  board.updateGates(dt);
+  if (_phase === 'wave') enemies.syncInstances();
 }
