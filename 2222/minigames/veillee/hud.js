@@ -21,7 +21,7 @@ function _keys(text) {
 let _actionText = null;
 let _statusText = null;
 
-// Couleur des textes de l'Observatoire, en variable CSS plutôt qu'en dur : une
+// Couleur des textes de la Veillée, en variable CSS plutôt qu'en dur : une
 // zone (cf defs.js/ZONES) la change d'un coup via setHudTheme, sans avoir à
 // connaître ni modifier ces feuilles de style. Cyan par défaut (zone 1).
 const _root = document.documentElement;
@@ -58,7 +58,7 @@ function _build() {
        héritent par défaut de .mg-label — pensée pour une légende de deux mots
        sous un gros chrono (cave, course), pas pour une phrase entière : 8px,
        lettres espacées d'un demi-caractère, 38 % d'opacité. Illisible pour ce
-       que l'Observatoire y affiche. On la réécrit ici, scopé à ses deux slots
+       que la Veillée y affiche. On la réécrit ici, scopé à ses deux slots
        seulement — les autres mini-jeux gardent .mg-label tel quel. */
     #mg-veillee-status .mg-label,
     #mg-veillee-action .mg-label {
@@ -314,7 +314,7 @@ export function hideAbilityBar() {
 }
 
 // ── MESSAGES ─────────────────────────────────────────────────────────────────
-// Remplace showFlash (idle.js) pour l'Observatoire : ce dernier écrit dans un
+// Remplace showFlash (idle.js) pour la Veillée : ce dernier écrit dans un
 // seul élément posé sous la zone du HUD de mini-jeu — il se superposait à la
 // barre de statut et un message en écrasait un autre. Ici les messages
 // s'empilent sous la barre (trois au plus), entrent en glissant, sortent en

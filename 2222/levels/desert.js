@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { scene, rr, isFreeSpot, occupiedPositions, enableShadows } from '../world.js';
 import { terrainMesh_ } from '../world.js';
+import { addCircleCollider } from '../collision.js';
 import { setDayTime, CYCLE, dayTime } from '../sky.js';
 import { closeDialogue, npcs, makeRedBall } from '../npc.js';
-import { addData, unlockLevel } from '../idle.js';
+import { unlockLevel } from '../idle.js';
 import { refreshPortalLocks } from '../portals.js';
 import { getLastMainLevel, currentLevel } from '../levelManager.js';
 import { save } from '../saveManager.js';
@@ -14,6 +15,7 @@ import { initDesertWind, disposeDesertWind } from '../minigames/desertWind.js';
 import { makeBuriedSphere, removeVestige } from '../vestiges.js';
 import { makeDirector } from '../director.js';
 import { makeJukebox } from '../jukebox.js';
+import { makeMecano } from '../mecano.js';
 import { openSphereRouge6Dialogue } from '../sphereRouge.js';
 import * as race from '../minigames/race.js';
 import { MONOLOGUES, VESTIGES, SONAR_NODES, SONAR_FIXED, SONAR_COMPLETION } from '../dialogues.js';
@@ -108,6 +110,7 @@ let   _redBallNPC = null;
 
 let _pylonActivated = 0;
 let _director       = null;
+let _mecano = null;
 let _jukebox        = null;
 let _pylonMeshes    = []; // [{ group, mat, glow }]
 let _pylonState     = []; // [{ revealed, activated, flashTimer }]
@@ -122,7 +125,6 @@ let _portalLight   = null;
 let _portalPos     = null;
 let _portalUsed    = false;
 let _questPhase    = 'none'; // 'none' | 'cave_open'
-let _treasureCollected = false;
 
 function _dispose(o) {
   o.traverse(c => {
@@ -231,6 +233,12 @@ function buildCacti() {
 }
 
 // ── PALMIERS ──────────────────────────────────────────────────────────────────
+// Pied du tronc (penché) à partir de la matrice qu'on vient de poser dans _dummy.
+function _addPalmTrunk(tall, ground, trunkIM) {
+  const base = new THREE.Vector3(0, 0.6 / tall - 0.5, 0).applyMatrix4(_dummy.matrix);
+  addCircleCollider(base.x, base.z, 0.2, ground + tall, trunkIM);
+}
+
 function buildPalms() {
   const TOTAL    = OASES.length * 4;
   const trunkMat = new THREE.MeshPhongMaterial({ color: 0x7A4E1A, shininess: 3 });
@@ -254,6 +262,7 @@ function buildPalms() {
       _dummy.scale.set(1, tall, 1);
       _dummy.updateMatrix();
       trunkIM.setMatrixAt(idx, _dummy.matrix);
+      _addPalmTrunk(tall, ground, trunkIM);
 
       _dummy.position.set(px + Math.sin(lean) * tall * 0.9, ground + tall + 1.0, pz);
       _dummy.rotation.set(0, rr(0, Math.PI * 2), 0);
@@ -326,6 +335,7 @@ function buildScatteredPalms() {
     _dummy.rotation.set(lean, rr(0, Math.PI * 2), lean * 0.5);
     _dummy.scale.set(1, tall, 1);
     _dummy.updateMatrix(); trunkIM.setMatrixAt(idx, _dummy.matrix);
+    _addPalmTrunk(tall, ground, trunkIM);
     _dummy.position.set(px + Math.sin(lean) * tall * 0.9, ground + tall + 1.0, pz);
     _dummy.rotation.set(0, rr(0, Math.PI * 2), 0);
     _dummy.scale.set(2.4, 0.55, 2.4);
@@ -723,10 +733,6 @@ export function animateDesert(dt) {
     }
     if (_portalLight) _portalLight.intensity = (_portalGlow?.material.opacity ?? 0) * 5.5;
 
-    if (!_treasureCollected && _playerPos && _portalPos) {
-      const dx = _playerPos.x - _portalPos.x, dz = _playerPos.z - _portalPos.z;
-      if (dx * dx + dz * dz < 5 * 5) { _treasureCollected = true; addData(500000); }
-    }
 
     if (!_portalUsed && _playerPos && _portalPos) {
       const dx = _playerPos.x - _portalPos.x, dz = _playerPos.z - _portalPos.z;
@@ -772,6 +778,7 @@ export function load() {
   // à tous les niveaux (director.js/jukebox.js opts.near/opts.far).
   _director = makeDirector(3, { near: true }); // circuit Désert
   _jukebox  = makeJukebox(4, { far: true });
+  _mecano   = makeMecano();
 
   let rbx, rbz;
   do { rbx = rr(-55, 55); rbz = rr(-55, 55); } while (!isFreeSpot(rbx, rbz, 8));
@@ -790,7 +797,6 @@ export function unload() {
 
   _questPhase        = 'none';
   _playerPos         = null;
-  _treasureCollected = false;
   _pylonActivated    = 0;
   _pylonMeshes       = [];
   _pylonState        = [];
@@ -808,6 +814,7 @@ export function unload() {
   _objects.length = 0;
   if (_director) { _director.dispose(); _director = null; }
   if (_jukebox)  { _jukebox.dispose();  _jukebox  = null; }
+  if (_mecano)   { _mecano.dispose();   _mecano   = null; }
   occupiedPositions.length = 0;
 
   if (_moonMesh)  { _moonMesh.geometry.dispose(); _moonMesh.material.dispose(); scene.remove(_moonMesh); _moonMesh = null; }

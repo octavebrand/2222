@@ -17,6 +17,14 @@ export const DIALOGUES = {
 export const MONOLOGUES = {
   // island — PLACEHOLDER
   l9_ile:      'Suite du processus de collecte. Une île. Le protocole demande des clichés.',
+  // PLACEHOLDER — flash du passé de la stèle (cinematics/monolithIsland.js), comme ceux de la forêt et de l'océan
+  l9_archive_debut: 'Archive. Lecture forcée',
+  l9_archive_fin:   '',
+};
+
+// ── STÈLE — plage (makeMonolith) ; sa lecture lance le flash du passé
+export const VESTIGES = {
+  l9_monolith: 'EVACUATION DEFINITIVE - DERNIERS DEPARTS LE 13',
 };
 
 // ── RELEVÉ D'ISLAND — clichés demandés après l'éveil du module optique (cf. RELEVE dans mountains.js)
@@ -51,6 +59,21 @@ export const TUTORIAL = {
 // ── SPHÈRE ROUGE
 export const SPHERE_ROUGE = ['Tu sais pourquoi t\'es là ? Moi oui.'];
 
+// Victime préférée du bilan : [singulier, pluriel] par famille d'ennemi (state.js, tally — le look du
+// mercenaire, ou drone / bird / sub / medusa).
+const VICTIMS = {
+  human: ['mercenaire', 'mercenaires'], slime: ['gelée', 'gelées'], skeleton: ['squelette', 'squelettes'],
+  mage: ['mage', 'mages'], mushroom: ['champignon', 'champignons'], armor: ['armure', 'armures'],
+  tiki: ['tiki', 'tikis'], tikiHead: ['tête de tiki', 'têtes de tiki'], tikiBody: ['corps sans tête', 'corps sans tête'],
+  droid: ['droïde', 'droïdes'], wolf: ['loup', 'loups'], smilodon: ['smilodon', 'smilodons'],
+  megaceros: ['mégacéros', 'mégacéros'], glypto: ['glyptodon', 'glyptodons'], rhino: ['rhinocéros', 'rhinocéros'],
+  bear: ['ours', 'ours'], wire: ['filaire', 'filaires'],
+  techCle: ['technicien', 'techniciens'], techFeu: ['technicien du feu', 'techniciens du feu'],
+  techGlace: ['technicien du givre', 'techniciens du givre'], techBrouillard: ['souffleur', 'souffleurs'],
+  techEclair: ['technicien de la foudre', 'techniciens de la foudre'],
+  drone: ['drone', 'drones'], bird: ['tératornis', 'tératornis'], sub: ['sous-marin', 'sous-marins'], medusa: ['méduse', 'méduses'],
+};
+
 // ── RADIO DE L'ÎLE — mode de tir FPS (minigames/islandShooter/) ──────────────
 // PLACEHOLDER — clin d'œil à Far Cry : la radio échouée qui guide le naufragé,
 // les mercenaires qui débarquent, et la « définition de la folie ».
@@ -62,20 +85,20 @@ export const ISLAND_SHOOTER = {
     '…kssh… tu n\'es pas le premier à t\'échouer ici. Le dernier portait une chemise à fleurs. On ne l\'a jamais revu.',
     '…krr… ils viennent par la mer, puis par la jungle. Garde la radio allumée, je te guide. Fais-moi confiance.',
   ],
-  btnStart: 'Répondre',
-  btnLater: 'Laisser grésiller',
+  btnStart: 'Ecouter',
+  btnLater: 'Laisser',
 
   // Pendant la partie : la radio parle en bas de l'écran. Textes propres à chaque mission : missions (plus bas).
   boatSeen: 'Bateau en approche.',
   // Objets façon Isaac (items.js) : une offrande entre certaines vagues, on marche sur celui qu'on veut.
-  offering: 'Une offrande. Avance sur celle que tu veux.',
+  offering: 'Une offrande. Choisis.',
   // PLACEHOLDER — noms et phrases des objets (offrandes) et des fioles (lâchées par les ennemis, effet de 20 s).
   items: {
     lava:      { name: 'Masque de lave',   desc: 'tes missiles frappent deux fois plus fort' },
     hawk:      { name: 'Œil de faucon',    desc: 'réticule plus large, verrouillage deux fois plus rapide' },
     owl:       { name: 'Œil de chouette',  desc: 'verrouillage 1,5 fois plus rapide' },
     teeth:     { name: 'Collier de dents', desc: '+2 verrous par salve' },
-    splash:    { name: 'Gerbe de sable',   desc: 'parfois, un impact éclabousse autour' },
+    splash:    { name: 'Gerbe de sable',   desc: 'chaque impact éclabousse autour' },
     chain:     { name: 'Ricochet',         desc: 'un ennemi abattu relance souvent un missile' },
     buddy:     { name: 'Petit totem',      desc: 'il tire pour toi' },
     heart:     { name: 'Cœur de bois',     desc: '+1 cœur' },
@@ -88,11 +111,114 @@ export const ISLAND_SHOOTER = {
     pearl:     { name: 'Perle de Rez',     desc: 'chaîne jusqu\'à ×6, un coup ne la casse plus' },
     glass:     { name: 'Masque de verre',  desc: 'dégâts ×2, un seul cœur rouge… et 3 cœurs bleus' },
     stone:     { name: 'Cœur de pierre',   desc: '+2 cœurs, mais tu es plus lent' },
+    // PLACEHOLDER — objets du 22/10.
+    fin:       { name: 'Dent de requin',   desc: '+1 verrou par salve' },
+    twin:      { name: 'Double tranchant', desc: '+1 verrou possible sur un même ennemi' },
+    fixed:     { name: 'Œil fixe',         desc: 'garde le réticule sur une cible verrouillée : elle se charge' },
+    hydra:     { name: 'Hydre',            desc: 'à l\'impact, le missile se divise vers deux voisins' },
+    cyclops:   { name: 'Œil du cyclope',   desc: 'un seul verrou par salve, mais ×5 et il traverse' },
+    flint:     { name: 'Silex',            desc: 'dégâts +20 %' },
+    bone:      { name: 'Pointe d\'os',     desc: 'dégâts +40 %, mais portée −30 %' },
+    venom:     { name: 'Venin',            desc: 'l\'impact empoisonne : 1 dégât par seconde pendant 5 s' },
+    coco:      { name: 'Noix de coco',     desc: 'les missiles retombent en cloche et explosent autour' },
+    harpoon:   { name: 'Harpon',           desc: 'le missile traverse sa cible et continue' },
+    boomerang: { name: 'Boomerang',        desc: 'le missile revient, et frappe tout sur son chemin' },
+    frost:     { name: 'Givre',            desc: 'l\'impact gèle 2 s ; un gelé abattu éclate sur ses voisins' },
+    spore:     { name: 'Spore',            desc: 'l\'impact laisse un nuage qui blesse' },
+    hole:      { name: 'Trou noir',        desc: 'une salve pleine ouvre un trou qui aspire les ennemis' },
+    reflect:   { name: 'Renvoi',           desc: 'un tir ennemi qui te frôle repart frapper son tireur ×2' },
+    thorns:    { name: 'Hérisson',         desc: 'un cœur perdu lance douze missiles' },
+    spring:    { name: 'Ressort',          desc: 'en retombant d\'un saut, une onde blesse et repousse' },
+    trail:     { name: 'Sillage de lave',  desc: 'en te déplaçant, tu laisses une traînée de lave' },
+    drum:      { name: 'Tambour de guerre', desc: 'une salve pleine sonne les ennemis proches : dégâts ×2' },
+    frenzy:    { name: 'Frénésie',         desc: '8 abattus en 4 s : verrouillage instantané 5 s' },
+    flowers:   { name: 'Collier de fleurs', desc: 'un ennemi touché passe parfois de ton côté 10 s' },
+    shadow:    { name: 'Ombre',            desc: 'un double rejoue ta salve, avec moitié moins de verrous' },
+    glitch:    { name: 'Glitch',           desc: 'à chaque vague franchie, un de tes objets change' },
+    // 24/10 : verrous, orage, objets en plusieurs pièces (sets : voir plus bas).
+    octopus:   { name: 'Pieuvre',          desc: '+3 verrous par salve, mais verrouillage plus lent' },
+    swarm:     { name: 'Essaim',           desc: '+1 verrou tous les 8 abattus de la vague (jusqu’à +4) ; repart de zéro à chaque vague' },
+    web:       { name: 'Toile d’araignée', desc: 'le réticule verrouille deux cibles à la fois, et +1 verrou par salve' },
+    storm:     { name: 'Nuage d’orage',    desc: 'toutes les 3 s, un éclair frappe l’ennemi le plus proche du réticule ; trois sur une salve pleine' },
+    sun:       { name: 'Moitié de soleil', desc: 'dégâts +10 % · pièce de l’Éclipse (1/2)' },
+    moon:      { name: 'Moitié de lune',   desc: 'verrouillage 10 % plus rapide · pièce de l’Éclipse (1/2)' },
+    scaleRed:  { name: 'Écaille de braise', desc: '+1 verrou par salve · pièce du Dragon (1/3)' },
+    scaleGold: { name: 'Écaille d’or',     desc: '+1 verrou par salve · pièce du Dragon (1/3)' },
+    scaleJade: { name: 'Écaille de jade',  desc: '+1 verrou par salve · pièce du Dragon (1/3)' },
+    // 26/10 : proposés sur la board des objets.
+    periscope: { name: 'Périscope',          desc: 'portée +15 % · +1 cœur' },
+    laser:     { name: 'Visée laser',        desc: 'un laser sans limite de portée verrouille tout ce qu\'il traverse' },
+    shell:     { name: 'Coquillage chantant', desc: '+2 verrous possibles sur un même ennemi' },
+    // 02/11 : phase 6 (ECONOMIE.md), costumes validés sur la board.
+    crab:        { name: 'Griffe de crabe',      desc: '+1 verrou par salve · +1 cœur bleu' },
+    centipede:   { name: 'Mille-pattes',         desc: '+2 verrous par salve, mais tu cours 10 % moins vite' },
+    walrus:      { name: 'Dent de morse',        desc: '+1 verrou sur un même ennemi · dégâts +10 %' },
+    urchin:      { name: 'Oursin',               desc: '+1 verrou par salve · +1 sur un même ennemi' },
+    starfish:    { name: 'Étoile de mer',        desc: '+1 verrou par salve par cœur manquant' },
+    hermit:      { name: 'Bernard-l’ermite',     desc: '+1 verrou par vague finie sans coup reçu (jusqu’à +3) ; un coup les fait perdre' },
+    bigfish:     { name: 'Gros poisson',         desc: 'les gros ennemis prennent +4 verrous' },
+    trident:     { name: 'Trident',              desc: '+2 verrous par salve · portée +30 %' },
+    hammerhead:  { name: 'Requin-marteau',       desc: '+2 verrous sur un même ennemi · verrouillage 20 % plus rapide' },
+    albatross:   { name: 'Plume d’albatros',     desc: 'portée +15 % · tu cours 15 % plus vite' },
+    spyglass:    { name: 'Lunette de pirate',    desc: 'portée +30 %, mais verrouillage 10 % plus lent' },
+    hummingbird: { name: 'Colibri',              desc: 'verrouillage 25 % plus rapide · tu cours 10 % plus vite · +1 cœur bleu' },
+    binoculars:  { name: 'Jumelles',             desc: 'portée +30 % · +1 verrou par salve' },
+    radar:       { name: 'Radar',                desc: 'portée +25 %, doublée tant que tes cœurs sont pleins' },
+    lighthouse:  { name: 'Phare',                desc: 'portée +40 % · réticule plus large' },
+    chili:       { name: 'Piment',               desc: 'dégâts +30 %' },
+    obsidian:    { name: 'Obsidienne',           desc: 'dégâts +50 %, mais portée −20 %' },
+    tortoise:    { name: 'Carapace de tortue',   desc: '+1 cœur · +1 cœur bleu' },
+    buoy:        { name: 'Bouée',                desc: 'au dernier cœur, 3 cœurs bleus d’un coup (une fois par mission)' },
+    compass:     { name: 'Boussole',             desc: 'le réticule glisse vers l’ennemi le plus proche' },
+    piggy:       { name: 'Tirelire',             desc: 'data de fin de mission +25 %' },
+    jelly:       { name: 'Méduse',               desc: 'un ennemi verrouillé avance deux fois moins vite jusqu’à l’impact' },
+    turtleEgg:   { name: 'Œuf de tortue',        desc: 'éclot au bout de 3 vagues : un objet rare, parfois légendaire' },
+    net:         { name: 'Filet de pêche',       desc: 'butin en double' },
+    fireflies:   { name: 'Lucioles',             desc: 'à chaque salve, deux lucioles tirent chacune sur l’ennemi le plus proche' },
+    sonar:       { name: 'Sonar',                desc: 'chaque coup reçu lance une onde qui tire sur tout ce qu’elle touche' },
+    crabCrown:   { name: 'Couronne du roi crabe', desc: '+3 verrous par salve · +2 sur un même ennemi · portée +30 %' },
+    phoenix:     { name: 'Plume de phénix',      desc: 'la première fois à zéro cœur, tu renais avec tous tes cœurs (une fois par mission)' },
+    hourglass:   { name: 'Sablier',              desc: 'chaque salve pleine ralentit tout le reste 3 s ; toi, non' },
+    whale:       { name: 'Baleine',              desc: 'toutes les 30 s, une baleine traverse le terrain et engloutit les ennemis sur son passage' },
+    goldMask:    { name: 'Masque d’or',          desc: 'les effets de tes objets communs comptent double' },
+    // Maudits : seulement sur la carte voilée.
+    fog:       { name: 'Brume',            desc: 'portée −30 %' },
+    lead:      { name: 'Semelles de plomb', desc: 'tu cours plus lentement' },
+    cracked:   { name: 'Cœur fêlé',        desc: 'dégâts +60 %, mais un cœur en moins' },
+    jinx:      { name: 'Mauvais œil',      desc: 'verrouillage bien plus lent' },
+  },
+  // Troisième carte d'une offrande : voilée (objet inconnu, rare ou maudit) ou pacte (rare, un cœur en moins).
+  veiledName: '???',
+  veiledDesc: 'objet inconnu · parfois très bon, parfois pire',
+  pactCost:   '− 1 cœur maximum',
+  // Offrande à l'écran (offerCards.js).
+  offerTitle: 'OFFRANDE',
+  offerHint:  'clic · 1 2 3 · ← → puis entrée · manette : croix et A',
+  glitchKicker: 'GLITCH',
+  glitchSwap:   (a, b) => `${a} → ${b}`,
+  frenzy:       'FRÉNÉSIE',
+  swarm:        (n, max) => `ESSAIM ${n}/${max}`,
+  eclipse:      'ÉCLIPSE',
+  // Phase 6 : déclenchements des objets (flashJudge, au-dessus du réticule).
+  hermit:       (n, max) => `BERNARD ${n}/${max}`,
+  hermitLost:   'BERNARD RENTRE',
+  eggHatch:     'ÉCLOSION',
+  buoy:         'BOUÉE',
+  phoenix:      'RENAISSANCE',
+  sonar:        'SONAR',
+  hourglass:    'SABLIER',
+  whale:        'BALEINE',
+  // Ensembles : paliers de pièces possédées (SETS, items.js) ; bandeau quand un palier est atteint.
+  setKicker: 'ENSEMBLE',
+  sets: {
+    eclipse2: { name: 'Éclipse',     desc: '+2 verrous ; une salve pleine plonge l’arène dans le noir 2 s : missiles ×3, les ennemis ne tirent plus' },
+    dragon2:  { name: 'Dragon · 2/3', desc: 'tes missiles enflamment : 1 dégât par seconde pendant 3 s' },
+    dragon3:  { name: 'Dragon',      desc: 'transformation : chaque salve pleine crache un souffle de feu devant toi' },
   },
   // Synergies : deux objets précis ensemble (SYNERGIES, items.js) ; bandeau à la découverte.
   synergyKicker: 'SYNERGIE',
   synergies: {
-    sandChain:  { name: 'Ricochet de sable', desc: 'ricochets et éclaboussures bien plus fréquents' },
+    sandChain:  { name: 'Ricochet de sable', desc: 'éclaboussures plus fortes, ricochets bien plus fréquents' },
     predator:   { name: 'Regard de prédateur', desc: 'le verrouillage devient fulgurant' },
     twinMasks:  { name: 'Masques jumeaux',   desc: 'dégâts ×3' },
     hungry:     { name: 'Totem affamé',      desc: 'le petit totem tire deux fois plus' },
@@ -112,6 +238,9 @@ export const ISLAND_SHOOTER = {
     heavy:    { name: 'Fiole lourde',    desc: 'tu te traînes · 20 s' },
     shaky:    { name: 'Fiole trouble',   desc: 'réticule rétréci · 20 s' },
     jam:      { name: 'Fiole poisseuse', desc: 'verrouillage ralenti · 20 s' },
+    storm:    { name: 'Fiole d\'orage',   desc: 'un éclair par seconde · 10 s' },
+    slip:     { name: 'Fiole glissante', desc: 'tu glisses comme sur la glace · 20 s' },
+    mist:     { name: 'Fiole de brume',  desc: 'le brouillard tombe · 20 s' },
   },
 
   wave:     (n, total) => `VAGUE ${n}/${total}`,
@@ -119,27 +248,57 @@ export const ISLAND_SHOOTER = {
   bossKicker:  'alerte',
   hintMouse: ['souris — viser', 'clic maintenu — verrouiller · relâcher — tirer', 'zqsd — se déplacer · tab — pause'],
   hintPad:   ['stick droit — viser', 'RT maintenu — verrouiller · relâcher — tirer', 'start — pause'],
+  // Passage en première personne à la souris : le navigateur ne rend la souris qu'à un clic.
+  clickToAim: 'clic — reprendre la visée',
   pauseTitle: 'pause',
   btnResume:  'reprendre',
   btnQuit:    'quitter la mission',
 
   // Bilan, façon écran d'Area de Rez (libellés laissés en anglais : c'est le clin d'œil).
   endTitle:    name => `area — ${name.toLowerCase()}`,
-  endWin:      'zone libérée',
+  endWin:      'succès',
   endLost:     'signal perdu',
   endQuit:     'transmission coupée',
   analyzation: 'analyzation',
-  shotDown:    'shot down',
-  support:     'support item',
+  endKilled:   'ennemis abattus',
+  endChain:    'chaîne max · salve max',
+  endChainVal: (chain, salvo) => `×${chain} · ${salvo ? `${salvo} missile${salvo > 1 ? 's' : ''}` : '—'}`,
+  endHonor:    'titre',
+  endVictim:   'victime préférée',
+  endLoot:     'butin',          // matériau de la mission ramassé (loot.js), pour le mécano
+  endVictimVal: (n, kind) => { const [one, many] = VICTIMS[kind] ?? []; return one ? `${n} ${n > 1 ? many : one}` : null; },
+  // PLACEHOLDER — titre honorifique : le premier qui s'applique (index.js, _honor).
+  honors: {
+    untouchable: 'Intouchable',          // aucun coup reçu
+    marathon:    'Marathonien de l\'île', // boucle 3 gagnée
+    bomber:      'Artificier',            // trois super attaques ou plus
+    edge:        'Sur le fil',            // gagné avec un seul cœur
+    chain:       'Maître de la chaîne',
+    salvo:       'Pluie battante',        // une salve au maximum de verrous
+    tourist:     'Vacancier',
+    lost:        'Tombé avec panache',
+  },
   points:      n => `${n} pts`,
   gain:        n => `+${n} data`,
   newRecord:   'nouveau record',
   btnEnd:      'Continuer',
+  // PLACEHOLDER — boucles : une mission gagnée se rejoue aussitôt, plus dure, avec le build ; la data
+  // de toute la partie est versée en encaissant (ou à la défaite).
+  loopLabel:   n => `boucle ${n}`,
+  btnLoop:     n => `boucle ${n} ▸`,
+  btnCashOut:  'encaisser',
+  loopHint:    'même mission, plus dure · tu gardes tes objets et tes cœurs',
+  runGain:     n => `partie : ${n} data`,
+  loopStart:   n => `Boucle ${n}. Ils sont plus nombreux… et certains brillent d'or.`,
 
   // Lobby de la radio — remplace le dialogue une fois la première mission jouée.
   // Une fréquence par mission. Ton de l'île au couchant, pas militaire (retour du 16/10).
   lobbyKicker: 'radio shooter',
   lobbyTitle:  'lessgo',
+  // Bandeau déroulant : il annonce le butin de la mission sélectionnée (loot.js), sinon le message d'accueil seul.
+  lobbyTicker: (mission, loot) => 'Bienvenue au shooter de l\'île. Venez vous éclater au shooter de l\'île.'
+    + (loot ? ` Gagnez ${loot} en abattant vos ennemis dans la mission ${mission} !` : ''),
+  lobbyLoot: { ferraille: 'des ferrailles', pixel: 'des pixels', circuit: 'des circuits', ivoire: 'de l\'ivoire', nacre: 'de la nacre', spores: 'des spores' },
   freqLabel:   f => `${f} MHz`,
   missions: {
     // start : au départ · boss / bossHud : arrivée et nom du boss · bossTip : dit la première
@@ -160,10 +319,32 @@ export const ISLAND_SHOOTER = {
         '…envoyez l\'hélico.',
       ],
     },
-    // PLACEHOLDER — missions 2 à 4.
+    // Le donjon (24/10) : vu de haut, salle par salle. On y est aspiré par la radio (cartridge.js).
+    // patternTips : dits la première fois que le dragon lance chacune de ses attaques.
     2: {
+      freq: '90.1', name: 'Le donjon', format: '9 salles · le dragon',
+      line: '…bip… bip-bip… Le dragon est reveillé, et il est en colère...',
+      start:   'Bienvenue. Vide la salle et les portes s\'ouvriront.',
+      boss:    'Le dragon est sous la dernière salle. Plus maintenant.',
+      bossHud: 'DRAGON',
+      bossTip: 'Il plonge sous les dalles. Attends qu\'il ressorte.',
+      patternTips: {
+        breath: 'Le sol rougit devant lui : sors du cône !',
+        fan:    'Des boules de feu en éventail. Faufile-toi entre elles.',
+        summon: 'Il appelle sa garde par les portes.',
+      },
+      roomTip: 'La porte est ouverte. Passe dans la salle suivante.',
+      intercepts: [
+        '…une salle de plus…',
+        '…ça sent le soufre…',
+        '…tu entends battre la pierre ?…',
+        '…la dernière porte.',
+      ],
+    },
+    // PLACEHOLDER — missions 3 à 5.
+    3: {
       freq: '91.7', name: 'Les totems', format: '9 vagues · un totem géant',
-      line: '…kssh… le sable bouge. Les vieux totems se réveillent. Saute quand le sol tremble.',
+      line: '…kssh… le sable bouge. Les totems se réveillent. Saute quand le sol tremble.',
       start:   'Ça vient d\'en dessous. Abats un marcheur et sa tête s\'envole : garde un œil en l\'air.',
       boss:    'Le grand totem sort du sable.',
       bossHud: 'TOTEM',
@@ -182,7 +363,7 @@ export const ISLAND_SHOOTER = {
     },
     // La mission de l'arène : enlevé par une soucoupe, on joue dans un jeu télévisé devant des
     // droïdes. speaker : le présentateur parle à la place de la radio.
-    3: {
+    4: {
       freq: '96.4', name: 'Le grand show', format: '9 vagues · la soucoupe', speaker: '🎙',
       line: '…krr… une lumière dans le ciel. Elle vient pour toi. Ne lutte pas.',
       start:   'Mesdames et messieurs les droïdes… notre candidat est arrivé ! Applaudissez !',
@@ -197,8 +378,13 @@ export const ISLAND_SHOOTER = {
       // Annoncé la première fois que l'arène change de sol (levels/arena.js).
       floorTips: {
         manege:     'Et que ça tourne ! Accrochez-vous, cher candidat !',
-        plateaux:   'Le plateau se transforme ! Prenez de la hauteur !',
         extinction: 'Coupez les projecteurs ! On joue dans le noir !',
+        spirale:    'La spirale s\'ouvre ! Ne vous laissez pas aspirer, cher candidat !',
+      },
+      // Dits quand la caméra change de vue entre deux vagues (missions.js : views).
+      viewTips: {
+        fps: 'Caméra embarquée ! Vivez le show de l\'intérieur !',
+        top: 'Et retour en plan large !',
       },
       intercepts: [
         '…quel tir ! Le public est en délire !',
@@ -210,7 +396,7 @@ export const ISLAND_SHOOTER = {
     // PLACEHOLDER — L'ère glaciaire : on y part par un voyage dans le temps (montagne enneigée,
     // levels/glacier.js). floorTips : dits la première fois que la météo change. stunned /
     // armorBroken : bandeaux (rhinocéros ou mamouth sonné, armure de givre brisée).
-    4: {
+    5: {
       freq: '99.1', name: 'L\'ère glaciaire', format: '9 vagues · un mamouth',
       line: '…krr… cette fréquence n\'existe pas encore. Ou plus. Tiens-toi prêt, ça va secouer.',
       start:   'Bienvenue il y a très longtemps. Reste sur les sentiers, la poudreuse te ralentit.',
@@ -240,8 +426,8 @@ export const ISLAND_SHOOTER = {
         '…il arrive.',
       ],
     },
-    // 5e depuis l'arrivée de L'ère glaciaire en 4e.
-    5: {
+    // 6e : 5e depuis l'arrivée de L'ère glaciaire, puis le donjon s'est glissé en 2e.
+    6: {
       freq: '103.9', name: 'Le grand large', format: '9 vagues · la méduse reine',
       line: '…kssh… quelque chose remonte du large. Garde un œil sur l\'eau.',
       start:   'Ils tirent depuis l\'eau. Abats-les quand ils font surface.',
@@ -261,6 +447,7 @@ export const ISLAND_SHOOTER = {
   rowRecord:   'record',
   rowAnalyz:   'analyzation',
   rowShot:     'shot down',
+  rowLoops:    'boucles',
   btnLaunch:   'écouter',
   btnControls: 'commandes',
   btnBack:     'retour',
@@ -275,4 +462,40 @@ export const ISLAND_SHOOTER = {
     ['pause',        'tab · start'],
   ],
   invertY:     on => `stick vertical : ${on ? 'inversé' : 'normal'}`,
+  controlsNote: 'souris ou manette conseillées : au trackpad, garder le clic enfoncé en visant est très difficile',
+  // Bandeau quand on soupçonne un trackpad (trackpad.js) : défilement à petits pas, ou clics tapés au lieu de maintenus.
+  trackpadTitle: 'TRACKPAD ?',
+  trackpadWarn:  'Tu joues avec un trackpad ?! Ce mode se joue à la souris ou à la manette : si tu joues avec un trackpad tu es nul. Nul. Nuuuul.',
+};
+
+// ── MACHINE À CAPSULES — plage de l'île, à côté de la radio (minigames/islandShooter/capsules.js) ─
+// PLACEHOLDER — à réécrire. Board des capsules : claude.ai/artifact/RkacqQoMMqBMwE3F98rtJC.
+export const CAPSULES = {
+  name:       'Machine à capsules',
+  title:      'Capsules',
+  banner:     'Bannière de la semaine',
+  bannerHint: 'poids ×2',
+  machine:    (n, total) => `machine ${n}/${total} boules`,
+  collection: (n, total) => `collection ${n}/${total}`,
+  tier:       { l: 'Légendaire', r: 'Rare', u: 'Peu commun', c: 'Commun' },
+  tiers:      { l: 'Légendaires', r: 'Rares', u: 'Peu communs', c: 'Communs', start: 'Départ' },
+  pull1:      price => `tirer ×1 · ${price}`,
+  pull10:     price => `tirer ×10 · ${price}`,
+  pullLast:   (n, price) => `les ${n} dernières · ${price}`,
+  empty:      'Tire une capsule : elle s\'ouvre ici.',
+  isNew:      'nouveau',
+  isSet:      'ensemble',
+  setOf:      n => `ensemble de ${n} pièces`,
+  full:       'Machine vide · collection complète',
+  unknown:    '???',
+  inMachine:  'encore dans la machine',
+  data:       n => `${n} DATA`,
+  help:       '[Entrée] tirer · [E] fermer',
+  lobbyBtn:   'collection',
+  // Petite fenêtre qui s'ouvre d'abord devant la machine (le grand écran vient avec « collection »).
+  pullOne:    price => `tirer une boule · ${price}`,
+  open:       'collection',
+  back:       'retour',
+  smallHelp:  '[Entrée] tirer · [E] fermer',
+  smallLead:  'Une boule, un objet de plus pour le mode de tir.',
 };

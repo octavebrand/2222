@@ -14,8 +14,16 @@ export const DIALOGUES = {
 // ── MONOLOGUES — voix off (triggerMonologue)
 export const MONOLOGUES = {
   l4_arrival: 'Suite du processus de collecte. Sonar actif. Capteurs ok',
-  // PLACEHOLDER — fin du prologue : perte du saut, de la vitesse et du planeur (powerLoss.js)
-  prologue_loss: 'Anomalie au transfert. Modules de propulsion hors ligne. Saut, vitesse, planeur : perdus. Reprise du protocole en mode dégradé.',
+  // PLACEHOLDER — plongée d'arrivée (cinematics/oceanDive.js) : une ligne par module éjecté,
+  // puis la reprise. La cause de la panne reste non identifiée, voulu. Lignes courtes : chacune
+  // doit s'écrire et s'effacer en ~3,5 s, le temps entre deux pannes.
+  l4_perte_saut:    'Module de saut : hors ligne.',
+  l4_perte_vitesse: 'Module de propulsion : hors ligne.',
+  l4_perte_planeur: 'Module de vol plané : hors ligne.',
+  l4_perte_fin:     'Cause non identifiée. Reprise du protocole en mode dégradé.',
+  // PLACEHOLDER — flash du passé au monolithe (cinematics/monolithOcean.js), comme celui de la forêt
+  l4_archive_debut: 'Archive. Lecture forcée',
+  l4_archive_fin:   '',
 };
 
 // ── SONAR — nodes fixes (fixed), collectables (nodes), 9e node de fin de zone (completion)
@@ -38,7 +46,30 @@ export const SONAR = {
 // ── VESTIGES
 export const VESTIGES = {
   l4_sphere: '...',
+  l4_monolith: 'ALERTE SECHERESSE — NIVEAU -6M', // PLACEHOLDER
 };
 
 // ── SPHÈRE ROUGE — course-poursuite (race.js)
 export const SPHERE_ROUGE = ['Encore toi ? Suis moi si tu peux.'];
+
+// ── JARDIN DES SPORES — récoltes (minigames/spores.js) et effets (gardenFx.js) ─
+// PLACEHOLDER — à réécrire. Les effets jouent partout en exploration, jamais en mission.
+export const GARDEN = {
+  fx: {
+    moon:      'Gravité lunaire',
+    mini:      'Mini-sonde',
+    giant:     'Sonde géante',
+    fireflies: 'Lucioles',
+    rainbow:   'Arc-en-ciel',
+    petals:    'Pluie de pétales',
+    spores2:   'Spores ×2',
+    spores3:   'Spores ×3',
+    spores5:   'Spores ×5',
+    fog:       'Brume colorée',
+  },
+  fxDesc:  (name, dur) => `${name} · ${dur}`,
+  matter:  list => list,
+  accel:   pct => pct >= 1 ? 'fait mûrir les autres cultures' : `les autres cultures mûrissent de ${Math.round(pct * 100)} %`,
+  accelDone: 'Les autres cultures grandissent d\'un coup.',
+  harvestHint: desc => desc ? `${desc} · [E] récolter` : '[E] récolter',
+};

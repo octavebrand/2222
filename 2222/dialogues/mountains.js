@@ -23,12 +23,26 @@ export const DIALOGUES = {
     'Mais attends ! Montre moi cette photo ! Enkiiii',
     'Oh pétard… C\'est lui, le Vicieux. Je le reconnais. Il faut le retrouver. A tous les coups il traîne pas loin des créatures.',
   ],
+  // PLACEHOLDER — la porte de la station allumée (relevé terminé), tant que le fantôme n'est pas photographié.
+  l3_vieillard_station: [
+    'La tour ? Elle a toujours été là, té. Et il a toujours plu. Mon grand-père disait déjà « il pleut depuis toujours », enki.',
+    'Il paraît qu\'il y a des machines là-haut, qui bricolent les nuages. Moi j\'y monte pas. J\'ai le vertige et puis j\'aime bien la pluie.',
+  ],
+  // PLACEHOLDER — la pluie arrêtée (Pluie infinie gagnée).
+  l3_vieillard_soleil: [
+    'Oh pétard. Le soleil. Je savais même plus de quelle couleur il était.',
+    'C\'est toi qui as fait ça ? Fada. Bon. Faut que je me trouve un chapeau, maintenant.',
+  ],
 };
 
 // ── MONOLOGUES — voix off (triggerMonologue)
 export const MONOLOGUES = {
   l3_arrival: 'Suite du processus de collecte. Je me pose des questions. Je ne sais pas si je dois l\'évoquer dans mes transmissions. Aucune pertinence pour la mission. Tant mieux.',
   l3_releve:  'Sonar inutile sur cette zone. Protocole visuel requis. Touche P : objectif.',
+  // PLACEHOLDER — au cliché panorama : la sonde remarque la station (sa porte s'allume).
+  l3_station: 'Une tour dans les nuages. Elle émet encore. Les gouttes sont chargées de spores : c\'est elle qui fait pleuvoir. La porte du bas répond à mon signal.',
+  // PLACEHOLDER — fin de la cinématique de la première victoire (cinematics/stationSun.js).
+  l3_soleil:  'Précipitations : nulles. Première fois depuis la mise en service de la station. Je ne sais pas comment l\'écrire dans le rapport.',
 };
 
 // ── RELEVÉ — mode photo de mountains (minigames/photo.js) ────────────────────
@@ -62,6 +76,57 @@ export const RELEVE = {
   fantome: {
     sonde:     'Une silhouette dans l\'objectif. Rien quand je regarde sans. Défaut du capteur.',
     protocole: 'Artefact optique — ignoré',
+  },
+};
+
+// ── STATION MÉTÉO — Pluie infinie (mission 7 du mode de tir) ─────────────────
+// PLACEHOLDER — tout est à réécrire. door* : la porte au pied de la tour (mountains.js) ; lobby :
+// remplace les textes de la radio sur le panneau de la porte (lobby.js) ; mission : mêmes clés que
+// ISLAND_SHOOTER.missions (dialogues/island.js), assemblée sous ISLAND_SHOOTER.missions[7]. floorTips :
+// dit en arrivant à chaque étage (levels/station.js) ; antennaDown : bandeau quand une antenne du
+// Cœur tombe ; coreOpen : les quatre à terre ; liftTip : premier étage vidé.
+export const STATION = {
+  doorName:   'Station météo',
+  doorLocked: ['Une porte blindée. Plaque rouillée : STATION D\'ENSEMENCEMENT — ACCÈS TECHNICIENS.'],
+  lobby: {
+    lobbyKicker: 'station d\'ensemencement',
+    lobbyTitle:  'accès techniciens',
+    lobbyTicker: () => 'Station d\'ensemencement de Madère. En service continu depuis la sécheresse. Merci de ne pas couper le Coeur. Les techniciens lâchent des spores.',
+    freqLabel:   f => `porte ${f}`,
+    btnLaunch:   'entrer',
+    lobbyHelp:   'entrée entrer · échap retour',
+  },
+  mission: {
+    // « Coeur » sans ligature dans ce qui s'affiche au lobby : la police pixel n'a pas le œ minuscule.
+    freq: 'T-00', name: 'Pluie infinie', format: '4 étages · le Coeur',
+    line: 'La pluie vient d\'en haut. Tout en haut. Les techniciens n\'aiment pas les visiteurs.',
+    start:   'Ils arrivent par les trappes. Vide l\'étage et le monte-charge s\'allumera.',
+    boss:    'Le Cœur. C\'est lui qui fait pleuvoir.',
+    bossHud: 'LE COEUR',
+    bossTip: 'Ses antennes le protègent. Abats-les, dans l\'ordre que tu veux.',
+    antennaDown: 'ANTENNE À TERRE',
+    coreOpen: 'Plus une antenne debout. Vise le Cœur !',
+    liftTip: 'Étage vidé. Monte sur le monte-charge.',
+    patternTips: {
+      feu:        'L\'antenne du feu crache des boules. Ne reste pas dans les flammes.',
+      glace:      'Des obus de givre : le sol glisse là où ils tombent.',
+      brouillard: 'Du brouillard, et des techniciens dedans. Tant qu\'ils y sont, tu ne les verrouilles pas.',
+      eclair:     'Les lignes au sol, c\'est la foudre. Sors-en tout de suite.',
+      naked:      'Il crache tout ce qui lui reste. Tiens bon.',
+    },
+    floorTips: {
+      chaufferie:      'Étage 1 · la chaufferie.',
+      froide:          'Étage 2 · la chambre froide. Le givre fait glisser.',
+      humidificateurs: 'Étage 3 · les humidificateurs. Abats le souffleur : son brouillard cache les autres.',
+      bobines:         'Étage 4 · la salle des bobines. Quand le sol clignote, bouge.',
+      sommet:          'Le sommet.',
+    },
+    intercepts: [
+      '…station d\'ensemencement, rapport de maintenance…',
+      '…intrus signalé, étages inférieurs…',
+      '…protocole : protéger le Cœur…',
+      '…il monte.',
+    ],
   },
 };
 

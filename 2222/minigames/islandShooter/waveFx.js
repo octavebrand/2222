@@ -4,7 +4,7 @@
 // lignes de balayage. Remplace le simple « COUCHE n/9 » (retour du 16/10).
 // Écran : du DOM animé en transform/opacity seulement ; scène : une seule sphère.
 import * as THREE from 'three';
-import { scene } from '../../world.js';
+import { scene, camera, renderer } from '../../world.js';
 import { playTone } from '../../audio/sfx.js';
 
 const DUR      = 2.6;
@@ -53,6 +53,53 @@ function _style() {
 // seul — le mot « vague » a été retiré le 16/10 —, ou « alerte » / le nom du boss) ;
 // size : taille de big en px ; from / to : analyzation avant / après (0-1) ;
 // col : couleur (CSS) ; origin : centre du balayage dans la scène.
+// Balayage de la traversée d'un portail : même grille que la vague, mais sur un canevas à part au-dessus
+// du fondu au noir (z 101 > 100), pour la voir passer sur le noir. Elle s'étend lentement (SPREAD_T) mais
+// s'estompe vite (FADE_FROM → END, le noir est complet à ~0,65 s). Sa caméra suit celle du jeu jusqu'au
+// déchargement du niveau (FREEZE_AT = l'attente de loadLevel) : à l'arrivée elle saute au spawn.
+// Horloge réelle, hors de l'état de la vague (le mode de tir peut en jouer une en même temps).
+const SPREAD_T = 3.2, FREEZE_AT = 0.65, FADE_FROM = 0.3, END = 0.6;
+export function playScanFx({ col, origin }) {
+  const rdr = new THREE.WebGLRenderer({ alpha: true, antialias: true });
+  rdr.setPixelRatio(renderer.getPixelRatio());
+  rdr.setSize(window.innerWidth, window.innerHeight);
+  const cv = rdr.domElement;
+  Object.assign(cv.style, { position: 'fixed', inset: '0', zIndex: '101', pointerEvents: 'none' });
+  document.body.appendChild(cv);
+  const sc = new THREE.Scene(), cam = new THREE.PerspectiveCamera();
+  const mat = (o, extra = {}) => new THREE.MeshBasicMaterial({ color: new THREE.Color(col), transparent: true, opacity: o, depthWrite: false, ...extra });
+  const sphere = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 3), mat(0.8, { wireframe: true }));
+  const rg = new THREE.RingGeometry(0.96, 1, 96); rg.rotateX(-Math.PI / 2);
+  const ring = new THREE.Mesh(rg, mat(0.9, { side: THREE.DoubleSide }));
+  sphere.position.copy(origin); ring.position.copy(origin).setY(origin.y + 0.1);
+  sc.add(sphere, ring);
+  playTone(160, { dur: 1.3, vol: 0.07, type: 'sawtooth', to: 1400, cutoff: 2600 });
+
+  const t0 = performance.now();
+  const step = now => {
+    const t = (now - t0) / 1000;
+    if (t >= END) {
+      for (const m of [sphere, ring]) { m.geometry.dispose(); m.material.dispose(); }
+      rdr.dispose(); rdr.forceContextLoss(); cv.remove();
+      return;
+    }
+    if (t < FREEZE_AT) {
+      camera.updateMatrixWorld();
+      camera.matrixWorld.decompose(cam.position, cam.quaternion, cam.scale);
+      cam.fov = camera.fov; cam.aspect = camera.aspect; cam.near = camera.near; cam.far = camera.far;
+      cam.updateProjectionMatrix();
+    }
+    const u = t / SPREAD_T, e = 1 - (1 - u) * (1 - u);
+    const f = (x => 1 - x * x * (3 - 2 * x))(Math.min(1, Math.max(0, (t - FADE_FROM) / (END - FADE_FROM))));
+    sphere.rotation.y = t * 0.6;
+    sphere.scale.setScalar(1 + e * SCAN_R); sphere.material.opacity = 0.8 * f;
+    ring.scale.setScalar(1 + e * SCAN_R * 1.2); ring.material.opacity = 0.9 * f;
+    rdr.render(sc, cam);
+    requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
 export function playWaveFx({ label, kicker, big, size = 36, from, to, col = '#9FF4FF', origin }) {
   disposeWaveFx();
   _style();

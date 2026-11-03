@@ -54,6 +54,10 @@ export function beatSin() {
 
 // Onde impulsionnelle sur le beat — retombe vite après le pic
 // Retourne 0 → 1
+// Amplitude de la pulsation de la sonde (0 → 1) : le rail la fait monter jusqu'au premier drop.
+let _beatAmp = 1;
+export function setBeatAmp(k) { _beatAmp = k; }
+
 export function beatImpulse() {
-  return Math.pow(1 - beatPhase, 3);
+  return Math.pow(1 - beatPhase, 3) * _beatAmp;
 }

@@ -1,6 +1,6 @@
-# OBSERVATOIRE — Tower defense de l'antenne
+# VEILLÉE — Tower defense de l'antenne
 
-> Nom joueur : **Observatoire**. Nom de code interne (dossier, fonctions, variables) : `veillee` / "Veillée" — conservé tel quel pour ne pas répercuter le renommage sur des dizaines de fichiers. Ce document utilise "Observatoire" pour tout ce qui est visible du joueur, "Veillée" seulement pour désigner le code.
+> Nom joueur : **Veillée** depuis le 28/10/2026. Il s'est appelé « Observatoire » un temps ; ce nom va désormais au récepteur de matériaux stellaires de la refonte de l'économie (ECONOMIE.md). Le mini-jeu est gardé de côté et sera sans doute coupé plus tard. Plus bas, « Observatoire » désigne encore ce tower defense : ce sont les notes d'avant le renommage.
 
 Mini-jeu de `levelAntenna` (index 9). Le joueur défend le mât contre des vagues qui remontent la plaza depuis le cercle extérieur. Tout se joue **en vue normale, personnage à pied** : on achète au menu de l'antenne, on marche jusqu'à un nœud, on pose avec E.
 

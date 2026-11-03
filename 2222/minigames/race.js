@@ -2,10 +2,10 @@
 import * as THREE from 'three';
 import { scene, rr } from '../world.js';
 import { activeHeightFn } from '../levelManager.js';
-import { getData, addData, showFlash } from '../idle.js';
+import { showFlash } from '../idle.js';
 import { triggerMonologue } from '../monologue.js';
 import { MONOLOGUES } from '../dialogues.js';
-import { fmtNumber, calcCandyReward, createHudSlot, removeHudSlot } from './index.js';
+import { createHudSlot, removeHudSlot } from './index.js';
 import { setPortalsBlocked } from '../portals.js';
 
 const GRACE_PERIOD = 0.5; // s — temps autorisé hors du cercle avant fail
@@ -92,9 +92,7 @@ function _end(npc, won) {
   npc.nextDirChange = rr(2, 5);
 
   if (won) {
-    const reward = calcCandyReward(getData(), npc.raceLevel, npc.raceSeries);
-    addData(reward);
-    showFlash(`Bien joué !  +${fmtNumber(reward)}`, true);
+    showFlash('Bien joué !', true);
     triggerMonologue(MONOLOGUES.race_topo_complete);
     npc.raceLevel++;
     if (npc.raceLevel >= 6) { npc.raceLevel = 0; npc.raceSeries++; }

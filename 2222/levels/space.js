@@ -11,15 +11,16 @@ import * as catchGame      from '../minigames/catch.js';
 import * as memoryGame     from '../minigames/memory.js';
 import * as wireframeGame  from '../minigames/wireframe.js';
 import { openTerminus, isTerminusOpen } from '../minigames/terminus.js';
-import { addData, showFlash, unlockLevel, isSonarCollected, markSonarCollected } from '../idle.js';
+import { unlockLevel, isSonarCollected, markSonarCollected } from '../idle.js';
 import { refreshPortalLocks } from '../portals.js';
 import { getLastMainLevel, currentLevel } from '../levelManager.js';
-import { save } from '../saveManager.js';
+import { save, isExplorationMode } from '../saveManager.js';
 import { triggerMonologue, clearAmbientPool } from '../monologue.js';
 import { initSonar, disposeSonar, addSonarTextNodes } from '../minigames/sonar.js';
 import { makeMonolith, removeVestige } from '../vestiges.js';
 import { makeDirector } from '../director.js';
 import { makeJukebox } from '../jukebox.js';
+import { makeMecano } from '../mecano.js';
 import { DIALOGUES, MONOLOGUES, VESTIGES, SONAR_NODES, SONAR_FIXED, SONAR_COMPLETION, ARIA, MISC } from '../dialogues.js';
 import { LV, storyNext } from '../levelIds.js';
 
@@ -46,6 +47,7 @@ const _textures  = [];
 let _origTerrainMat   = null;
 let _redBallNPC       = null;
 let _director         = null;
+let _mecano = null;
 let _jukebox          = null;
 let _wireMindNPC      = null;
 let _hexTex           = null;
@@ -137,7 +139,6 @@ function orbitPos(angle, r, tilt, axisAngle) {
 }
 
 const GHOST_COLS         = [0xF0EEFF, 0xEEF4FF, 0xFFEEF5, 0xEEFFF8, 0xFFF5EE, 0xF5F0FF];
-const GHOST_FREE_REWARD   = 20000;
 const CAGE_CX             = 40;
 const CAGE_CZ             = 38;
 const CAGE_R              = 4.0;
@@ -275,6 +276,7 @@ function makeGhosts(count = 8) {
     lines: DIALOGUES.l2_fantomes,
     lineIndex: 0,
     visible: true,
+    hitR: CAGE_R - 0.3,   // les barreaux ; à CAGE_R + sonde on sortait de TALK_DIST
   };
   npcs.push(_creaturesNPC);
   _ghostNpcs.push(_creaturesNPC);
@@ -283,7 +285,7 @@ function makeGhosts(count = 8) {
 // Libération par le Vicieux (traque photo, vicieux.js) — mémorisée : une fois
 // libérées, les créatures errent librement à chaque visite, sans cage.
 const FREED_KEY = 'vicieux:libere';
-function _freeCreatures(candyReward) {
+function _freeCreatures() {
   if (!_mainCage) return;
   markSonarCollected(FREED_KEY);
   const i = npcs.indexOf(_creaturesNPC);
@@ -295,10 +297,6 @@ function _freeCreatures(candyReward) {
   });
   _mainCage = null;
   for (const gh of _ghosts) gh.freed = true;
-  if (candyReward > 0) {
-    addData(candyReward);
-    showFlash(`+${candyReward} DATA`, true);
-  }
 }
 
 function makePlanet({ radius, color, emissive = 0x000000, atmColor, bands,
@@ -380,7 +378,7 @@ function makeWireMind() {
   _wireMindNPC = {
     mesh: g, name: 'L\'Entité',
     lines: DIALOGUES.l2_entite,
-    lineIndex: 0, type: 'immobile', visible: true,
+    lineIndex: 0, type: 'immobile', visible: true, hitR: 1.2,
     gameModule: null, raceState: null, fogState: null, pacteState: null,
   };
   _wireMindNPC.onDialogueEnd = () => {
@@ -434,13 +432,14 @@ function _buildTerminal() {
 
   _terminalSensor = new THREE.Object3D();
   _terminalSensor.position.set(tx, ty + 1, tz);
+  _terminalSensor.rotation.y = g.rotation.y;   // porte la hitBox du terminal
   scene.add(_terminalSensor);
   _unregisterZone = registerExclusionZone(tx, tz, 6);
 
   const prompt = _terminalWon ? ARIA_PROMPT_POSTGAIN : ARIA_PROMPT;
   const termNPC = {
     mesh: _terminalSensor, name: 'Terminal',
-    lines: [], lineIndex: 0, visible: true,
+    lines: [], lineIndex: 0, visible: true, hitBox: [2.3, 1.7],
     customOpen: () => {
       if (isTerminusOpen()) return;
       openTerminus({
@@ -468,7 +467,7 @@ function _buildTerminal() {
   const stoneNPC = {
     mesh: _stoneSensor, name: 'Pierre gravée',
     lines: DIALOGUES.l2_pierre_gravee,
-    lineIndex: 0, visible: true,
+    lineIndex: 0, visible: true, hitR: 0.35,
   };
   npcs.push(stoneNPC);
   _ghostNpcs.push(stoneNPC);
@@ -608,14 +607,14 @@ export function load(_scene) {
   }
 
   makeGhosts();
-  if (isSonarCollected(FREED_KEY)) _freeCreatures(0);
+  if (isSonarCollected(FREED_KEY) || isExplorationMode()) _freeCreatures();
   else {
     _vicieux = makeHuntedVicieux({
       heightFn: H,
       home:     { x: CAGE_CX, z: CAGE_CZ },
       lines:    DIALOGUES.l2_vicieux,
       say:      text => { openDialogueRaw('Le Vicieux', text); scheduleAutoClose(3500); },
-      onFreed:  () => _freeCreatures(GHOST_FREE_REWARD),
+      onFreed:  _freeCreatures,
     });
     initPhotoZone({
       heightFn: H,
@@ -630,6 +629,7 @@ export function load(_scene) {
   makeWireMind();
   _director = makeDirector(5, { near: true }); // circuit Espace
   _jukebox  = makeJukebox(3, { far: true });
+  _mecano   = makeMecano();
 }
 
 export function unload(_scene) {
@@ -692,6 +692,7 @@ export function unload(_scene) {
   _ghostNpcs.length = 0;
   if (_director) { _director.dispose(); _director = null; }
   if (_jukebox)  { _jukebox.dispose();  _jukebox  = null; }
+  if (_mecano)   { _mecano.dispose();   _mecano   = null; }
   occupiedPositions.length = 0;
 }
 

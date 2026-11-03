@@ -1,4 +1,4 @@
-// Les cinq missions du mode de tir (une fréquence chacune dans le lobby) : leurs
+// Les six missions du mode de tir (une fréquence chacune dans le lobby) : leurs
 // ennemis au sol, leurs vagues, leur boss. Données seulement ; textes dans
 // dialogues.js (ISLAND_SHOOTER.missions).
 //
@@ -30,12 +30,13 @@
 // proche, sinon jungle), 'jungle' (sur les flancs du regard), 'sand' (surgissent du sable),
 // 'gate' (par les portes du mur de l'arène), 'ridge' (de l'horizon, sur la crête du glacier).
 // level : la mission se joue hors de l'île — 'arena' (levels/arena.js, on y est emmené par la
-// soucoupe, abduction.js) ou 'glacier' (levels/glacier.js, par le voyage dans le temps, timeTravel.js).
+// soucoupe, abduction.js), 'glacier' (levels/glacier.js, par le voyage dans le temps, timeTravel.js)
+// ou 'dungeon' (levels/dungeon.js, vu de haut, aspiré dans la cartouche, cartridge.js).
 // floors : sol (arène) ou météo (glacier : 'calme' | 'blizzard') de chaque vague, boss compris.
 // airLook : 'bird' — les formations sont des tératornis au lieu des drones (air.js).
-// aliveMax : ennemis au sol en même temps au plus (16 par défaut). offerings : vagues
-// franchies après lesquelles une offrande d'objets apparaît (items.js). squadGap : écart
-// entre les escouades d'une vague (6 s par défaut). droneShooters : part de tireurs dans
+// aliveMax : ennemis au sol en même temps au plus (16 par défaut). squadGap : écart
+// entre les escouades d'une vague (6 s par défaut) ; une offrande d'objets suit chaque vague (items.js,
+// plus de liste `offerings` depuis le 22/10). droneShooters : part de tireurs dans
 // les formations de drones (0,35 par défaut).
 const MAGENTA = 0xFF00AA, CYAN = 0x00FFDD, ORANGE = 0xFF6A00;
 const RED = 0xD8352B, YELLOW = 0xF0BE2C, BLUE = 0x2F68DC;
@@ -62,11 +63,36 @@ export const MISSIONS = {
     ],
   },
 
+  // Le donjon (24/10, inséré en 2e : les missions suivantes ont pris +1, cf setIslandShooterSave) :
+  // vu de haut, salle par salle — une vague par salle, le dragon dans la dernière. Monstres en
+  // voxels, entrent par les portes de la salle. Ni volants ni ondes (illisibles vus de haut).
+  2: {
+    level: 'dungeon', delivery: 'gate', boss: 'dragon', aliveMax: 18, squadGap: 5,
+    kinds: {
+      slime:    { col: MAGENTA, n: 22, looks: ['slime'],    hull: 2, value: 20, speed: 3.4, scale: 1.4,  range: [0, 1],   fire: NEVER,      ability: 'zigzag', split: ['slimeS', 'slimeS'] },
+      slimeS:   { col: MAGENTA, n: 30, looks: ['slime'],    hull: 1, value: 8,  speed: 4.6, scale: 0.85, range: [0, 1],   fire: NEVER,      ability: 'zigzag' },
+      skeleton: { col: MAGENTA, n: 12, looks: ['skeleton'], hull: 3, value: 35, speed: 3.0, scale: 1.3,  range: [10, 18], fire: [3.2, 4.4], tele: 0.9, ability: 'ram' },
+      mage:     { col: CYAN,    n: 10, looks: ['mage'],     hull: 2, value: 30, speed: 2.6, scale: 1.3,  range: [12, 20], fire: [2.4, 3.4], bolt: 16, burst: 2, ability: 'glitch' },
+      mushroom: { col: CYAN,    n: 8,  looks: ['mushroom'], hull: 3, value: 35, speed: 1.4, scale: 1.4,  range: [12, 24], fire: [3.0, 4.0], bolt: 16, burst: 2, mark: true, ability: 'mortar' },
+      armor:    { col: ORANGE,  n: 6,  looks: ['armor'],    hull: 6, value: 60, speed: 2.0, scale: 1.35, range: [8, 14],  fire: [3.4, 4.4], bolt: 15, burst: 3, ability: 'shield', drop: true },
+    },
+    waves: [
+      [[['slime', 3]], [['slime', 2]]],
+      [[['slime', 3]], [['skeleton', 1], ['slime', 2]]],
+      [[['mage', 1], ['slime', 3]], [['skeleton', 2]]],
+      [[['mushroom', 2], ['slime', 2]], [['mage', 2], ['skeleton', 1]]],
+      [[['armor', 1], ['skeleton', 2]], [['slime', 4], ['mage', 1]]],
+      [[['mushroom', 2], ['mage', 2]], [['armor', 1], ['slime', 4]], [['skeleton', 2]]],
+      [[['armor', 1], ['mage', 2], ['slime', 3]], [['skeleton', 3], ['mushroom', 1]]],
+      [[['slime', 5], ['mage', 2]], [['armor', 2], ['skeleton', 2]], [['mushroom', 2], ['mage', 2], ['slime', 3]]],
+    ],
+  },
+
   // Les totems : que des totems (les mous juraient avec, retour du 16/10). Ils surgissent
   // du sable ; le marcheur abattu se sépare en une tête volante et un corps qui fonce.
-  2: {
+  3: {
     // Plus dense depuis le 17/10 (gagnée du premier coup sans objet) ; offrandes après les vagues 2, 4 et 6.
-    delivery: 'sand', boss: 'totem', aliveMax: 20, offerings: [2, 4, 6],
+    delivery: 'sand', boss: 'totem', aliveMax: 20,
     kinds: {
       walker:   { col: MAGENTA, n: 14, looks: ['tiki'],     hull: 2, value: 20, speed: 3.0, scale: 1,    range: [7, 12],  fire: [2.6, 3.6], bolt: 17, burst: 1, ability: 'zigzag', split: ['head', 'headless'] },
       head:     { col: MAGENTA, n: 26, looks: ['tikiHead'], hull: 1, value: 15, speed: 5.0, scale: 1,    range: [8, 14],  fire: [2.2, 3.2], bolt: 18, burst: 1, ability: 'fly', alt: [5, 9] },
@@ -88,35 +114,40 @@ export const MISSIONS = {
 
   // Le grand show : enlevé par une soucoupe depuis la radio, on se bat dans l'arène
   // (levels/arena.js) devant un public de droïdes. Droïdes au sol (la peinture dit
-  // l'arme), drones du runner en renfort aérien ; ils entrent par les portes du mur.
-  3: {
+  // l'arme) ; ils entrent par les portes du mur.
+  4: {
     // Durcie le 17/10 (« beaucoup trop facile ») : droïdes plus solides et plus vifs, vagues
     // plus fournies, escouades toutes les 4 s, plus de tireurs parmi les drones.
-    level: 'arena', delivery: 'gate', boss: 'saucer', aliveMax: 24, offerings: [2, 4, 6], squadGap: 4, droneShooters: 0.55,
-    // Sol de chaque vague (levels/arena.js) ; la vague du boss revient au sol normal.
-    floors: ['normal', 'manege', 'plateaux', 'extinction', 'manege', 'plateaux', 'extinction', 'plateaux', 'normal'],
+    level: 'arena', delivery: 'gate', boss: 'saucer', aliveMax: 24, squadGap: 4,
+    // Sol de chaque vague (levels/arena.js) ; la vague du boss revient au sol normal. Les plateaux
+    // (hexagones mobiles) sont retirés depuis le passage en vue de haut (25/10) ; la spirale (tourbillon)
+    // les remplace, en vue de haut seulement.
+    floors: ['normal', 'spirale', 'manege', 'extinction', 'spirale', 'manege', 'extinction', 'manege', 'normal'],
+    // Vue de chaque vague (25/10) : deux vagues vues de haut, deux en première personne… et la soucoupe vue de haut.
+    views:  ['top', 'top', 'fps', 'fps', 'top', 'top', 'fps', 'fps', 'top'],
     kinds: {
       droidR: { col: MAGENTA, paint: RED,    n: 16, looks: ['droid'], hull: 4, value: 30, speed: 3.2, scale: 1.1, range: [7, 13],  fire: [2.0, 2.8], bolt: 20, burst: 3 },
       droidY: { col: ORANGE,  paint: YELLOW, n: 8,  looks: ['droid'], hull: 4, value: 35, speed: 2.4, scale: 1.1, range: [16, 26], fire: [2.8, 3.6], bolt: 18, burst: 2, mark: true, ability: 'mortar' },
       droidB: { col: CYAN,    paint: BLUE,   n: 6,  looks: ['droid'], hull: 6, value: 50, speed: 2.2, scale: 1.2, range: [10, 16], fire: [3.2, 4.2], bolt: 18, burst: 2, ability: 'shield', drop: true },
     },
+    // Drones retirés le 25/10 « pour l'instant » (vue de haut) : leurs escouades sont devenues des droïdes.
     waves: [
-      [[['droidR', 3]], [['air:line', 1]], [['droidR', 2]]],
-      [[['droidR', 3]], [['air:vee', 1], ['droidY', 1]], [['droidR', 3]]],
-      [[['droidR', 3], ['droidY', 1]], [['air:snake', 1]], [['droidR', 3], ['droidY', 1]]],
-      [[['droidB', 1], ['droidR', 3]], [['air:ring', 1], ['droidY', 1]], [['air:darts', 1], ['droidR', 3]]],
-      [[['droidR', 4], ['droidY', 1]], [['air:vee', 1], ['droidB', 1], ['droidR', 2]], [['air:darts', 1], ['droidY', 2]], [['droidR', 3]]],
-      [[['air:cross', 1], ['droidR', 2]], [['droidY', 2], ['droidB', 1], ['droidR', 3]], [['air:snake', 1], ['droidR', 3]], [['air:darts', 1]]],
-      [[['air:ring', 1], ['air:darts', 1]], [['droidB', 1], ['droidR', 4]], [['droidY', 2], ['droidR', 3]], [['droidB', 1], ['air:vee', 1]]],
-      [[['air:cross', 1], ['droidY', 2], ['droidR', 2]], [['air:vee', 1], ['air:darts', 1], ['droidR', 3]], [['droidB', 2], ['droidR', 4], ['droidY', 1]], [['droidR', 4], ['air:darts', 1]]],
+      [[['droidR', 3]], [['droidR', 2]], [['droidR', 2]]],
+      [[['droidR', 3]], [['droidR', 2], ['droidY', 1]], [['droidR', 3]]],
+      [[['droidR', 3], ['droidY', 1]], [['droidR', 2]], [['droidR', 3], ['droidY', 1]]],
+      [[['droidB', 1], ['droidR', 3]], [['droidR', 2], ['droidY', 1]], [['droidY', 1], ['droidR', 3]]],
+      [[['droidR', 4], ['droidY', 1]], [['droidR', 4], ['droidB', 1]], [['droidY', 3]], [['droidR', 3]]],
+      [[['droidR', 4]], [['droidY', 2], ['droidB', 1], ['droidR', 3]], [['droidR', 5]], [['droidY', 1]]],
+      [[['droidR', 2], ['droidY', 1]], [['droidB', 1], ['droidR', 4]], [['droidY', 2], ['droidR', 3]], [['droidB', 1], ['droidR', 2]]],
+      [[['droidR', 4], ['droidY', 2]], [['droidR', 5], ['droidY', 1]], [['droidB', 2], ['droidR', 4], ['droidY', 1]], [['droidR', 4], ['droidY', 1]]],
     ],
   },
 
   // L'ère glaciaire : voyage dans le temps vers une montagne enneigée (levels/glacier.js).
   // Les bêtes arrivent de l'horizon ; neige profonde hors des sentiers, lac gelé qui se fend,
   // blizzard à certaines vagues. Tératornis en l'air (gyres qui piquent, V qui tirent).
-  4: {
-    level: 'glacier', delivery: 'ridge', boss: 'mammoth', aliveMax: 18, offerings: [2, 4, 6], airLook: 'bird', droneShooters: 0.3,
+  5: {
+    level: 'glacier', delivery: 'ridge', boss: 'mammoth', aliveMax: 18, airLook: 'bird', droneShooters: 0.3,
     floors: ['calme', 'calme', 'blizzard', 'calme', 'blizzard', 'calme', 'blizzard', 'blizzard', 'calme'],
     kinds: {
       wolf:      { col: MAGENTA, n: 18, looks: ['wolf'],      hull: 1, value: 15, speed: 5.5, scale: 1,    range: [8, 11],  fire: [1.6, 2.6], ability: 'pack' },
@@ -139,8 +170,8 @@ export const MISSIONS = {
   },
 
   // Le grand large : sous-marins et méduses géantes tirent depuis l'eau, les filaires débarquent et glitchent.
-  // 5e depuis le 17/10 (L'ère glaciaire a pris sa place).
-  5: {
+  // 6e : 5e depuis le 17/10 (L'ère glaciaire a pris sa place), puis le donjon s'est glissé en 2e (24/10).
+  6: {
     delivery: 'boat', boss: 'queen',
     kinds: {
       wire:  { col: CYAN,   n: 16, looks: ['wire'], hull: 2, value: 25, speed: 3.2, scale: 1,    range: [9, 16], fire: [2.8, 3.8], bolt: 20, burst: 1, ability: 'glitch' },
@@ -157,6 +188,38 @@ export const MISSIONS = {
       [[['wire', 4], ['sub', 1]], [['medusa', 2], ['wireH', 1]], [['sub', 2], ['wire', 3]]],
     ],
   },
+
+  // Pluie infinie (30/10) : la station météo de Madère, lancée depuis sa porte (door : absente de
+  // la radio). On monte la tour étage par étage (levels/station.js), deux vagues par étage, vues
+  // alternées ; chaque étage présente un élément puis le mélange aux précédents. Techniciens,
+  // cousins du mécano ; leurs dangers au sol sont dans hazards.js (lob : boule ou obus en cloche,
+  // element = feu | glace ; fog : nuage autour de lui ; zap : ligne foudroyée). Butin : des spores
+  // (loot.js), spores = celles que l'ennemi peut lâcher. Quantités provisoires, comme ailleurs.
+  // music : slug du morceau (audio/cues/), à la place de celui du mode de tir.
+  7: {
+    level: 'station', door: true, music: 'pluie-infinie', delivery: 'gate', boss: 'coeur', aliveMax: 18, squadGap: 5,
+    floors: ['chaufferie', 'chaufferie', 'froide', 'froide', 'humidificateurs', 'humidificateurs', 'bobines', 'bobines', 'sommet'],
+    views:  ['top', 'fps', 'top', 'fps', 'top', 'fps', 'top', 'fps', 'top'],
+    kinds: {
+      cle:        { col: MAGENTA, n: 30, looks: ['techCle'],        hull: 2, value: 15, speed: 4.4, scale: 1,   range: [0, 1],   fire: NEVER,      ability: 'zigzag', spores: [3, 5] },
+      feu:        { col: MAGENTA, n: 10, looks: ['techFeu'],        hull: 3, value: 30, speed: 3.0, scale: 1,   range: [7, 12],  fire: [2.6, 3.6], burst: 1, ability: 'lob', element: 'feu', spores: [2, 11] },
+      glace:      { col: CYAN,    n: 10, looks: ['techGlace'],      hull: 3, value: 30, speed: 2.4, scale: 1,   range: [14, 22], fire: [3.0, 4.0], burst: 1, ability: 'lob', element: 'glace', spores: [6, 7] },
+      brouillard: { col: CYAN,    n: 6,  looks: ['techBrouillard'], hull: 4, value: 40, speed: 2.2, scale: 1,   range: [9, 15],  fire: NEVER,      ability: 'fog', spores: [1, 4, 9] },
+      eclair:     { col: ORANGE,  n: 4,  looks: ['techEclair'],     hull: 6, value: 60, speed: 2.0, scale: 1.2, range: [10, 18], fire: [3.2, 4.2], burst: 0, tele: 0.7, ability: 'zap', drop: true, spores: [0, 8] },
+    },
+    waves: [
+      [[['cle', 4]], [['cle', 3]]],
+      [[['feu', 2], ['cle', 3]], [['cle', 4]]],
+      [[['glace', 2], ['cle', 3]], [['feu', 1], ['cle', 3]]],
+      [[['glace', 2], ['feu', 2]], [['cle', 5]]],
+      [[['brouillard', 1], ['glace', 2], ['cle', 3]], [['feu', 2], ['cle', 2]]],
+      [[['brouillard', 2], ['feu', 2]], [['glace', 2], ['cle', 4]]],
+      [[['eclair', 1], ['cle', 4]], [['brouillard', 1], ['glace', 2]]],
+      [[['eclair', 2], ['feu', 2], ['cle', 3]], [['brouillard', 2], ['glace', 2]], [['cle', 5]]],
+    ],
+  },
 };
 
 export const MISSION_IDS = Object.keys(MISSIONS).map(Number);
+// Les fréquences de la radio de l'île : les missions lancées ailleurs (door) n'y sont pas.
+export const RADIO_IDS = MISSION_IDS.filter(id => !MISSIONS[id].door);

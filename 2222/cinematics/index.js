@@ -1,6 +1,6 @@
 // Socle des cinématiques scénarisées : joueur figé, caméra pilotée par le script
 // (player.js setCameraDirector), Échap pour passer, une seule fois par partie
-// (clé `cine:<key>` dans sonarCollected, sauvegardée). Pas de bandes noires
+// (clé `cine:<key>` dans sonarCollected, sauvegardée) sauf def.replay (stèles). Pas de bandes noires
 // (choix du 19/10) : même facture que les cinématiques du mode de tir et du
 // module optique, qui gardent leur propre boucle.
 //
@@ -17,6 +17,8 @@ import { isPhotoMode } from '../minigames/photo.js';
 import { isDanceActive } from '../minigames/dance.js';
 import { isIslandShooterActive } from '../minigames/islandShooter/index.js';
 import { isVeilleeMode } from '../minigames/veillee/index.js';
+import { stopRain } from '../rain.js';
+import { LV } from '../levelIds.js';
 
 let _queue = [];
 let _cur = null; // { def, t }
@@ -29,7 +31,7 @@ export function isCinematicPlaying() { return !!_cur; }
 // def.level : niveau où la jouer (défaut : le niveau courant) — l'arrivée est mise
 // en file avant que la forêt ne soit chargée.
 export function queueCinematic(def) {
-  if (isSonarCollected(`cine:${def.key}`) || _queue.some(d => d.key === def.key)) return;
+  if ((!def.replay && isSonarCollected(`cine:${def.key}`)) || _queue.some(d => d.key === def.key)) return;
   _queue.push({ ...def, level: def.level ?? currentLevel });
 }
 export function isCinematicQueued(key) { return _queue.some(d => d.key === key) || _cur?.def.key === key; }
@@ -40,6 +42,7 @@ function _canStart() {
 }
 
 function _start(def) {
+  if (currentLevel !== LV.MOUNTAINS) stopRain(); // avant start() : certains scripts mémorisent le brouillard
   if (def.start?.(getCameraRestPose()) === false) return;
   markSonarCollected(`cine:${def.key}`); // marquée dès le début : passée ou interrompue, elle ne revient pas
   _cur = { def, t: 0 };

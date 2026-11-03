@@ -14,6 +14,14 @@
 //           entre deux attaques une armure de givre en plaques à briser.
 //   queen — Le grand large : méduse reine au large ; pulse et lâche des éventails de
 //           spores, appelle des méduses, plonge et refait surface ailleurs.
+//   dragon — Le donjon (vu de haut) : dragon 8 bits en voxels, au centre de sa salle ; souffle
+//           de feu en cône annoncé au sol, éventail de boules de feu, squelettes appelés par
+//           les portes. Sous la moitié de sa vie, il plonge dans le sol entre deux attaques
+//           (intouchable) et ressort ailleurs dans la salle. Il ne vole pas.
+//   coeur — Pluie infinie (station de Madère) : la tour-turbine au sommet, un orage enfermé derrière
+//           son hublot. Quatre antennes l'alimentent, une par élément ; tant qu'une est debout il est
+//           intouchable et lance, à tour de rôle, l'attaque des antennes encore debout. On choisit
+//           l'ordre dans lequel on les abat ; les quatre à terre, le hublot vire au rouge.
 import * as THREE from 'three';
 import { scene } from '../../world.js';
 import { fireBolt, burst } from '../railshooter/shots.js';
@@ -23,7 +31,8 @@ import { addCameraShake } from '../../player.js';
 import { drawHeli, hideHeli, heliMuzzle, makeLookGroup, makeSaucer, animateSaucer, drawLane, hideLane, LANE_N } from './units.js';
 import { lobShell, sporeFan } from './sea.js';
 import { spawnFormation, airCount } from './air.js';
-import { sfxBossEmerge, sfxQuake, sfxShellFall, sfxWhistle, sfxTrumpet, sfxStomp, sfxSnort, sfxCrash, sfxIceBreak } from './sounds.js';
+import { sfxBossEmerge, sfxQuake, sfxShellFall, sfxWhistle, sfxTrumpet, sfxStomp, sfxSnort, sfxCrash, sfxIceBreak, sfxRoar, sfxSink } from './sounds.js';
+import { lob, zap, addFog, ELEMENT_COL } from './hazards.js';
 import { G, rr, seaSpot, landSpot } from './state.js';
 
 const _v = new THREE.Vector3();
@@ -39,6 +48,7 @@ export function spawnBoss(type, p, texts) {
   B.onHit = () => { B.flash = 0.1; };
   B.onKill = () => {
     G.killed++;
+    G.dropLoot?.(B.pos, true);
     for (let k = 0; k < 3; k++) burst(B.pos, k ? 0xFFAA33 : B.col, 70, 26);
     playTone(120, { dur: 1.4, vol: 0.3, type: 'sawtooth', to: 30, cutoff: 900 });
     addCameraShake(1.2);
@@ -46,7 +56,7 @@ export function spawnBoss(type, p, texts) {
   };
   B.tip = () => { if (!B.tipSaid && texts.bossTip) { B.tipSaid = true; G.say(texts.bossTip, 3.5); } };
   G.spawned++;
-  ({ heli: _heli, totem: _totem, hive: _hive, queen: _queen, saucer: _saucer, mammoth: _mammoth })[type](B, p);
+  ({ heli: _heli, totem: _totem, hive: _hive, queen: _queen, saucer: _saucer, mammoth: _mammoth, dragon: _dragon, coeur: _coeur })[type](B, p);
   B.maxHull = B.hull;
   return B;
 }
@@ -346,6 +356,9 @@ function _queen(B, p) {
 // ── SOUCOUPE ─────────────────────────────────────────────────────────────────
 const SAUCER_PATTERNS = ['beam', 'drop', 'barrage'];
 const WARP_T = 1.6, SAUCER_UP = 7.5, SAUCER_ALT = 12, BEAM_R = 3.2, BEAM_TELE = 1.3, BEAM_HIT = 0.5;
+// Vue de haut (l'arène depuis le 25/10) : plus basse, plus près, et la téléportation ne monte pas jusqu'à la
+// caméra (28 u) ; au-dessus du joueur pendant le rayon, elle devient translucide pour laisser voir le cercle.
+const TOP_ALT = 9, TOP_WARP_UP = 4, TOP_RAD = 13, TOP_SEE_THROUGH = 0.3;
 
 function _saucer(B, p) {
   const sc = makeSaucer();
@@ -359,7 +372,10 @@ function _saucer(B, p) {
     order: [...SAUCER_PATTERNS].sort(() => Math.random() - 0.5), pi: 0, pattern: null, said: {},
     fireT: 1, fireEvery: [2.0, 1.4], tele: 0, shots: 0, shotT: 0, burstN: 3, ang: Math.random() * 6.28, rad: 20,
     tx: p.x, tz: p.z, mx: p.x, mz: p.z, beamT: 0, strikeT: 0, drops: 0, dropT: 0, reinfT: 8, reinfK: 0 });
-  B.pos.set(p.x + 30, 40, p.z + 30);
+  B.pos.set(p.x + 30, G.top ? 16 : 40, p.z + 30);
+  const alt = G.top ? TOP_ALT : SAUCER_ALT, rad = G.top ? TOP_RAD : 20;
+  const hull = [];
+  if (G.top) sc.g.traverse(o => { if (o.isMesh && o !== sc.beam) { o.material.transparent = true; hull.push(o.material); } });
 
   const begin = () => {
     B.pattern = B.order[B.pi++ % B.order.length];
@@ -381,19 +397,19 @@ function _saucer(B, p) {
     if (B.state === 'warp') {
       // Téléportation : elle file en hauteur vers sa prochaine position, intouchable.
       const a = B.ang += dt * 2.5;
-      tx = p.x + Math.sin(a) * 22; tz = p.z + Math.cos(a) * 22; ty = SAUCER_ALT + 10; speed = 3;
+      tx = p.x + Math.sin(a) * (rad + 2); tz = p.z + Math.cos(a) * (rad + 2); ty = alt + (G.top ? TOP_WARP_UP : 10); speed = 3;
       if (B.st <= 0) begin();
     } else {
       if (B.pattern === 'beam') {
         // Le cercle rattrape le joueur avec retard ; la soucoupe se place au-dessus.
         const k = Math.min(1, dt * 1.1);
         B.mx += (p.x - B.mx) * k; B.mz += (p.z - B.mz) * k;
-        tx = B.mx; tz = B.mz; ty = SAUCER_ALT;
+        tx = B.mx; tz = B.mz; ty = alt;
       } else if (B.pattern === 'drop') {
-        tx = B.tx; tz = B.tz; ty = SAUCER_ALT - 2;
+        tx = B.tx; tz = B.tz; ty = alt - 2;
       } else {
         B.ang += dt * 0.35;
-        tx = p.x + Math.sin(B.ang) * 20; tz = p.z + Math.cos(B.ang) * 20; ty = SAUCER_ALT + 2;
+        tx = p.x + Math.sin(B.ang) * rad; tz = p.z + Math.cos(B.ang) * rad; ty = alt + 2;
       }
       if (G.phase === 'play') _saucerAttack(B, sc, mark, dt, p);
       if (B.st <= 0 && B.beamT <= 0 && B.shots <= 0) {
@@ -407,6 +423,10 @@ function _saucer(B, p) {
     sc.g.position.copy(B.pos);
     animateSaucer(sc, G.t * (B.state === 'warp' ? 4 : 1), B.state === 'warp' || B.tele > 0);
     sc.lens.material.emissive.setHex(B.flash > 0 ? 0xFFFFFF : 0x000000);
+    if (hull.length) {
+      const o = B.state !== 'warp' && B.pattern === 'beam' ? TOP_SEE_THROUGH : 1;
+      for (const m of hull) m.opacity += (o - m.opacity) * Math.min(1, dt * 6);
+    }
     if (sc.beam.visible) {
       sc.beam.scale.set(1, Math.max(0.1, B.pos.y - 1), 1);
       sc.beam.material.opacity = 0.3 + Math.sin(G.t * 18) * 0.08;
@@ -421,10 +441,10 @@ function _saucer(B, p) {
 }
 
 function _saucerAttack(B, sc, mark, dt, p) {
-  // Renforts pendant tout le combat : droïdes et drones en alternance.
+  // Renforts pendant tout le combat (des drones aussi jusqu'au 25/10, retirés pour l'instant).
   if ((B.reinfT -= dt) <= 0) {
     B.reinfT = 9;
-    G.queueSquad(B.reinfK++ % 2 ? [['air:vee', 1], ['droidY', 1]] : [['droidR', 3]], 12);
+    G.queueSquad(B.reinfK++ % 2 ? [['droidR', 2], ['droidY', 1]] : [['droidR', 3]], 12);
   }
 
   if (B.pattern === 'beam') {
@@ -710,4 +730,292 @@ function _mammothAttack(B, dt, p, d, toP) {
     }
   }
   return out;
+}
+
+// ── DRAGON (le donjon) ───────────────────────────────────────────────────────
+const DRAGON_SCALE = 1.6, DRAGON_PATTERNS = ['breath', 'fan', 'summon'];
+const BREATH_TELE = 1.3, BREATH_LEN = 24, BREATH_ANGLE = 0.42, BREATH_T = 0.9;
+const DIVE_T = 1.4, UNDER_T = 1.1, DRAGON_REST = 2.2;
+// Le dragon en voxels (le même que sur la board) : corps, cou et tête qui suivent le joueur, ailes repliées.
+function _dragonModel() {
+  const box = (w, h, d, c, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshLambertMaterial({ color: c, flatShading: true, emissive: 0x000000 })); m.position.set(x, y, z); return m; };
+  const RED = 0xF83800, BELLY = 0xFCA044, HORN = 0xFCFCFC, WING = 0x881400;
+  const head = new THREE.Group();
+  head.add(box(1.9, 1.3, 2.2, RED, 0, 0, 0), box(1.5, 0.4, 1, BELLY, 0, -0.55, 0.7), box(0.3, 0.38, 0.06, 0xF8B800, -0.55, 0.3, 1.11),
+    box(0.3, 0.38, 0.06, 0xF8B800, 0.55, 0.3, 1.11), box(0.25, 0.8, 0.25, HORN, -0.6, 0.9, -0.5), box(0.25, 0.8, 0.25, HORN, 0.6, 0.9, -0.5),
+    box(1.2, 0.25, 0.6, 0x881400, 0, -0.3, 1.3));
+  const neck = new THREE.Group(); neck.add(box(1.2, 1.2, 1.4, RED, 0, 0, 0), head); head.position.set(0, 0.4, 1.5); neck.position.set(0, 3.2, 2.2);
+  const wings = [-1, 1].map(s => { const w = new THREE.Group(); w.add(box(3.2, 0.2, 2.2, WING, s * 1.6, 0, 0), box(0.25, 0.3, 2.4, RED, s * 3.2, 0, 0)); w.position.set(s * 1.6, 3.4, -0.4); return w; });
+  const tail = new THREE.Group(); tail.add(box(1.4, 1, 2, RED, 0, 0, 0), box(1, 0.8, 1.8, RED, 0, -0.1, -1.8), box(0.6, 0.6, 1.6, RED, 0, -0.2, -3.4), box(0.9, 0.3, 0.6, HORN, 0, 0, -4.4));
+  tail.position.set(0, 1.4, -3);
+  const g = new THREE.Group();
+  g.add(box(4, 2.4, 3.6, RED, 0, 2.2, 0), box(3.2, 0.8, 3, BELLY, 0, 1.2, 0.2), neck, tail, ...wings,
+    ...[[-1.4, 1.2], [1.4, 1.2], [-1.4, -1.2], [1.4, -1.2]].map(([x, z]) => box(0.9, 1.2, 0.9, RED, x, 0.6, z)));
+  g.scale.setScalar(DRAGON_SCALE);
+  return { g, neck, head, wings, tail };
+}
+function _dragon(B, p) {
+  const D = _dragonModel();
+  scene.add(D.g);
+  // Cône du souffle, dessiné au sol (clignote avant de cracher).
+  const coneGeo = new THREE.CircleGeometry(BREATH_LEN, 24, Math.PI / 2 - BREATH_ANGLE, BREATH_ANGLE * 2); coneGeo.rotateX(-Math.PI / 2);
+  const cone = new THREE.Mesh(coneGeo, new THREE.MeshBasicMaterial({ color: 0xFF3A1A, transparent: true, opacity: 0, depthWrite: false, depthTest: false,
+    blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
+  cone.renderOrder = 5; scene.add(cone);
+  Object.assign(B, { col: 0xF83800, hull: 110, value: 800, state: 'rest', st: 1.5, immune: false, hidden: false,
+    order: [...DRAGON_PATTERNS].sort(() => Math.random() - 0.5), pi: 0, pattern: null, said: {},
+    fireT: 1, fireEvery: [2.0, 1.4], tele: 0, shots: 0, shotT: 0, burstN: 2, breathYaw: 0, sink: 0 });
+  B.pos.set(0, 0, -6);
+  sfxBossEmerge(B.pos.distanceTo(p));
+  const face = (p, k) => { const a = Math.atan2(p.x - B.pos.x, p.z - B.pos.z); let d = a - D.g.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d)); D.g.rotation.y += d * k; };
+  const begin = () => {
+    B.pattern = B.order[B.pi++ % B.order.length];
+    if (B.pi % B.order.length === 0) B.order.sort(() => Math.random() - 0.5);
+    B.state = 'attack'; B.tele = 0; B.shots = 0; B.fireT = 0.6; B.burstN = B.pattern === 'fan' ? 3 : 1;
+    B.st = B.pattern === 'breath' ? BREATH_TELE + BREATH_T + 0.4 : B.pattern === 'fan' ? 4.2 : 1.6;
+    if (B.pattern === 'summon') { G.queueSquad([['skeleton', 2], ['slime', 2]], 14); sfxTrumpet(B.pos.distanceTo(p)); }
+    const tip = B.texts.patternTips?.[B.pattern];
+    if (tip && !B.said[B.pattern]) { B.said[B.pattern] = true; G.say(tip, 3.5); }
+  };
+  B.update = (dt, p) => {
+    B.flash = Math.max(0, B.flash - dt);
+    B.st -= dt;
+    const t = G.t;
+    if (B.state === 'rest') {
+      face(p, Math.min(1, dt * 2));
+      if (B.st <= 0 && G.phase === 'play') begin();
+    } else if (B.state === 'attack') {
+      if (B.pattern === 'breath') {
+        // Le cône suit le joueur pendant l'annonce, puis se fige ; le souffle part.
+        const elapsed = BREATH_TELE + BREATH_T + 0.4 - B.st;
+        if (elapsed < BREATH_TELE * 0.7) { face(p, Math.min(1, dt * 3)); B.breathYaw = D.g.rotation.y; }
+        cone.position.set(B.pos.x + Math.sin(B.breathYaw) * 3, 0.06, B.pos.z + Math.cos(B.breathYaw) * 3);
+        cone.rotation.y = B.breathYaw;
+        if (elapsed < BREATH_TELE) cone.material.opacity = 0.18 + 0.3 * (Math.floor(elapsed * (elapsed > BREATH_TELE * 0.7 ? 16 : 6)) % 2);
+        else if (elapsed < BREATH_TELE + BREATH_T) {
+          cone.material.opacity = 0.55;
+          if (!B.breathed) {
+            B.breathed = true; sfxRoar(0); addCameraShake(0.6);
+            for (let k = 1; k <= 8; k++) for (const da of [-0.25, 0, 0.25]) burst(_v.set(cone.position.x + Math.sin(B.breathYaw + da * BREATH_ANGLE * 2) * k * 2.8, 1, cone.position.z + Math.cos(B.breathYaw + da * BREATH_ANGLE * 2) * k * 2.8), k % 2 ? 0xFF6A2A : 0xFFC24A, 8 + k, 6 + k);
+          }
+          const dx = p.x - cone.position.x, dz = p.z - cone.position.z, d = Math.hypot(dx, dz);
+          let da = Math.atan2(dx, dz) - B.breathYaw; da = Math.atan2(Math.sin(da), Math.cos(da));
+          if (d < BREATH_LEN && Math.abs(da) < BREATH_ANGLE && p.y < 2) G.hurt();
+        } else cone.material.opacity = 0;
+      } else if (B.pattern === 'fan') {
+        face(p, Math.min(1, dt * 2));
+        // Éventail de sept boules de feu, depuis la gueule.
+        _volley(B, dt, () => {
+          const from = D.head.getWorldPosition(_muzzle);
+          const a0 = Math.atan2(p.x - from.x, p.z - from.z), d = Math.max(8, Math.hypot(p.x - from.x, p.z - from.z));
+          for (let k = -3; k <= 3; k++) fireBolt(from, _v.set(from.x + Math.sin(a0 + k * 0.2) * d, p.y, from.z + Math.cos(a0 + k * 0.2) * d), _zero, 0xFF6A2A, null, false, 15);
+          playNoise(700, { dur: 0.25, vol: 0.12, to: 200, q: 1 });
+        });
+      }
+      if (B.st <= 0 && B.shots <= 0) {
+        B.breathed = false; cone.material.opacity = 0;
+        // Sous la moitié de sa vie : il plonge entre deux attaques.
+        if (B.hull <= B.maxHull / 2) { B.state = 'dive'; B.st = DIVE_T; B.immune = true; B.tip(); burst(_v.set(B.pos.x, 1, B.pos.z), 0xFF6A2A, 50, 14); sfxSink(0); }
+        else { B.state = 'rest'; B.st = DRAGON_REST; }
+      }
+    } else if (B.state === 'dive') {
+      B.sink = 1 - Math.max(0, B.st / DIVE_T);
+      if (B.st <= 0) { B.state = 'under'; B.st = UNDER_T; B.hidden = true; }
+    } else if (B.state === 'under') {
+      B.sink = 1;
+      if (B.st <= 0) {
+        // Ressort ailleurs dans la salle, à distance du joueur.
+        for (let k = 0; k < 12; k++) {
+          const x = rr(-30, 30), z = rr(-16, 16);
+          if (Math.hypot(x - p.x, z - p.z) > 16) { B.pos.set(x, 0, z); break; }
+        }
+        burst(_v.set(B.pos.x, 1, B.pos.z), 0xFF6A2A, 70, 16); addCameraShake(0.5); sfxBossEmerge(B.pos.distanceTo(p));
+        B.state = 'rise'; B.st = DIVE_T; B.hidden = false;
+      }
+    } else if (B.state === 'rise') {
+      B.sink = Math.max(0, B.st / DIVE_T);
+      face(p, Math.min(1, dt * 3));
+      if (B.st <= 0) { B.state = 'rest'; B.st = 0.8; B.immune = false; }
+    }
+    D.g.position.set(B.pos.x, -B.sink * 8 * DRAGON_SCALE, B.pos.z);
+    B.pos.y = D.g.position.y + 2.4 * DRAGON_SCALE;
+    D.neck.rotation.x = Math.sin(t * 1.3) * 0.08; D.head.rotation.x = B.pattern === 'breath' && B.state === 'attack' ? -0.35 : Math.sin(t * 1.7) * 0.1;
+    D.wings.forEach((w, i) => { w.rotation.z = (i ? -1 : 1) * (0.25 + 0.15 * Math.sin(t * 2.2)); });
+    D.tail.rotation.y = Math.sin(t * 1.4) * 0.4;
+    const hot = B.flash > 0 ? 0xFFFFFF : B.tele > 0 && Math.floor(B.tele * 12) % 2 === 0 ? 0x552200 : 0x000000;
+    D.g.traverse(o => { if (o.isMesh) o.material.emissive.setHex(hot); });
+  };
+  B.dispose = () => {
+    D.g.traverse(o => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } });
+    scene.remove(D.g);
+    cone.geometry.dispose(); cone.material.dispose(); scene.remove(cone);
+  };
+}
+
+// ── LE CŒUR (Pluie infinie) ──────────────────────────────────────────────────
+// Tour-turbine de la board v2 (la « tente » refusée le 30/10) : socle, tambour, hublot de verre où
+// tourne l'orage, barreaux, prise d'air et hélice sur le dessus. Il sort du sol de la salle du
+// sommet (levels/station.js pose son collider). Antennes autour, reliées par un câble lumineux ; une
+// antenne abattue bascule vers l'extérieur et son câble s'éteint.
+const CORE_SCALE = 1.9, CORE_RISE = 2.2, ANT_R = 11, ANT_H = 7, ANT_HULL = 14, ANT_TELE = 0.9;
+const CORE_REST = [2.6, 1.7], NAKED_EVERY = [2.4, 1.6], SUMMON_EVERY = 9;
+const ANT_ELEMENTS = ['feu', 'glace', 'brouillard', 'eclair'];
+function _coreModel() {
+  const g = new THREE.Group(), mats = [];
+  const lam = c => { const m = new THREE.MeshLambertMaterial({ color: c, emissive: 0x000000 }); mats.push(m); return m; };
+  const add = (geo, mat, y = 0, rx = 0) => { const m = new THREE.Mesh(geo, mat); m.position.y = y; m.rotation.x = rx; g.add(m); return m; };
+  const DRUM = lam(0x56657A), DARK = lam(0x2C3340), RIM = lam(0x8E96A3);
+  add(new THREE.CylinderGeometry(2.25, 2.45, 0.45, 32), DARK, 0.22);
+  add(new THREE.CylinderGeometry(1.8, 2.0, 1.2, 32), DRUM, 1.05);
+  const glassMat = new THREE.MeshBasicMaterial({ color: 0x8FE3FF, transparent: true, opacity: 0.35, side: THREE.DoubleSide, depthWrite: false });
+  const glass = add(new THREE.CylinderGeometry(1.5, 1.5, 2.0, 40, 1, true), glassMat, 2.65);
+  for (let k = 0; k < 8; k++) {
+    const a = k / 8 * Math.PI * 2, bar = add(new THREE.BoxGeometry(0.14, 2.0, 0.14), RIM, 2.65);
+    bar.position.x = Math.sin(a) * 1.55; bar.position.z = Math.cos(a) * 1.55;
+  }
+  // L'orage enfermé : un nuage qui tourne, un éclair qui le traverse par moments.
+  const storm = new THREE.Group(); storm.position.y = 2.85; g.add(storm);
+  const cloudMat = new THREE.MeshBasicMaterial({ color: 0xC9D2E8 });
+  [[0, 0, 0, 0.55], [0.5, -0.1, 0.2, 0.42], [-0.5, -0.05, -0.1, 0.45], [0.1, 0.25, -0.35, 0.38], [-0.15, 0.1, 0.45, 0.36]].forEach(([x, y, z, r]) => {
+    const c = new THREE.Mesh(new THREE.IcosahedronGeometry(r, 1), cloudMat); c.position.set(x, y, z); storm.add(c);
+  });
+  const boltMat = new THREE.MeshBasicMaterial({ color: 0xFFF6B0 });
+  const bolt = new THREE.Group(); storm.add(bolt);
+  [[0, -0.3, 0.1, 0.35], [0.12, -0.62, -0.25, 0.3], [-0.02, -0.95, 0.25, 0.3]].forEach(([x, y, rz, h]) => {
+    const b = new THREE.Mesh(new THREE.BoxGeometry(0.07, h, 0.07), boltMat); b.position.set(x, y, 0); b.rotation.z = rz; bolt.add(b);
+  });
+  add(new THREE.CylinderGeometry(1.7, 1.8, 0.7, 32), DRUM, 4.0);
+  add(new THREE.TorusGeometry(1.5, 0.12, 10, 40), RIM, 4.4, Math.PI / 2);
+  add(new THREE.CircleGeometry(1.45, 32), new THREE.MeshBasicMaterial({ color: 0x0B0E16 }), 4.37, -Math.PI / 2);
+  const blades = new THREE.Group(); blades.position.y = 4.45; g.add(blades);
+  for (let k = 0; k < 9; k++) {
+    const bl = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.04, 1.3), RIM);
+    bl.position.set(Math.sin(k / 9 * Math.PI * 2) * 0.7, 0, Math.cos(k / 9 * Math.PI * 2) * 0.7);
+    bl.rotation.set(0.35, k / 9 * Math.PI * 2, 0); blades.add(bl);
+  }
+  blades.add(new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.18, 16), lam(0x6A3FB0)));
+  g.scale.setScalar(CORE_SCALE);
+  return { g, mats, glass, storm, bolt, blades };
+}
+function _antennaModel(el) {
+  const pivot = new THREE.Group(), col = ELEMENT_COL[el];
+  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.2, ANT_H, 10), new THREE.MeshLambertMaterial({ color: 0x3A3F4A }));
+  mast.position.y = ANT_H / 2; pivot.add(mast);
+  const foot = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.5, 1.1), new THREE.MeshLambertMaterial({ color: 0x2C3340 }));
+  foot.position.y = 0.25; pivot.add(foot);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.5, 16, 12), new THREE.MeshBasicMaterial({ color: col }));
+  head.position.y = ANT_H + 0.2; pivot.add(head);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.8, 0.07, 8, 28), new THREE.MeshBasicMaterial({ color: col }));
+  ring.position.y = ANT_H - 0.4; ring.rotation.x = Math.PI / 2; pivot.add(ring);
+  return { pivot, head, ring };
+}
+function _coeur(B, p) {
+  const C = _coreModel();
+  scene.add(C.g);
+  const axis = new THREE.Vector3();
+  const ants = ANT_ELEMENTS.map((el, k) => {
+    const a = Math.PI / 4 + k * Math.PI / 2, x = Math.sin(a) * ANT_R, z = Math.cos(a) * ANT_R;
+    const m = _antennaModel(el);
+    m.pivot.position.set(x, -ANT_H - 1, z); scene.add(m.pivot);
+    // Câble au sol, du socle du Cœur au pied de l'antenne.
+    const len = ANT_R - 2.3 * CORE_SCALE;
+    const cable = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.06, len), new THREE.MeshBasicMaterial({ color: ELEMENT_COL[el], transparent: true, opacity: 0.8 }));
+    cable.position.set(Math.sin(a) * (ANT_R - len / 2), 0.05, Math.cos(a) * (ANT_R - len / 2)); cable.rotation.y = a; scene.add(cable);
+    const A = { kind: 'antenna', el, a, col: ELEMENT_COL[el], hull: ANT_HULL, value: 150, alive: true, immune: false, ...m, cable, fall: 0, flash: 0,
+      pos: new THREE.Vector3(x, ANT_H, z), top: new THREE.Vector3(x, ANT_H + 0.2, z) };
+    A.onHit = () => { A.flash = 0.12; };
+    A.onKill = () => {
+      burst(A.top, A.col, 60, 18); burst(A.top, 0xFFFFFF, 24, 12);
+      playNoise(900, { dur: 0.6, vol: 0.18, to: 120, q: 0.8 }); playTone(180, { dur: 0.8, vol: 0.2, type: 'sawtooth', to: 50, cutoff: 900 });
+      addCameraShake(0.4);
+      cable.material.color.setHex(0x3A3F4A);
+      flashJudge(B.texts.antennaDown ?? '', '#' + A.col.toString(16).padStart(6, '0'));
+      if (!ants.some(o => o.alive)) {
+        B.immune = false; glassCol = 0xFF4D7A;
+        G.say(B.texts.coreOpen ?? '', 3.5);
+      }
+    };
+    return A;
+  });
+  let glassCol = 0x8FE3FF;
+  Object.assign(B, { col: 0x8FE3FF, hull: 120, value: 900, state: 'rise', st: CORE_RISE, immune: true, hidden: false,
+    turn: 0, next: null, said: {}, summonT: SUMMON_EVERY, sink: 1, tipT: 5 });
+  B.pos.set(0, 2.65 * CORE_SCALE, 0);
+  sfxBossEmerge(B.pos.distanceTo(p));
+  addCameraShake(0.5);
+  B.targets = out => { if (B.state !== 'rise') for (const A of ants) if (A.alive) out.push(A); };
+  const say = key => { const tip = B.texts.patternTips?.[key]; if (tip && !B.said[key]) { B.said[key] = true; G.say(tip, 3.5); } };
+  const attack = (A, p) => {
+    say(A.el);
+    if (A.el === 'feu') for (let k = 0; k < 3; k++) lob(A.top, p, 'feu', 3);
+    else if (A.el === 'glace') for (let k = 0; k < 2; k++) lob(A.top, p, 'glace', 4);
+    else if (A.el === 'brouillard') {
+      const u = rr(0.35, 0.6);
+      addFog({ x: p.x * u, z: p.z * u }, 7);
+      G.queueSquad([['cle', 3]], 12);
+    } else {
+      const a0 = Math.atan2(p.x, p.z);
+      for (const da of [-0.4, 0, 0.4]) zap(Math.sin(a0 + da) * 4, Math.cos(a0 + da) * 4, a0 + da, 30, 0.7);
+    }
+  };
+  B.update = (dt, p) => {
+    B.flash = Math.max(0, B.flash - dt);
+    B.st -= dt;
+    const t = G.t;
+    if (B.state === 'rise') {
+      B.sink = Math.max(0, B.st / CORE_RISE);
+      if (B.st <= 0) { B.state = 'rest'; B.st = 1.2; B.sink = 0; }
+    } else if ((B.tipT -= dt) <= 0 && B.immune) { B.tip(); B.tipT = Infinity; }
+    if (B.state === 'rest' && B.st <= 0 && G.phase === 'play') {
+      const standing = ants.filter(A => A.alive);
+      if (standing.length) {
+        // À tour de rôle parmi les antennes debout ; elle clignote avant de frapper.
+        B.next = standing[B.turn++ % standing.length];
+        B.state = 'tele'; B.st = ANT_TELE;
+        playTone(1200, { dur: ANT_TELE, vol: 0.06, type: 'square', to: 1800 });
+      } else {
+        say('naked');
+        const from = _muzzle.copy(B.pos);
+        for (let k = 0; k < 10; k++) {
+          const a = k / 10 * Math.PI * 2 + t;
+          fireBolt(from, _v.set(from.x + Math.sin(a) * 12, p.y, from.z + Math.cos(a) * 12), _zero, 0xFF4D7A, null, false, 13);
+        }
+        playNoise(600, { dur: 0.3, vol: 0.12, to: 200, q: 1 });
+        B.st = B.hull <= B.maxHull / 2 ? NAKED_EVERY[1] : NAKED_EVERY[0];
+      }
+    } else if (B.state === 'tele' && B.st <= 0) {
+      if (B.next.alive) attack(B.next, p);
+      B.state = 'rest'; B.st = B.hull <= B.maxHull / 2 ? CORE_REST[1] : CORE_REST[0];
+    }
+    // Les quatre antennes à terre : il appelle des techniciens de temps en temps.
+    if (!B.immune && G.phase === 'play' && (B.summonT -= dt) <= 0) { B.summonT = SUMMON_EVERY; G.queueSquad([['cle', 2], ['feu', 1]], 10); }
+    C.g.position.y = -B.sink * 5 * CORE_SCALE;
+    C.blades.rotation.y += dt * (B.immune ? 4 : 9);
+    C.storm.rotation.y += dt * 0.8;
+    C.bolt.visible = Math.sin(t * 7) * Math.sin(t * 2.3) > 0.45;
+    C.glass.material.color.setHex(glassCol);
+    const hot = B.flash > 0 ? 0xFFFFFF : 0x000000;
+    for (const m of C.mats) m.emissive.setHex(hot);
+    for (const A of ants) {
+      A.flash = Math.max(0, A.flash - dt);
+      // Elles sortent du sol avec le Cœur ; une antenne abattue bascule vers l'extérieur.
+      A.pivot.position.y = -B.sink * (ANT_H + 1);
+      if (!A.alive && A.fall < 1) A.fall = Math.min(1, A.fall + dt / 0.9);
+      const e = A.fall * A.fall * (3 - 2 * A.fall);
+      A.pivot.quaternion.setFromAxisAngle(axis.set(Math.cos(A.a), 0, -Math.sin(A.a)), e * 1.45);
+      const pulse = B.state === 'tele' && B.next === A && Math.floor(B.st * 14) % 2 === 0;
+      A.head.scale.setScalar(A.alive ? (pulse ? 1.6 : 1) * (1 + A.flash * 3) : 0.6);
+      A.head.material.color.setHex(A.alive ? (pulse ? 0xFFFFFF : A.col) : 0x3A3F4A);
+      A.ring.rotation.z += dt * 2;
+    }
+  };
+  B.dispose = () => {
+    C.g.traverse(o => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } });
+    scene.remove(C.g);
+    for (const A of ants) {
+      A.pivot.traverse(o => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } });
+      scene.remove(A.pivot, A.cable);
+      A.cable.geometry.dispose(); A.cable.material.dispose();
+    }
+  };
 }

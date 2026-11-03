@@ -1,11 +1,10 @@
 import * as THREE from 'three';
 import { scene }        from '../world.js';
 import { setWireframe } from '../world.js';
-import { addData, showFlash, upgrades } from '../idle.js';
+import { showFlash, upgrades } from '../idle.js';
 
 const ENTER_R    = 2.2;
 const DWELL_TIME = 0.2;
-const REWARD     = 80000;
 const FOG_RESTORE = 0x223355;
 const GOLD        = 0xFFCC44;
 
@@ -78,8 +77,7 @@ function _onRestored() {
   if (_restoredCount >= _totalCount) {
     _active = false;
     setWireframe(false, FOG_RESTORE);
-    addData(REWARD);
-    showFlash(`monde reconstruit !  +${REWARD}`, true);
+    showFlash('monde reconstruit !', true);
   } else {
     _activateRandom();
   }

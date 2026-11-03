@@ -2,11 +2,13 @@ import * as THREE from 'three';
 import { scene, camera, renderer, lerp, stairHeightAt } from './world.js';
 import { activeHeightFn, activeBoundCX, activeBoundCZ, activeBoundR, activeBoundShape } from './levelManager.js';
 import { beatImpulse } from './beat.js';
-import { addData, upgrades, isShopOpen, getSpeedBuff, getJumpBuff } from './idle.js';
+import { upgrades, isShopOpen, getSpeedBuff as _speedBuff, getJumpBuff as _jumpBuff, hasGardenFx } from './idle.js';
 import { getSonarSpeedMult, getSonarJumpMult } from './minigames/sonar.js';
 import { getDesertWindPush, updateDesertWindCamera } from './minigames/desertWind.js';
-import { resolvePosition } from './collision.js';
+import { resolvePosition, resolveCircles } from './collision.js';
+import { resolveNPCs } from './npc.js';
 import { playHoverClick } from './audio/sfx.js';
+import { wornLooks, applyLook, animLook, lookOf, makeTrail, makeCoreSpiral } from './cosmetics.js';
 
 export let gameStarted = false;
 export function setGameStarted() { gameStarted = true; }
@@ -21,6 +23,7 @@ const outerMat = new THREE.MeshPhongMaterial({
   emissiveIntensity: .55,
   transparent: true,
   opacity: .82,
+  depthWrite: false,
 });
 const outerForm = new THREE.Mesh(new THREE.SphereGeometry(.55, 32, 24), outerMat);
 outerForm.position.y = .9;
@@ -31,8 +34,15 @@ const innerMat = new THREE.MeshPhongMaterial({
   color: 0xFFFFFF,
   emissive: 0xFFF8EE,
   emissiveIntensity: 1.1,
+  transparent: true,
+  opacity: .6,
+  depthWrite: false,
 });
+// Dessiné après la coque (renderOrder) : derrière elle, un cœur de couleur ne passait qu'à 18 %.
 const innerForm = new THREE.Mesh(new THREE.SphereGeometry(.28, 24, 16), innerMat);
+innerForm.renderOrder = 1;
+const _spiral = makeCoreSpiral(.5);
+innerForm.add(_spiral);
 innerForm.position.y = .9;
 player.add(innerForm);
 
@@ -106,18 +116,67 @@ export function getCameraRestPose() { return { pos: camPos.clone(), look: camLoo
 export function snapCameraRestPose() { snapCamera(camTheta); return getCameraRestPose(); }
 // Cinématique d'arrivée : sonde éteinte (k = 1) puis rallumée (k = 0) ; boost =
 // éclat de sa lumière (battements qui éclairent la poussière de l'intérieur).
+let _outerI = .55, _lightI = 1.2, _lightD = 6; // valeurs de setProbeDim, que setProbeHeat ne fait que rehausser
 export function setProbeDim(k, boost = 0) {
   innerForm.material.emissiveIntensity = 1.1 * (1 - k);
   innerForm.scale.setScalar(1 - 0.6 * k);
-  outerMat.emissiveIntensity = 0.55 * (1 - k);
-  playerLight.intensity = 1.2 * (1 - k) + boost;
-  playerLight.distance  = boost > 0 ? 14 : 6;
+  _spiral.material.opacity = 0.8 * (1 - k);
+  outerMat.emissiveIntensity = _outerI = 0.55 * (1 - k);
+  playerLight.intensity = _lightI = 1.2 * (1 - k) + boost;
+  playerLight.distance  = _lightD = boost > 0 ? 14 : 6;
 }
+
+// Sonde incandescente après sa chute (cinématique d'arrivée) : k = 1 blanc brûlant → orange →
+// rouge sombre, puis fondu vers ses couleurs à l'approche de 0. Sa lumière rougeoie le cratère.
+const _OUTER_COL = new THREE.Color(0xFFF5E4), _OUTER_EM = new THREE.Color(0xFFEED0), _LIGHT_COL = new THREE.Color(0xFFEECC);
+const _HOT = [0xB8301A, 0xFF6A1A, 0xFFC060, 0xFFF0D0].map(c => new THREE.Color(c));
+const _hot = new THREE.Color();
+// Cosmétiques portés (cosmetics.js) : la peinture et le cœur deviennent les couleurs de repos de la
+// sonde, celles vers lesquelles setProbeHeat revient. Le cœur teinte aussi sa lumière.
+const _trail = makeTrail(scene), _center = new THREE.Vector3(), _lastPos = new THREE.Vector3();
+const _LIGHT_BASE = new THREE.Color(0xFFEECC);
+let _lookKey = '';
+export function updateProbeLook(dt) {
+  const look = wornLooks(), t = performance.now() / 1000;
+  const key = look.paint + '|' + look.core;
+  if (key !== _lookKey) {
+    _lookKey = key;
+    applyLook(outerMat, innerMat, look, _spiral);
+    outerMat.emissiveIntensity = _outerI;
+    _OUTER_COL.copy(outerMat.color); _OUTER_EM.copy(outerMat.emissive);
+    _LIGHT_COL.copy(_LIGHT_BASE);
+    if (look.core !== 'blanc') _LIGHT_COL.lerp(new THREE.Color(lookOf('core', look.core).col), 0.6);
+    playerLight.color.copy(_LIGHT_COL);
+  }
+  animLook(outerMat, look.paint, t, _outerI);
+  _spiral.material.rotation = -t * 2.5;
+  // La traînée, sonde visible (pas en vue FPS ni en vue de haut) : à l'arrêt, quelques éléments qui s'envolent.
+  const speed = dt > 0 ? Math.hypot(player.position.x - _lastPos.x, player.position.z - _lastPos.z) / dt : 0;
+  _lastPos.copy(player.position);
+  _center.copy(player.position).y += 0.9 * _probeScale;
+  _trail.update(dt, t, _center, look.trail, outerForm.visible && speed < 80, 1.4 * _probeScale, Math.min(3, Math.max(1, speed / 8)), speed <= 2);
+}
+
+export function setProbeHeat(k) {
+  const w = Math.min(1, Math.max(0, k) / 0.12), s = Math.min(2.999, Math.max(0, k) * 3), i = Math.floor(s);
+  _hot.copy(_HOT[i]).lerp(_HOT[i + 1], s - i);
+  outerMat.color.copy(_OUTER_COL).lerp(_hot, w);
+  outerMat.emissive.copy(_OUTER_EM).lerp(_hot, w);
+  outerMat.emissiveIntensity = Math.max(_outerI, 1.1 * w);
+  playerLight.color.copy(_LIGHT_COL).lerp(_hot, w);
+  playerLight.intensity = Math.max(_lightI, 2.4 * w);
+  playerLight.distance  = Math.max(_lightD, 9 * w);
+}
+
+// Avatar masqué : un niveau qui dessine son propre personnage à la place (la sonde habillée
+// du donjon vu de haut, minigames/islandShooter/orb.js).
+let _avatarHidden = false;
+export function setAvatarHidden(v) { _avatarHidden = v; }
 
 export function applyCamera(dt = 0.016) {
   const isFPS = isFPSView();
-  outerForm.visible = !isFPS;
-  innerForm.visible = !isFPS;
+  outerForm.visible = !isFPS && !_avatarHidden;
+  innerForm.visible = !isFPS && !_avatarHidden;
   camera.up.set(0, 1, 0);
   if (_camDirector) { _camDirector(dt); return; }
 
@@ -315,12 +374,12 @@ touchMenuBtn?.addEventListener('touchstart', e => {
 // ── MOVEMENT ──────────────────────────────────────────────────────────────────
 const BASE_SPEED = 5;
 let   SPEED   = BASE_SPEED;
-// Vitesse de jeu de l'Observatoire (x2, x3, x5) : le personnage court d'autant, sinon
+// Vitesse de jeu de la Veillée (x2, x3, x5) : le personnage court d'autant, sinon
 // un répit raccourci laisserait trop peu de temps pour aller poser une tourelle.
 // Ne touche QUE la locomotion — la rotation de caméra au stick, elle, reste réelle.
 export function setPlayerTimeScale(v) { SPEED = BASE_SPEED * v; }
 
-// Flèches gauche/droite réservées à la vitesse de jeu (Observatoire) : elles ne
+// Flèches gauche/droite réservées à la vitesse de jeu (Veillée) : elles ne
 // font plus avancer le personnage. Haut/bas et ZQSD/WASD restent inchangés.
 let _arrowsReserved = false;
 export function setArrowsReserved(v) { _arrowsReserved = v; }
@@ -346,13 +405,16 @@ export function setJumpBlocked(v) { jumpBlocked = v; }
 // de marcher, et le temps de trajet — sa vraie ressource — devient gratuit.
 let _frozen = false;
 export function setPlayerFrozen(v) { _frozen = v; }
-// Mode photo (minigames/photo.js) : vue FPS forcée sans toucher upgrades.fps,
-// qui est sauvegardé — une save pendant la prise de vue offrirait le FPS.
+// Vue FPS : seulement le mode photo (minigames/photo.js) et le mode de tir.
 let _photoView = false;
 export function setPhotoView(v) { _photoView = v; }
 // Mode de tir de l'île (minigames/islandShooter/) : FPS forcé, et Q/D
 // déplacent de côté au lieu de tourner — la souris ou le stick droit visent.
 let _shooterView = false;
+// Effets du jardin : exploration seulement, jamais en mission (ECONOMIE.md).
+const getSpeedBuff = () => (_shooterView ? 1 : _speedBuff());
+const getJumpBuff  = () => (_shooterView ? 0 : _jumpBuff());
+let _probeScale = 1;
 export function setShooterView(v) { _shooterView = v; }
 // Axe vertical du stick droit en mode de tir : normal par défaut (pousser = regarder
 // en haut), inversé au choix dans le menu « commandes » du lobby de la radio.
@@ -360,9 +422,10 @@ export function setShooterView(v) { _shooterView = v; }
 let _padInvertY = false;
 try { _padInvertY = localStorage.getItem('padInvertY') === '1'; } catch {}
 export function isPadInvertY() { return _padInvertY; }
-// Objets et fioles du mode de tir (islandShooter/items.js) : vitesse ×, directions inversées.
-let _moveMul = 1, _moveInvert = false;
-export function setMoveMods({ speed = 1, invert = false } = {}) { _moveMul = speed; _moveInvert = invert; }
+// Objets et fioles du mode de tir (islandShooter/items.js) : vitesse ×, directions inversées,
+// glisse (Fiole glissante : partout comme sur le lac gelé du glacier).
+let _moveMul = 1, _moveInvert = false, _moveSlip = false;
+export function setMoveMods({ speed = 1, invert = false, slip = false } = {}) { _moveMul = speed; _moveInvert = invert; _moveSlip = slip; }
 // Sol du glacier (levels/glacier.js) : fn(x, z) → 'ice' (le lac gelé : on glisse — la vitesse
 // rattrape lentement la direction voulue — et on y avance moins vite), 'deep' (neige profonde :
 // on avance moins vite) ou null.
@@ -373,7 +436,7 @@ export function setPadInvertY(v) {
   _padInvertY = v;
   try { localStorage.setItem('padInvertY', v ? '1' : '0'); } catch {}
 }
-export function isFPSView() { return upgrades.fps === 2 || _photoView || _shooterView; }
+export function isFPSView() { return _photoView || _shooterView; }
 export function setOnJumpBlocked(fn) { _onJumpBlocked = fn; }
 
 // ── DASH / SPRINT ─────────────────────────────────────────────────────────────
@@ -390,6 +453,9 @@ let shiftWasDown = false;
 let _gpAWas = false, _gpBWas = false, _gpXWas = false, _gpYWas = false, _gpStartWas = false;
 let _sprintT     = 0;   // 0 = inactif → 1 = pleine vitesse (rampe)
 let _gliding     = false;
+// Planeur + (module du mécano) : en planant, l'élan remonte pendant GLIDE_LIFT_T s, une fois par saut.
+const GLIDE_LIFT_T = 2;
+let _glideLift   = GLIDE_LIFT_T;
 export function isSprinting() { return _sprintT > 0.8; }
 
 // ── DANSE (minigames/dance.js) ────────────────────────────────────────────────
@@ -415,7 +481,6 @@ function triggerDash() {
     dashDirX     = lastMoveX;
     dashDirZ     = lastMoveZ;
     _dashPower   = 1;
-    addData(1);
   }
 }
 
@@ -514,7 +579,6 @@ export function movePlayer(dt) {
       velocityY  = 8 * getSonarJumpMult();
       isOnGround = false;
       jumpsLeft--;
-      addData(1);
     }
   }
   spaceWasDown = spaceDown;
@@ -542,8 +606,9 @@ export function movePlayer(dt) {
   _gpXWas = gpX;
 
   // ── DÉPLACEMENT HORIZONTAL ──────────────────────────────────────────────────
-  if (HOLD_SPRINT && !isDashing && _surfaceFn) {
-    const surf = _surfaceFn(player.position.x, player.position.z);
+  const x0 = player.position.x, z0 = player.position.z;
+  if (HOLD_SPRINT && !isDashing && (_surfaceFn || _moveSlip)) {
+    const surf = _moveSlip ? 'ice' : _surfaceFn(player.position.x, player.position.z);
     const sprintMult = 1 + (SPRINT_BASE - 1 + upgrades.dashCooldownLevel * SPRINT_PER_LVL) * _sprintT;
     const sp = rawLen > 0.02 ? SPEED * _moveMul * getSpeedBuff() * sprintMult * (surf === 'deep' ? DEEP_SNOW : surf === 'ice' ? ICE_SLOW : 1) : 0;
     const k = surf === 'ice' ? Math.min(1, dt * ICE_GRIP) : 1;
@@ -584,7 +649,15 @@ export function movePlayer(dt) {
   }
 
   // ── COLLISION BÂTIMENTS ─────────────────────────────────────────────────────
-  const { x: rcx, z: rcz } = resolvePosition(player.position.x, player.position.z, 0.62, player.position.y);
+  // Par pas de 0,3 u au plus : en courant avec un objet de vitesse sur un frame long, un seul pas
+  // dépassait le rayon de la sonde et traversait un mur fin ou un pilier (retour du 25/10).
+  const mdx = player.position.x - x0, mdz = player.position.z - z0, steps = Math.max(1, Math.ceil(Math.hypot(mdx, mdz) / 0.3));
+  let rcx = x0, rcz = z0;
+  for (let i = 0; i < steps; i++) {
+    ({ x: rcx, z: rcz } = resolvePosition(rcx + mdx / steps, rcz + mdz / steps, 0.62, player.position.y));
+    ({ x: rcx, z: rcz } = resolveCircles(rcx, rcz, 0.62, player.position.y));
+    ({ x: rcx, z: rcz } = resolveNPCs(rcx, rcz, 0.62));
+  }
   ({ x: player.position.x, z: player.position.z } = clampXZ(rcx, rcz));
 
   // Rotation caméra — active même pendant un dash
@@ -603,19 +676,23 @@ export function movePlayer(dt) {
   const groundY = stairY !== null
     ? Math.max(stairY, activeHeightFn(player.position.x, player.position.z))
     : activeHeightFn(player.position.x, player.position.z);
+  const wasGliding = _gliding;
   _gliding = false;
   if (!isOnGround) {
-    if (upgrades.glide && (spaceDown || touchGlide) && velocityY < 0) {
+    const lift = upgrades.glidePlus && _glideLift > 0;
+    if (upgrades.glide && (spaceDown || touchGlide) && (velocityY < 0 || (lift && wasGliding))) {
       _gliding  = true;
-      velocityY = Math.max(velocityY - 4 * dt, -1.2);
+      if (lift) { _glideLift -= dt; velocityY = Math.min(velocityY + 6 * dt, 2); }
+      else velocityY = Math.max(velocityY - 4 * dt, -1.2);
     } else {
-      velocityY -= 22 * dt;
+      velocityY -= 22 * dt * (!_shooterView && hasGardenFx('moon') ? 0.35 : 1); // gravité lunaire
     }
     player.position.y += velocityY * dt;
     if (player.position.y <= groundY) {
       player.position.y = groundY;
       velocityY      = 0;
       isOnGround     = true;
+      _glideLift     = GLIDE_LIFT_T;
       jumpsLeft      = 1 + upgrades.extraJumps + getJumpBuff();
       squashTimer    = SQUASH_DUR;
       lightFlash     = 4.0;
@@ -654,6 +731,10 @@ export function movePlayer(dt) {
 
   outerForm.scale.set(1, _scaleY, _scaleZ);
   innerForm.scale.set(1, _scaleY, 1);
+  // Mini-sonde et sonde géante : la sonde change de taille, pas sa physique.
+  const scaleTo = _shooterView ? 1 : hasGardenFx('mini') ? 0.5 : hasGardenFx('giant') ? 2 : 1;
+  _probeScale = lerp(_probeScale, scaleTo, Math.min(1, dt * 3));
+  player.scale.setScalar(_probeScale);
 }
 
 // Getter pour que npc.js puisse lire la position sans import circulaire
@@ -672,8 +753,10 @@ export function snapCamera(yaw = 0) {
   lastMoveX = Math.sin(yaw);
   lastMoveZ = -Math.cos(yaw);
   const px = player.position.x, py = player.position.y, pz = player.position.z;
-  const CAM_DIST = CAM_DIST_LEVELS[upgrades.cameraZoomActive] ?? 7;
-  camPos.set(px + Math.sin(yaw) * CAM_DIST, py + 2.2 + Math.sin(camPhi) * CAM_DIST, pz + Math.cos(yaw) * CAM_DIST);
+  // Même pose qu'applyCamera (distance imposée comprise) : sans ça, un téléporteur de l'arène vue
+  // de haut posait la caméra à 7 u et elle remontait à 28 en zoomant.
+  const CAM_DIST = camDistOverride ?? (CAM_DIST_LEVELS[upgrades.cameraZoomActive] ?? 7);
+  camPos.set(px + Math.sin(yaw) * Math.cos(camPhi) * CAM_DIST, py + 2.2 + Math.sin(camPhi) * CAM_DIST, pz + Math.cos(yaw) * Math.cos(camPhi) * CAM_DIST);
   camLook.set(px, py + 1.1, pz);
 }
 
@@ -681,7 +764,7 @@ export function snapCamera(yaw = 0) {
 
 const _introVisible = () => document.getElementById('intro-screen')?.style.display !== 'none';
 
-// Menus à plusieurs vues dans un même overlay (antenne, Observatoire) : on ne
+// Menus à plusieurs vues dans un même overlay (antenne, Veillée) : on ne
 // garde que les éléments réellement affichés, la vue active se déduit seule.
 const _shown = el => el.getClientRects().length > 0;
 const _itemsIn = (rootId, sel) => [...(document.getElementById(rootId)?.querySelectorAll(sel) ?? [])].filter(_shown);
@@ -734,6 +817,13 @@ const _GP_MENUS = [
     close:  () => document.getElementById('sp-resume')?.click(),
   },
   {
+    // Offrande du mode de tir (minigames/islandShooter/offerCards.js) : il faut choisir, Rond ne ferme pas.
+    id:     'offer-cards',
+    isOpen: () => !!document.getElementById('offer-cards'),
+    items:  () => [...document.querySelectorAll('#offer-cards .oc-card')],
+    close:  () => {},
+  },
+  {
     // Lobby de la radio (minigames/islandShooter/lobby.js) : mêmes règles que celui des courses.
     id:     'radio-lobby',
     isOpen: () => !!document.getElementById('radio-lobby'),
@@ -741,24 +831,56 @@ const _GP_MENUS = [
     close:  () => document.getElementById('il-back')?.click(),
   },
   {
-    id:     'rshop',
-    isOpen: () => document.getElementById('runner-shop')?.style.display === 'block',
-    items:  () => [...document.querySelectorAll('.rshop-item:not(.rshop-item--disabled)')],
+    // Écran du mécano (mecano.js) : il capture lui-même Tab et Échap pour se fermer.
+    id:     'mecano',
+    isOpen: () => document.getElementById('mecano-screen')?.style.display === 'block',
+    items:  () => [...document.querySelectorAll('#mecano-screen .gs-tab, #mecano-screen .gs-card, #mecano-screen .gs-btn:not(:disabled)')],
+    close:  () => window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Tab' })),
+  },
+  {
+    // Observatoire (observatory.js) : il capture lui-même E, Tab et Échap (Échap annule d'abord le
+    // calage). Pendant le calage, les deux sticks sont les molettes : ils ne naviguent plus.
+    id:     'observatory',
+    isOpen: () => document.getElementById('obs-screen')?.style.display === 'block',
+    items:  () => [...document.querySelectorAll(document.querySelector('#obs-screen [data-knob]')
+      ? '#obs-screen .ob-tune .ob-btn' : '#obs-screen .ob-src, #obs-screen .ob-btn:not(:disabled), #obs-screen .ob-back')],
+    noSticks: () => !!document.querySelector('#obs-screen [data-knob]'),
+    close:  () => window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape' })),
+  },
+  {
+    // Petite fenêtre de la machine à capsules (islandShooter/capsules.js).
+    id:     'capsules-small',
+    isOpen: () => document.getElementById('capsules-small')?.style.display === 'flex',
+    items:  () => [...document.querySelectorAll('#capsules-small button:not(:disabled)')],
+    close:  () => window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Tab' })),
+  },
+  {
+    // Machine à capsules (islandShooter/capsules.js) : elle capture elle-même Tab et Échap.
+    id:     'capsules',
+    isOpen: () => document.getElementById('capsules-screen')?.style.display === 'block',
+    items:  () => [...document.querySelectorAll('#capsules-screen .cp-btn:not(:disabled), #capsules-screen .cp-cell')],
+    close:  () => window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Tab' })),
+  },
+  {
+    // Menu Tab (tabMenu.js).
+    id:     'tab-menu',
+    isOpen: () => document.getElementById('tab-menu')?.style.display === 'block',
+    items:  () => [...document.querySelectorAll('#tab-menu .tm-tab, #tab-menu .tm-pill, #tab-menu .tm-cell')],
     close:  () => document.dispatchEvent(new KeyboardEvent('keydown', { code: 'Tab', bubbles: true })),
   },
   {
+    // Panneau du dock (shop.js, jukebox.js).
     id:     'shop',
     isOpen: () => document.getElementById('shop')?.style.display === 'block',
-    items:  () => [...document.querySelectorAll('.shop-item:not(.shop-item--disabled):not(.shop-item--bought)')],
+    items:  () => [...document.querySelectorAll('#shop .shop-tab, #shop .dock-card:not(:disabled)')],
     close:  () => document.dispatchEvent(new KeyboardEvent('keydown', { code: 'Tab', bubbles: true })),
   },
-  // ── Antenne et Observatoire ──
+  // ── Antenne et Veillée ──
   {
     id:     'antenna',
     isOpen: () => document.getElementById('antenna-overlay')?.style.display === 'flex',
-    items:  () => _itemsIn('antenna-overlay',
-      '.a-card:not(.a-card--disabled), .au-row:not(.au-row--disabled):not(.au-row--maxed), #antenna-upgrades-back, #antenna-close'),
-    close:  () => _backOrClose('antenna-upgrades-back', 'antenna-close'),
+    items:  () => _itemsIn('antenna-overlay', '.a-card:not(.a-card--disabled), #antenna-close'),
+    close:  () => _backOrClose('antenna-close'),
   },
   {
     id:     'transmission',
@@ -783,7 +905,7 @@ const _GP_MENUS = [
     close:  () => _backOrClose('vr-branches-back', 'vr-abilities-back', 'veillee-rank-close'),
   },
   {
-    // Écran de fin de l'Observatoire : croix/stick gauche-droite pour choisir
+    // Écran de fin de la Veillée : croix/stick gauche-droite pour choisir
     // entre Rejouer, Rang suivant et Menu ; Rond = Menu.
     id:     'veillee-end',
     isOpen: () => document.getElementById('veillee-end')?.style.display === 'flex',
@@ -874,6 +996,8 @@ function _layout(items) {
 // appui le ferme — permet à un mini-jeu d'ignorer un bouton déjà consommé par
 // le menu (cf minigames/veillee/index.js, Croix = espace).
 export function isGamepadMenuActive() { return _gpMenuActive; }
+// Un overlay du registre est ouvert (menus, lobbys, antenne…) : main.js n'ouvre pas le menu Tab par-dessus.
+export function isAnyMenuOpen() { return _GP_MENUS.some(m => m.isOpen()); }
 
 export function updateGamepadMenuNav(dt) {
   const gp   = [...(navigator.getGamepads?.() ?? [])].find(g => g?.connected) ?? null;
@@ -904,9 +1028,10 @@ export function updateGamepadMenuNav(dt) {
   if (items.length === 0) return;
   if (_gpMenuIdx >= items.length) _gpMenuIdx = 0;
 
-  const lx   = gp ? (Math.abs(gp.axes[0]) > 0.2  ? gp.axes[0] : 0) : 0;
-  const ly   = gp ? (Math.abs(gp.axes[1]) > 0.2  ? gp.axes[1] : 0) : 0;
-  const ry   = gp ? (Math.abs(gp.axes[3]) > 0.22 ? gp.axes[3] : 0) : 0;
+  const sticks = gp && !menu.noSticks?.();
+  const lx   = sticks ? (Math.abs(gp.axes[0]) > 0.2  ? gp.axes[0] : 0) : 0;
+  const ly   = sticks ? (Math.abs(gp.axes[1]) > 0.2  ? gp.axes[1] : 0) : 0;
+  const ry   = sticks ? (Math.abs(gp.axes[3]) > 0.22 ? gp.axes[3] : 0) : 0;
 
   if (ry) {
     let scrollTarget = items[_gpMenuIdx]?.parentElement;

@@ -14,6 +14,15 @@ import { setDanceMode }        from '../npc.js';
 // cue custom non enregistré tombe simplement dans le warning par défaut,
 // comme un type inconnu classique.
 const _customHandlers = {};
+
+// Temps (s) d'une mesure du morceau, d'après ses bpmBeats (4/4, mesure 1 = 1er temps) :
+// les cues s'écrivent { bar, beat? } au lieu de { t } (chorégraphie du rail, minigames/rail/).
+// bar peut être fractionnaire (32.9 = un dixième de mesure avant la 33).
+export function barToTime(track, bar, beat = 1) {
+  const b = track.bpmBeats;
+  const iv = (b[3] - b[0]) / 3;
+  return b[0] + ((bar - 1) * 4 + (beat - 1)) * iv;
+}
 export function registerCueHandler(type, fn)  { _customHandlers[type] = fn; }
 export function unregisterCueHandler(type)    { delete _customHandlers[type]; }
 
@@ -49,7 +58,7 @@ class CueManager {
     }
 
     // Clone les cues avec fired: false
-    this._cues = (trackData.cues || []).map(c => ({ ...c, fired: false }));
+    this._cues = (trackData.cues || []).map(c => ({ ...c, t: c.t ?? barToTime(trackData, c.bar, c.beat), fired: false }));
   }
 
   // true seulement si loadTrack a reçu 4 timestamps réels et croissants —
@@ -60,6 +69,12 @@ class CueManager {
 
   reset() {
     this._cues.forEach(c => { c.fired = false; });
+    this._transitions = [];
+  }
+
+  // Saut dans le morceau (dev, rail) : les cues d'avant t sont tenues pour jouées, celles d'après rejoueront.
+  seek(t) {
+    for (const c of this._cues) c.fired = c.t < t;
     this._transitions = [];
   }
 

@@ -14,7 +14,9 @@
 // Le niveau fournit setPast(on) (masque/réaffiche sa végétation) et trees (groupes
 // d'arbres, qu'on fait regrandir). Sons : emplacements cine-monolithe-* (public/audio/sfx).
 import * as THREE from 'three';
-import { scene, camera, H, terrainMesh_, rr } from '../world.js';
+import { scene, camera, terrainMesh_, rr } from '../world.js';
+// Relief du niveau courant (la forêt d'une autre graine n'a pas le relief commun de world.js).
+import { activeHeightFn as H } from '../levelManager.js';
 import { skyMat, ambLight } from '../sky.js';
 import { getPlayer } from '../player.js';
 import { makeFolkKit, animateWalk } from './pastFolk.js';
@@ -220,7 +222,7 @@ export function queueMonolithFlashback({ monolith, setPast, trees }) {
   }
 
   queueCinematic({
-    key: 'monolithe-foret', duration: END,
+    key: 'monolithe-foret', duration: END, replay: true,
     start(r) {
       rest = r;
       fov0 = camera.fov;

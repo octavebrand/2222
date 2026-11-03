@@ -14,30 +14,42 @@ Album-jeu : chaque morceau = un niveau. Techno/trance → circuits de course (ru
   sky.js           — cycle jour/nuit VISUEL (dayTime, lockDayTime/setDayTime = mise en scène par niveau), CYCLE, sun (DirectionalLight, castShadow=true)
   worldClock.js    — horloge globale (worldTime), jamais figée par lockDayTime, base du futur calendrier déterministe. tickWorldClock() en boucle, restoreWorldTime() avance pendant l'absence (1h réelle = 1 jour de jeu)
   snow.js          — neige qui tombe autour du joueur (glacier), sur le modèle de rain.js : startSnow/setSnow (densité, vent, chute)/updateSnow/stopSnow
-  idle.js          — économie data/gauge, upgrades, buyUpgrade(), addData(), shop Tab
+  idle.js          — data et signal (jauge), transmissions, upgrades (modules prêtés par le prologue, plus d'achat), addData() = signal, addDataFlat() = data
+  inventory.js     — matériaux (MATERIALS : 13, trois familles) et leurs quantités : addMaterial, hasMaterials/spendMaterials (recette { id: n }), sauvegardés
+  tabMenu.js       — menu Tab en exploration : onglets Sonde (modules installés, bascules Wireframe/Vortex/Parapluie, essayage des cosmétiques), Inventaire (matériaux, « sert à ») et Walkman ; textes INVENTORY (dialogues/common.js)
+  cosmetics.js     — cosmétiques de la sonde (peintures, traînées, cœurs) : données et recettes, motifs, applyLook, traînée instanciée (makeTrail), essayage 3D du menu Tab ; possédés/portés dans inventory.js ; textes LOOKS
+  walkman.js       — Walkman (outil du mécano, onglet du menu Tab) : morceaux débloqués au Dock, joués dans les niveaux de l'histoire ; choix de session dans levelManager (getWalkman), relu par playLevelMusic ; textes WALKMAN
+  mecano.js        — le mécano (océan → ville) : MODULES (recettes, niveaux lus/écrits dans upgrades), écran de fabrication (Entrée installe, E ferme), makeMecano (stand placé au plus plat, collider retiré au dispose) ; textes MECANO
+  mecanoMesh.js    — 3D du mécano A6 et de son comptoir A4 (board du mécano)
+  observatory.js   — l'Observatoire (carte du menu de l'antenne, grisée avant le mécano) : SOURCES (astres du ciel de l'antenne → matériaux stellaires), délais en temps réel, pile de 3 réponses, état dans inventory.js ; la parabole suit l'astre (setAntennaAim, antenna.js) ; textes OBSERVATOIRE (dialogues/antenna.js)
+  gardenFx.js      — effets du jardin des spores (lucioles, pétales, arc-en-ciel, brume) ; minuteries activateGardenFx/hasGardenFx dans idle.js, gravité lunaire et taille de la sonde dans player.js ; jamais en mission
   npc.js           — npcs[], openDialogue(), openDialogueRaw(), closeDialogue(), TALK_DIST=4.5u
-  jukebox.js       — dock de chaque niveau (borne) : onglets Musique / Paysage (graine du niveau) + la boutique (shop.js, même panneau #shop)
+  jukebox.js       — dock de chaque niveau (borne) : onglets Musique / Paysage (graine du niveau), dans le panneau de shop.js (#shop, ex-boutique)
   raceLobby.js     — lobby des courses (ouvert par le Directeur) : tuiles de circuits, tracé animé, portrait 3D, records
   vicieux.js       — fantôme du Vicieux (ex-prêtre), visible seulement en mode photo : apparitions furtives (mountains), traque en 3 clichés qui libère les créatures (space)
   worldHint.js     — bulle de texte ancrée sur un point du monde (tuto, « Touche P… », cinématiques)
-  cinematics/      — socle des cinématiques (index.js : file, caméra pilotée, Échap, une seule fois) + scripts : portalGuide, arrival, monolithFlashback, sphereIntercept
+  cinematics/      — socle des cinématiques (index.js : file, caméra pilotée, Échap, une seule fois) + scripts : portalGuide, arrival, monolithFlashback, sphereIntercept, oceanDive (plongée d'arrivée de l'océan, perte des 3 modules), monolithOcean (flash du passé de la stèle de l'océan : épave en pleine sécheresse), stationSun (première victoire de Pluie infinie : les nuages s'ouvrent, la pluie de Madère s'arrête), monolithIsland (flash du passé de la stèle de l'île : île en feu, hélico d'évacuation)
   dialogues.js     — point d'entrée des textes : assemble dialogues/ sous les noms importés partout (DIALOGUES, MONOLOGUES…)
   dialogues/       — TOUT le texte narratif, un fichier par niveau (forest, ocean, island, mountains, space, desert, city) + antenna.js + common.js (voir règle ci-dessous)
   objects.js       — makeTree(), makeColorBall(), makeColumn(), makeTemple(), …
   vegetation.js    — scatterGrass(), scatterFerns(), scatterFlowers(), scatterRocks() — font scene.add() en interne
+  harbor.js        — port abandonné de l'océan, construit seulement pendant le flash du passé de la stèle (cinematics/monolithOcean.js) : mur de quai, grand ponton sur pilotis, ville portuaire, grues, phare (makeHarbor ; instancié)
+  wreck.js         — épave du chalutier de l'océan : placeWreck() dans le niveau (vieillie, colliders), makeFishingBoat() neuf pour le flash du passé de la stèle (cinematics/monolithOcean.js)
   portals.js       — liens entre niveaux, setPortalsBlocked(), setPortalsVisible()
   levelManager.js  — LEVELS[], load/unload, npcs.length=0 au unload
   levels/
     forest.js      — lobby (forêt, herbe, temples, miroirs) — H() de world.js
     ocean.js       — méduses, océan
-    mountains.js      — île Madère, moutons fluos, oiseaux — H3() locale
+    mountains.js      — île Madère, moutons fluos, oiseaux — H3() locale ; station météo (tour, porte de Pluie infinie), pluie permanente tant qu'elle tourne (RAIN_STOPPED, calendar.js)
     space.js       — espace
     desert.js      — désert
     city.js        — ville, pétales
     island.js      — île déserte, 3e dans l'histoire : mode de tir (radio), découverte de l'appareil photo + relevé en 4 clichés (îlot au large, raie, plante du cratère)
     cave.js        — caverne d'Ali Baba
-    arena.js       — arène du mode de tir (mission 3) : jeu télévisé, public de droïdes instancié, portes ; on y arrive enlevé par une soucoupe
-    glacier.js     — montagne enneigée du mode de tir (mission 4, ère glaciaire) : neige profonde hors des sentiers, lac gelé qui se fend, blizzard par vague ; on y arrive par un voyage dans le temps
+    dungeon.js     — donjon du mode de tir (mission 2), vu de haut, salle par salle (HD-2D, spirale violette au sol) ; on y arrive aspiré dans une cartouche (minigames/islandShooter/cartridge.js)
+    arena.js       — arène du mode de tir (mission 4), vue de haut comme le donjon : jeu télévisé, public de droïdes instancié, portes ; on y arrive enlevé par une soucoupe
+    glacier.js     — montagne enneigée du mode de tir (mission 5, ère glaciaire) : neige profonde hors des sentiers, lac gelé qui se fend, blizzard par vague ; on y arrive par un voyage dans le temps
+    station.js     — intérieur de la station météo de Madère (mission 7, Pluie infinie) : étage par étage, monte-charge entre deux étages, le Cœur au sommet ; on y entre par la porte de la tour (mountains.js)
     levelAntenna.js / levelRestaurant.js
     level7.js      — ancien lobby course, hors LEVELS[] (code mort)
   minigames/
@@ -48,7 +60,6 @@ Album-jeu : chaque morceau = un niveau. Techno/trance → circuits de course (ru
       index.js     — boucle de course, physique, near-miss, shield, chrono (durée du morceau)
       circuits.js  — catalogue CIRCUITS (par, durée, slug audio) + records. Aucun import THREE
       hud.js       — chrono, vitesse, laps, combo, shield
-      shop.js      — overlay shop runner (ouvert via NPC, Tab pour fermer)
       track.js     — Circuit 0 Neon
       track2.js    — Circuit 1 Forêt
       track7.js    — Circuit 5 Espace (mode 'shoot', façon Rez) : décor filaire, route en shader
@@ -56,8 +67,9 @@ Album-jeu : chaque morceau = un niveau. Techno/trance → circuits de course (ru
       path.js      — path-based terrain
       camera.js    — caméra de course
       obstacles.js
+    rail/          — rail shooter des circuits (décision du 02/11, remplace peu à peu runner/) : caméra écrite (camera.js, liste `camera` des cues : la musique pose la vue de chaque section — derrière, dessus, arrière, tunnel… — et les groupes d'ennemis venus de gauche, de droite ou de derrière tournent le regard vers eux, threatAngle), distance = intégrale de la courbe de vitesse du morceau (`railSpeed` dans audio/cues/{slug}.js : ne dépend que du temps du morceau), champ de vision et traits de vitesse (streaks.js) indexés sur la vitesse ; palette du décor par section (decor.js, liste `decor` des cues : recolore piste, arches, ciel, brouillard, traits et ennemis sans rien ajouter à la scène, règle la grille et les bandes de la piste, allumage et dissolution tronçon par tronçon — masque dans le shader de track7 ; objets géants par section, champ `set` : setpieces.js, une InstancedMesh par forme recyclée autour de la sonde ; le Noyau, boss d'Espace (noyau.js, liste `noyau` des cues : poses dans le ciel ou devant la sonde, phases électrons / coques / cœur, cibles `noyauTargets`) ; brouillard et ciel appliqués après updateDayNight par applyRailAtmosphere) ; ennemis écrits (foes.js, liste `foes` des cues : groupes posés sur un temps qui croisent la sonde `meet` temps plus tard, lancés par la boucle au temps du morceau et non par CueManager, qui ne tourne qu'avec l'audio ; un ennemi non abattu plonge sur la sonde et la touche) ; souris = réticule (sans capture), ZQSD = décalage de la sonde dans le sens de l'écran quelle que soit la vue (latéral, hauteur, avant/arrière), Maj = tonneau. Circuits en mode 'rail' (circuits.js, isRail) aiguillés par levelManager et main.js ; décor et tracé repris de runner/trackN.js. Dev : J / L = phrase précédente / suivante, K = boucler la phrase (AudioManager.seek, cueManager.seek), I = invincible. Converti : Espace
     sortie.js      — sortie du restaurant (city en vue de dessus) : créatures façon Isaac abattues au rail shooter, réticule à la souris, 3 cœurs
-    islandShooter/ — mode de tir de l'île (FPS, déplacement libre, clin d'œil Far Cry) : 5 missions (missions.js) choisies au lobby de la radio, couches façon Rez qui font entrer les stems, ennemis au sol (index.js), drones et tératornis (air.js), mer (sea.js), boss (bosses.js), cinématiques de départ (abduction.js, timeTravel.js)
+    islandShooter/ — mode de tir de l'île (FPS, déplacement libre, clin d'œil Far Cry) : 5 missions (missions.js) choisies au lobby de la radio, couches façon Rez qui font entrer les stems, ennemis au sol (index.js), drones et tératornis (air.js), mer (sea.js), boss (bosses.js), objets (items.js), butin pour le mécano (loot.js), machine à capsules qui débloque les objets (capsules.js, capsuleMachine.js), leurs effets (effects.js), leurs costumes sur la sonde (costumes.js) et l'offrande à l'écran (offerCards.js), soupçon de trackpad (trackpad.js), cinématiques de départ (abduction.js, timeTravel.js), dangers au sol des techniciens de la station (hazards.js : feu, glace, brouillard, éclair)
     railshooter/   — rail shooter commun (verrouillage, salves sur le beat) : réutilisable hors du runner
       combat.js    — la règle : salves, points × salve × chaîne, surcharge, bouclier ; l'hôte fournit caméra/origine/cibles/réticule
       lockon.js    — réticule (position fournie par l'hôte), verrous, marqueurs, textes flottants (DOM)
@@ -69,7 +81,7 @@ Album-jeu : chaque morceau = un niveau. Techno/trance → circuits de course (ru
 
 **Ordre de l'histoire :** `STORY_ORDER` (levelIds.js) — forêt, océan, island, mountains, space, désert, ville — distinct des index. Portails et `unlockLevel(storyNext(LV.X))` le suivent ; ne jamais coder « niveau suivant = index + 1 ».
 
-**Indices LEVELS[] :** toujours passer par les constantes `LV` de `2222/levelIds.js` (`LV.FOREST`, `LV.OCEAN`…), jamais un index numérique en dur. Ordre : FOREST, OCEAN, MOUNTAINS, SPACE, DESERT, CITY, ISLAND, RUNNER, CAVE, ANTENNA, RESTAURANT, ARENA, GLACIER. `LEVELS[]` et `AUDIO_SLUG[]` (levelManager.js) doivent rester alignés sur `LV`.
+**Indices LEVELS[] :** toujours passer par les constantes `LV` de `2222/levelIds.js` (`LV.FOREST`, `LV.OCEAN`…), jamais un index numérique en dur. Ordre : FOREST, OCEAN, MOUNTAINS, SPACE, DESERT, CITY, ISLAND, RUNNER, CAVE, ANTENNA, RESTAURANT, ARENA, GLACIER, DUNGEON, STATION. `LEVELS[]` et `AUDIO_SLUG[]` (levelManager.js) doivent rester alignés sur `LV`.
 
 ---
 
@@ -117,34 +129,40 @@ Tous trois dans world.js. Convention à respecter partout :
   // … dans dispose :
   if (_unregisterZone) { _unregisterZone(); _unregisterZone = null; }
   ```
+- **Clairière du spawn** : un niveau qui exporte `spawnClearRadius` interdit tout placement aléatoire à moins de N u de son `spawnPoint` (island : 12). `levelManager` pose la zone avant `load()` (`setSpawnClear`, world.js) ; `isFreeSpot` la respecte (+ `minDist`) et les `scatter*` de vegetation.js aussi (`inSpawnClear`). Opt-in : sur un niveau à graine (forest, mountains) les rejets décaleraient les tirages et changeraient la disposition par défaut.
 - `occupiedPositions.length = 0` dans `unload()` — les zones d'exclusion sont nettoyées par leur propre callback, pas par ce reset.
 
 ### Graines des niveaux (seedRandom)
-Un niveau qui exporte `defaultSeed` est généré à l'identique à chaque chargement : `levelManager` pose la graine (`seedRandom`, world.js) le temps de `load()`. Dans ces niveaux et dans `objects.js`/`vegetation.js`/`vestiges.js`, **tout tirage de placement passe par `rand()`/`rr()`/`rp()`, jamais `Math.random`** (hors chargement, ils retombent sur `Math.random`). `randStream('nom')` avant chaque bloc de placement : un bloc dont le nombre de tirages dépend de la progression ne décale pas les autres. Graine choisie par niveau sauvegardée (`levelSeeds`). Dev : N = nouvelle graine, Maj+N = retour au défaut (affichée en bas à droite). Convertis : forest, mountains.
+Un niveau qui exporte `defaultSeed` est généré à l'identique à chaque chargement : `levelManager` pose la graine (`seedRandom`, world.js) le temps de `load()`. Dans ces niveaux et dans `objects.js`/`vegetation.js`/`vestiges.js`, **tout tirage de placement passe par `rand()`/`rr()`/`rp()`, jamais `Math.random`** (hors chargement, ils retombent sur `Math.random`). `randStream('nom')` avant chaque bloc de placement : un bloc dont le nombre de tirages dépend de la progression ne décale pas les autres. Graine choisie par niveau sauvegardée (`levelSeeds`). Dev : N = nouvelle graine, Maj+N = retour au défaut (affichée en bas à droite). Convertis : forest, mountains. Forêt : hors graine par défaut, `_rollBiome()` tire aussi dosages et feuillage, plafonnés en meshes (`TREE_MESHES_MAX`/`DECOR_MESHES_MAX` = coût de la graine par défaut) — à remesurer si la forêt par défaut change. Relief : `H` de forest.js (export `heightFn`) = `H` de world.js pour la graine par défaut, tiré sinon, et `terrainMesh_` est remodelé (restauré au `unload`) ; tout code joué en forêt doit lire la hauteur via `activeHeightFn`/le `heightFn` reçu, pas le `H` de world.js. Le relief de la forêt inclut aussi le cratère de la sonde au point d'apparition (`CRATER`, `formCrater()`), creusé à l'impact pendant la cinématique d'arrivée, sinon dès le chargement ; l'herbe et les fleurs du fond sont écrasées après coup (les éviter au tirage décalerait la graine par défaut).
+
+### Collisions (collision.js / player.js)
+`levelManager` vide les colliders (boîtes et troncs) à chaque déchargement. Troncs, colonnes et rochers (`addCircleCollider` : `makeTree`, `scatterPalms`, palmiers du désert, `makeColumn`, fûts debout de `makeTemple`, colonnes et arches de l'océan, `scatterRocks` à partir de 0,5 de taille) sont des cercles pour la sonde seule (`resolveCircles`), pas pour les ennemis du mode de tir ; traversables si leur objet est caché ou retiré de la scène. Le socle ovale des temples est praticable via trois rectangles `registerStairway` inscrits (`makeTemple`) ; les escaliers prennent aussi un `obj` facultatif (même règle de visibilité). `resolvePosition` sort un centre entré dans une boîte par la face la plus proche, et le joueur avance par pas de 0,3 u au plus, chacun résolu : en courant avec un objet de vitesse sur une image longue (dt jusqu'à 50 ms), un seul pas traversait les murs fins et les piliers (25/10). Le joueur court ~90 % du temps : tout ce qui touche au déplacement doit tenir à pleine vitesse.
 
 ### npcs[]
 Array global dans npc.js. Vidé dans levelManager : `npcs.length = 0`.
 
+**Hitbox** : tout PNJ physique porte `hitR` (cercle) ou `hitBox: [demi-largeur, demi-profondeur]` (orientée par `mesh.rotation.y`), résolus autour de `mesh.position` à chaque pas de la sonde (`resolveNPCs`, npc.js) — suit les PNJ qui bougent. Sans l'un ni l'autre : traversable (capteurs invisibles, portes, entrée du restaurant). `hitR + 0,62` doit rester sous `TALK_DIST` (4,5).
+
 ---
 
-## Économie / Upgrades
+## Économie
 
-- `addData(n)` remplit la **jauge** ; `addDataFlat(n)` crédite directement la **data**
-- Les courses paient en data (`addDataFlat`), pas en jauge — le plafond de jauge écrêterait le gain
-- Gain de course = `perf × combo × BASE_DATA_RATE × 1.5^dataRateLevel × (1 + 0.35 × transmissionCount)`
-  où `perf = score / par du circuit` (contre la montre : `par / temps`), plafonnée. Jamais indexé sur la fortune
-- Consommables (shieldRun, startBoost) : prix = max(plancher, data × %)
-- Pas de bonus passif post-course — supprimé, ainsi que l'upgrade Bonus Lap
+Refonte en cours : **ECONOMIE.md** (racine) est le plan et la référence (mécano, matériaux, capsules du shooter). Phase 0 (nettoyage) faite le 28/10.
+
+- **Signal** = la jauge. `addData(n)` (le nom est resté) la remplit ; seuls le sonar et le relevé photo l'appellent.
+- **Data** = l'argent. `addDataFlat(n)` la crédite. Une transmission verse exactement le signal envoyé.
+- Gain des mini-jeux = `perf × BASE_DATA_RATE` (× combo pour la course, × 1,5 si mission du shooter gagnée), `perf = score / par`, plafonnée à 2. **Jamais indexé sur la fortune ni sur les transmissions.**
+- Plus de shop principal, d'améliorations d'antenne, de taux de data, de boîte cadeau ni de récolte hors ligne : ne pas les réintroduire.
+- Save v4 : les saves d'avant la refonte sont effacées au lancement (`saveManager.js`).
 
 ## NPC Directeur (level7)
 
 - Position z=-5, face au joueur (z=0) → **pas de `g.rotation.y`**. Local +Z pointe naturellement vers +Z global = vers le joueur.
-- Menu : _openMain → circuits / améliorations / records
-- "Améliorations" → `closeDialogue(); openRunnerShop()`
+- Menu : le lobby des courses (raceLobby.js). Les améliorations de course sont parties au mécano (en attente)
 - `npc.customOpen` utilisé pour ouvrir le menu principal directement
 
 ## Audio
 
 - `AudioManager` : load/play/stop ; `loadStems(urls)` + `setStemLevel(n)` pour un morceau en stems (boucles de même durée, lancées ensemble)
-- `CueManager` : time cues par track
+- `CueManager` : time cues par track, en secondes `{ t }` ou en mesures `{ bar, beat? }` (`barToTime`, d'après les bpmBeats, 4/4)
 - Un slug par piste = nom du mp3 (`public/audio/{slug}.mp3`) = nom du fichier de cues (`audio/cues/{slug}.js`), importé avec catch silencieux dans levelManager. Niveaux : nom du niveau (`ocean`) ; circuits : `{nom}-circuit`

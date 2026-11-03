@@ -1,0 +1,530 @@
+// Rail shooter (décision du 02/11) : les circuits ne se conduisent plus, on tire.
+// La caméra avance seule sur le tracé, à une distance donnée par le temps du
+// morceau : même instant du morceau = même endroit de la piste, c'est la base
+// de la chorégraphie à venir (cues de caméra, d'ennemis, de décor). La vitesse
+// suit le morceau (railSpeed, dans le fichier de cues) ; le champ de vision et
+// les traits de vitesse (streaks.js) suivent la vitesse.
+//
+// La caméra est écrite elle aussi (camera.js, liste `camera` des cues).
+//
+// Commandes : la souris place le réticule (sans capture, comme un curseur),
+// clic maintenu = verrouiller, relâché = tirer (Espace aussi, pour le trackpad) ;
+// ZQSD décale la sonde dans une petite zone autour du rail, dans le sens de
+// l'écran quelle que soit la vue (de côté, droite = vers l'avant), Maj = tonneau
+// dans la direction tenue. Manette : stick gauche = décalage, stick droit = réticule,
+// RT = verrouiller, X = tonneau, Start = abandon. Échap = abandon.
+//
+// Combat et tirs ennemis : railshooter/ ; ennemis écrits sur le morceau : foes.js
+// (liste `foes` du fichier de cues). Décor et tracé : ceux du circuit
+// (runner/trackN.js, runner/path.js), le temps de convertir les autres.
+import * as THREE from 'three';
+import { scene, camera, renderer, terrainMesh_ } from '../../world.js';
+import { getPlayer } from '../../player.js';
+import { setBeatAmp } from '../../beat.js';
+import { addDataFlat } from '../../idle.js';
+import { addMaterial } from '../../inventory.js';
+import { setPortalsBlocked, setPortalsVisible } from '../../portals.js';
+import { lockDayTime, unlockDayTime, CYCLE, skyMat } from '../../sky.js';
+import { audioManager } from '../../audio/AudioManager.js';
+import { cueManager, registerCueHandler, unregisterCueHandler, barToTime } from '../../audio/CueManager.js';
+import { playSfx, playTone } from '../../audio/sfx.js';
+import { RAIL as T } from '../../dialogues.js';
+import { initCombat, disposeCombat, combatStats, pressFire, releaseFire, updateCombat, absorbShield,
+         combatPlayerHit, chargeSuper, killTarget, enemyBolts, SHIELD_KILLS } from '../railshooter/combat.js';
+import { flashJudge, padMoveReticle } from '../railshooter/lockon.js';
+import { getCircuit, submitRecord } from '../runner/circuits.js';
+import { initTrack7, disposeTrack7, circuitPath7, ROAD_HALF7, updateTrack7, paletteTrack7, roadTrack7, hideCoreTrack7 } from '../runner/track7.js';
+import { initStreaks, updateStreaks, disposeStreaks, setStreakColors } from './streaks.js';
+import { initDecor, decorAt, decor } from './decor.js';
+import { initSetpieces, updateSetpieces, disposeSetpieces } from './setpieces.js';
+import { initNoyau, updateNoyau, resetNoyau, disposeNoyau, noyauTargets } from './noyau.js';
+import { initRailCam, railCamAt } from './camera.js';
+import { initFoes, disposeFoes, spawnFoes, clearFoes, updateFoes, threatAngle, setFoeColors, foes } from './foes.js';
+import { track as SPACE_CUES } from '../../audio/cues/space-circuit.js';
+import { initRailHUD, updateRailHUD, disposeRailHUD, flashRailHit, flashRailNear, flashRailBoost, hideRailHint, showRailResult } from './hud.js';
+
+export const atmosphere = { fogColor: 0x07041A, fogNear: 40, fogFar: 150 };
+export function heightFn() { return 0; }
+export function swapTrees() {}
+export let isRailOver = false;
+
+const BASE_DATA_RATE  = 5000;   // mêmes gains que la course (ECONOMIE.md)
+const CARBONE_PER_PAR = 6;
+const PERF_CAP        = 2.0;
+const DUR_GRACE       = 3;
+const RAIL_SPEED  = 40;   // sans railSpeed dans les cues
+const SPEED_LO    = 32;     // plage de vitesse sur laquelle s'étalent le champ de vision…
+const SPEED_HI    = 66;     // …et les traits de vitesse
+const FOV_LO      = 70;
+const FOV_HI      = 98;
+const RIDE_H      = 1.2;
+const OFF_X       = 6;      // la sonde se décale de ±OFF_X u…
+const OFF_Y       = 4.5;    // …monte jusqu'à OFF_Y u au-dessus de sa ligne…
+const OFF_Z       = 5;      // …et avance ou recule de ±OFF_Z u (vues de côté et de dessus)
+const OFF_SPEED   = 16;
+const OFF_ACCEL   = 10;
+const CAM_LOOK    = 26;     // point regardé de la vue de poursuite : le glissement vers le réticule y est plein
+const CAM_FOLLOW  = 0.55;   // part du décalage que la caméra suit : le reste se lit à l'écran
+const AIM_PAN     = [4, 2.5];   // la caméra glisse vers le réticule (u, au point regardé)
+const D2R         = Math.PI / 180;
+const STEER_K     = 0.75;   // part de l'angle du groupe que le regard rattrape (1 : face à lui, la route sort du cadre)
+const STEER_RATE  = 2.5;    // vitesse à laquelle le regard tourne vers lui, puis revient
+const PLAYER_HP   = 8;
+const HIT_CD      = 1.5;
+const ROLL_SPEED  = 26;
+const ROLL_T      = 0.35;   // s d'invulnérabilité ; un coup encaissé pendant = esquive parfaite
+const ROLL_CD     = 1.0;
+const ROLL_FRIC   = 9;
+const DODGE_SUPER = 0.1;
+const HINT_T      = 8;
+const PAD_DEAD    = 0.15;
+
+// Circuits convertis. root : tonique des notes d'impact (space-circuit en mi mineur) ;
+// cues : le fichier de cues du morceau (railSpeed, grille) ; streaks : couleurs des traits de vitesse.
+const TRACKS = {
+  5: { init: initTrack7, dispose: disposeTrack7, path: () => circuitPath7, roadHalf: ROAD_HALF7, update: updateTrack7, palette: paletteTrack7, road: roadTrack7, hideCore: hideCoreTrack7,
+       day: 0.92, fog: [0x07041A, 40, 150], root: 329.63, cues: SPACE_CUES, streaks: [0x22EEFF, 0xFF33CC, 0xFFFFFF] },
+};
+
+let _circuit = 0, _track = null, _path = null;
+let _dist = 0, _raceT = 0, _elapsed = 0, _raceDur = 0, _timeLeft = 0, _durResolved = false, _audioClock = false;
+let _hp = PLAYER_HP, _hitCd = 0, _shake = 0, _ended = false, _hintOff = false;
+let _rollT = 0, _rollCd = 0, _rollV = 0, _rollDir = 1, _lastDir = 1;
+let _hold = 0;   // sources qui verrouillent : 1 souris, 2 Espace, 4 manette
+let _gpRollWas = false, _gpStartWas = false, _gpDismissWas = false;
+let _savedFov = 75, _fov = FOV_LO, _speed = RAIL_SPEED, _targets = [];
+let _foeCues = [], _foeIdx = 0;
+let _danceT = 0;   // premier drop : la sonde et le réticule battent la mesure de plus en plus fort jusque-là   // groupes d'ennemis du morceau, triés par temps, et le prochain à lancer
+// Courbe de vitesse : points [t, u/s] et distance parcourue à chacun (vitesse linéaire entre deux).
+let _kf = [[0, RAIL_SPEED]], _cum = [0];
+const _keys   = { left: false, right: false, up: false, down: false };
+const _off    = new THREE.Vector3();   // décalage dans le repère du rail : x latéral, y hauteur, z le long
+const _offV   = new THREE.Vector3();
+const _rollAx = new THREE.Vector3();   // axe du tonneau, même repère : l'horizontale de l'écran
+const _ret    = { x: 0, y: 0.1 };
+const _center = new THREE.Vector3();
+const _fwd    = new THREE.Vector3(0, 0, 1);
+const _fwdTo  = new THREE.Vector3();
+const _right  = new THREE.Vector3();
+const _vel    = new THREE.Vector3();
+const _cam    = new THREE.Vector3();
+const _look   = new THREE.Vector3();
+const _anchor = new THREE.Vector3();
+const _h      = new THREE.Vector3();
+const _upRef  = new THREE.Vector3();
+const _view   = new THREE.Vector3();
+const _cR     = new THREE.Vector3();
+const _cU     = new THREE.Vector3();
+const _motion = new THREE.Vector3();
+const _a2     = new THREE.Vector2();
+const _invQ   = new THREE.Quaternion();
+const UP      = new THREE.Vector3(0, 1, 0);
+const _WHITE  = new THREE.Color(0xFFFFFF);
+let _inX = 0;
+const _steer = new THREE.Vector2(1, 0);   // regard tourné vers la menace : (cos, sin) de l'angle, lissé en vecteur
+const _a      = new THREE.Vector3();
+
+const _clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+const _pad   = () => [...(navigator.getGamepads?.() ?? [])].find(g => g?.connected) ?? null;
+const _dz    = v => Math.abs(v) > PAD_DEAD ? v : 0;
+
+// ── VITESSE ──────────────────────────────────────────────────────────────────
+function _setCurve(track) {
+  const kf = (track.railSpeed ?? []).map(p => [barToTime(track, p.bar, p.beat), p.v]);
+  _kf = kf.length ? kf : [[0, RAIL_SPEED]];
+  if (_kf[0][0] > 0) _kf = [[0, _kf[0][1]], ..._kf];
+  _cum = [0];
+  for (let i = 1; i < _kf.length; i++) _cum.push(_cum[i - 1] + (_kf[i - 1][1] + _kf[i][1]) / 2 * (_kf[i][0] - _kf[i - 1][0]));
+}
+
+function _seg(t) {
+  let i = 0;
+  while (i < _kf.length - 1 && t >= _kf[i + 1][0]) i++;
+  return i;
+}
+
+function _speedAt(t) {
+  const i = _seg(t), [t0, v0] = _kf[i], next = _kf[i + 1];
+  return next ? v0 + (next[1] - v0) * (t - t0) / (next[0] - t0) : v0;
+}
+
+// Intégrale exacte de la vitesse : la distance ne dépend que du temps du morceau.
+function _distAt(t) {
+  const i = _seg(t), [t0, v0] = _kf[i];
+  return _cum[i] + (v0 + _speedAt(t)) / 2 * (t - t0);
+}
+
+// ── DEV : SAUT DANS LE MORCEAU ───────────────────────────────────────────────
+// J / L : phrase précédente / suivante, K : boucler la phrase en cours (ou arrêter),
+// I : invincible (regarder la chorégraphie sans mourir).
+// Position, vitesse et cues se recalent d'eux-mêmes sur le temps du morceau ;
+// les ennemis et les tirs en vol sont effacés.
+const PHRASE = 8;
+let _loop = null;   // [début, fin] de la phrase bouclée
+let _god = false;
+const _barAt   = t => { const b = _track.cues.bpmBeats; return 1 + (t - b[0]) / ((b[3] - b[0]) / 3) / 4; };
+const _phraseT = p => barToTime(_track.cues, 1 + p * PHRASE);
+const _beatLen = () => { const b = _track.cues.bpmBeats; return (b[3] - b[0]) / 3; };
+
+function _seek(t) {
+  t = _clamp(t, 0, _raceDur - 1);
+  audioManager.seek(t);
+  cueManager.seek(t);
+  if (!_audioClock) _elapsed = t;
+  clearFoes();
+  if (noyauTargets.length) resetNoyau();
+  for (const b of enemyBolts) b.alive = false;
+  _foeIdx = 0;   // la boucle relance les groupes encore en vol à t (spawnFoes saute les membres passés)
+  flashJudge(`m.${Math.floor(_barAt(t) + 1e-6)}`, '#FFE14D');
+}
+
+function _devKey(code) {
+  const p = Math.max(0, Math.floor((_barAt(_raceT) - 1) / PHRASE));
+  if (code === 'KeyJ') _seek(_phraseT(Math.max(0, p - 1)));
+  if (code === 'KeyL') _seek(_phraseT(p + 1));
+  if (code === 'KeyK') {
+    _loop = _loop ? null : [_phraseT(p), _phraseT(p + 1)];
+    flashJudge(_loop ? `BOUCLE m.${1 + p * PHRASE}–${(p + 1) * PHRASE}` : 'BOUCLE COUPÉE', '#FFE14D');
+  }
+  if (code === 'KeyI') { _god = !_god; flashJudge(_god ? 'INVINCIBLE' : 'VULNÉRABLE', '#FFE14D'); }
+}
+
+// ── ENTRÉES ──────────────────────────────────────────────────────────────────
+function _setHold(bit, on) {
+  const was = _hold;
+  _hold = on ? _hold | bit : _hold & ~bit;
+  if (_ended) return;
+  if (!was && _hold) pressFire();
+  else if (was && !_hold) releaseFire(_raceT);
+}
+
+function _onKey(e) {
+  const down = e.type === 'keydown';
+  if (e.code === 'ArrowLeft'  || e.code === 'KeyA') _keys.left  = down;
+  if (e.code === 'ArrowRight' || e.code === 'KeyD') _keys.right = down;
+  if (e.code === 'ArrowUp'    || e.code === 'KeyW') _keys.up    = down;
+  if (e.code === 'ArrowDown'  || e.code === 'KeyS') _keys.down  = down;
+  if (_ended || e.repeat) return;
+  if (import.meta.env.DEV && down && ['KeyI', 'KeyJ', 'KeyK', 'KeyL'].includes(e.code)) _devKey(e.code);
+  if ((e.code === 'ShiftLeft' || e.code === 'ShiftRight') && down) _tryRoll();
+  if (e.code === 'Space') _setHold(2, down);
+  if (e.code === 'Escape' && down) _end(true);
+}
+
+function _onMouseMove(e) {
+  _ret.x = _clamp(e.clientX / innerWidth * 2 - 1, -0.97, 0.97);
+  _ret.y = _clamp(1 - e.clientY / innerHeight * 2, -0.95, 0.95);
+}
+function _onMouseDown(e) { if (e.button === 0) _setHold(1, true); }
+function _onMouseUp(e)   { if (e.button === 0) _setHold(1, false); }
+function _onBlur() {
+  for (const k in _keys) _keys[k] = false;
+  _setHold(7, false);
+}
+
+function _tryRoll() {
+  if (_rollCd > 0 || _ended) return;
+  _rollDir = Math.sign(_inX) || _lastDir;
+  _rollV   = _rollDir * ROLL_SPEED;
+  _cR.setFromMatrixColumn(camera.matrixWorld, 0);
+  _rollAx.set(_cR.dot(_right), _cR.y, _cR.dot(_fwd)).normalize();
+  _rollT   = ROLL_T;
+  _rollCd  = ROLL_CD;
+  playTone(300, { dur: 0.3, vol: 0.1, type: 'sawtooth', to: 900, cutoff: 1500 });
+}
+
+function _readPad(gp, dt) {
+  padMoveReticle(_ret, gp.axes[2] ?? 0, gp.axes[3] ?? 0, dt);
+  _setHold(4, (gp.buttons[7]?.value ?? 0) > 0.5);
+  const roll = !!gp.buttons[2]?.pressed;
+  if (roll && !_gpRollWas) _tryRoll();
+  _gpRollWas = roll;
+  const start = !!gp.buttons[9]?.pressed;
+  if (start && !_gpStartWas) _end(true);
+  _gpStartWas = start;
+}
+
+// ── PARTIE ───────────────────────────────────────────────────────────────────
+function _hit() {
+  if (_god) return;
+  if (_rollT > 0) {
+    chargeSuper(DODGE_SUPER);
+    flashJudge(T.dodge, '#9FF4FF');
+    playTone(1200, { dur: 0.2, vol: 0.1, type: 'triangle', to: 1800 });
+    return;
+  }
+  _hitCd = HIT_CD;
+  if (absorbShield()) { flashRailNear(); playSfx('run-shield'); return; }
+  combatPlayerHit(getPlayer().position);
+  flashRailHit();
+  playSfx('run-hit');
+  _shake = 1.0;
+  if (--_hp <= 0) _end();
+}
+
+// Drop du morceau (cue 'impact') : secousse et voile.
+function _onImpactCue(cue) {
+  if (_ended) return;
+  _shake = Math.max(_shake, cue.shake ?? 1.3);
+  flashRailBoost();
+}
+
+function _end(abandon = false) {
+  if (_ended) return;
+  _hold = 0;   // pas de salve au moment où le bilan s'ouvre
+  _ended = true;
+  const s      = combatStats();
+  const defeat = abandon || _hp <= 0;   // abandon = défaite : fuir à 1 PV n'encaisse rien
+  const perf   = defeat ? 0 : Math.min(PERF_CAP, s.points / getCircuit(_circuit).par);
+  const { newScore } = defeat ? {} : submitRecord(_circuit, s.points, 0);
+  if (newScore) playSfx('run-record');
+  const gain    = Math.round(perf * BASE_DATA_RATE);
+  const carbone = Math.round(perf * CARBONE_PER_PAR);
+  addDataFlat(gain);
+  if (carbone > 0) addMaterial('carbone', carbone);
+  renderer.domElement.style.cursor = '';
+  showRailResult({ defeat, points: s.points, s, perf, newScore, gain, carbone }, () => { isRailOver = true; });
+}
+
+// ── CHARGEMENT ───────────────────────────────────────────────────────────────
+export function load() {
+  _circuit = window._runnerCircuit ?? 0;
+  _track   = TRACKS[_circuit];
+  _track.init();
+  _path    = _track.path();
+  [atmosphere.fogColor, atmosphere.fogNear, atmosphere.fogFar] = _track.fog;
+  _setCurve(_track.cues);
+  initRailCam(_track.cues.camera, (bar, beat) => barToTime(_track.cues, bar, beat), _beatLen());
+  initDecor(_track.cues.decor, (bar, beat) => barToTime(_track.cues, bar, beat), _beatLen());
+  _loop = null; _god = false;
+  lockDayTime(_track.day * CYCLE);
+
+  isRailOver = false; _ended = false; _hintOff = false;
+  _dist = 0; _raceT = 0; _elapsed = 0; _raceDur = getCircuit(_circuit).duration; _timeLeft = _raceDur;
+  _durResolved = false; _audioClock = false;
+  _hp = PLAYER_HP; _hitCd = 0; _shake = 0;
+  _rollT = _rollCd = _rollV = 0; _rollDir = _lastDir = 1;
+  _hold = 0; _gpRollWas = _gpStartWas = _gpDismissWas = false;
+  for (const k in _keys) _keys[k] = false;
+  _off.set(0, 0, 0); _offV.set(0, 0, 0); _rollAx.set(1, 0, 0); _inX = 0; _steer.set(1, 0);
+  _ret.x = 0; _ret.y = 0.1;
+  _a.copy(_path.getAt(8).pos);
+  _fwd.copy(_a).sub(_path.getAt(-4).pos).setY(0).normalize();
+
+  if (terrainMesh_) terrainMesh_.visible = false;
+  setPortalsBlocked(true); setPortalsVisible(false);
+  _savedFov = camera.fov;
+  _speed = _speedAt(0);
+  _fov = FOV_LO;
+  initStreaks(_track.streaks);
+
+  initCombat({
+    root:     _track.root,
+    onSuper:  () => { _shake = Math.max(_shake, 1.0); flashRailBoost(); },
+    onImpact: () => { _shake = Math.max(_shake, 0.25); },
+  });
+  initFoes(_path, _track.roadHalf, _beatLen(), _distAt);
+  initSetpieces(_path, _track.cues.decor, (bar, beat) => barToTime(_track.cues, bar, beat), _distAt);
+  if (_track.cues.noyau) {
+    _track.hideCore();
+    initNoyau(_path, _track.cues.noyau, (bar, beat) => barToTime(_track.cues, bar, beat), _beatLen());
+  }
+  _targets = [...foes, ...enemyBolts, ...noyauTargets];
+  // Lancés au temps du morceau par la boucle, pas par CueManager : il ne tourne qu'avec l'audio.
+  _foeCues = (_track.cues.foes ?? []).map(g => ({ ...g, t: barToTime(_track.cues, g.bar, g.beat) })).sort((x, y) => x.t - y.t);
+  _foeIdx  = 0;
+  const drop = _track.cues.cues.find(c => c.type === 'impact');
+  _danceT = drop ? (drop.t ?? barToTime(_track.cues, drop.bar, drop.beat)) : 0;
+  registerCueHandler('impact', _onImpactCue);
+  initRailHUD();
+
+  window.addEventListener('keydown', _onKey);
+  window.addEventListener('keyup', _onKey);
+  window.addEventListener('mousemove', _onMouseMove);
+  window.addEventListener('mousedown', _onMouseDown);
+  window.addEventListener('mouseup', _onMouseUp);
+  window.addEventListener('blur', _onBlur);
+  renderer.domElement.style.cursor = 'none';
+}
+
+export function unload() {
+  window.removeEventListener('keydown', _onKey);
+  window.removeEventListener('keyup', _onKey);
+  window.removeEventListener('mousemove', _onMouseMove);
+  window.removeEventListener('mousedown', _onMouseDown);
+  window.removeEventListener('mouseup', _onMouseUp);
+  window.removeEventListener('blur', _onBlur);
+  renderer.domElement.style.cursor = '';
+
+  getPlayer().rotation.set(0, 0, 0);
+  if (terrainMesh_) terrainMesh_.visible = true;
+  setPortalsBlocked(false); setPortalsVisible(true);
+  unlockDayTime();
+  unregisterCueHandler('impact');
+  disposeCombat();
+  disposeFoes();
+  disposeSetpieces();
+  disposeNoyau();
+  setBeatAmp(1);
+  _targets = []; _foeCues = [];
+  _track?.dispose();
+  disposeRailHUD();
+  disposeStreaks();
+  camera.fov = _savedFov;
+  camera.up.set(0, 1, 0);
+  camera.updateProjectionMatrix();
+  _path = null; _track = null;
+}
+
+// Brouillard et ciel de la palette du décor : après updateDayNight (main.js), qui les réécrit à chaque image.
+export function applyRailAtmosphere() {
+  if (!_path) return;
+  scene.fog.color.copy(decor.fog);
+  scene.fog.near = decor.near; scene.fog.far = decor.far;
+  renderer.setClearColor(decor.fog);
+  skyMat.uniforms.botColor.value.copy(decor.fog);
+  skyMat.uniforms.midColor.value.copy(decor.fog).multiplyScalar(0.5);
+  skyMat.uniforms.topColor.value.copy(decor.fog).multiplyScalar(0.2);
+}
+
+// ── BOUCLE ───────────────────────────────────────────────────────────────────
+export function animateRail(dt) {
+  if (isRailOver || !_path) return;
+  if (_ended) {
+    const gp  = _pad();
+    const any = gp ? gp.buttons.some(b => b?.pressed) : false;
+    if (any && !_gpDismissWas) document.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space', key: ' ', bubbles: true }));
+    _gpDismissWas = any;
+    return;
+  }
+
+  // L'audio se charge après load() : la durée vient du morceau dès qu'il tourne,
+  // sinon du repli du circuit passé le délai (isPlaying : pas la durée du niveau précédent).
+  _elapsed += dt;
+  if (!_durResolved) {
+    if (audioManager.isPlaying() && audioManager.getDuration() > 0) {
+      _raceDur = audioManager.getDuration(); _audioClock = true; _durResolved = true;
+    } else if (_elapsed > DUR_GRACE) _durResolved = true;
+  }
+  _raceT    = _audioClock ? audioManager.getCurrentTime() : _elapsed;
+  if (_loop && _raceT >= _loop[1]) { _seek(_loop[0]); _raceT = _loop[0]; }
+  _timeLeft = Math.max(0, _raceDur - _raceT);
+  if (_timeLeft <= 0) { _end(); return; }
+  // Au temps du morceau, pas au dt : une image lente ou un onglet en arrière-plan ne décale rien.
+  _raceT = Math.max(0, _raceT);
+  _speed = _speedAt(_raceT);
+  _dist  = _distAt(_raceT);
+  if (!_hintOff && _elapsed > HINT_T) { _hintOff = true; hideRailHint(); }
+
+  // Décalage dans le cadre
+  const gp = _pad();
+  if (gp) _readPad(gp, dt);
+  const ix = (gp ? _dz(gp.axes[0]) : 0) || (_keys.right - _keys.left);
+  const iy = (gp ? -_dz(gp.axes[1]) : 0) || (_keys.up - _keys.down);
+  _inX = ix;
+  if (ix) _lastDir = Math.sign(ix);
+  // Les axes de l'écran (image précédente) ramenés au repère du rail.
+  _cR.setFromMatrixColumn(camera.matrixWorld, 0);
+  _cU.setFromMatrixColumn(camera.matrixWorld, 1);
+  _a.copy(_cR).multiplyScalar(ix).addScaledVector(_cU, iy);
+  const k = Math.min(1, dt * OFF_ACCEL);
+  _offV.x += (_a.dot(_right) * OFF_SPEED - _offV.x) * k;
+  _offV.y += (_a.y * OFF_SPEED - _offV.y) * k;
+  _offV.z += (_a.dot(_fwd) * OFF_SPEED - _offV.z) * k;
+  _rollV  *= Math.max(0, 1 - ROLL_FRIC * dt);
+  _off.x = _clamp(_off.x + (_offV.x + _rollV * _rollAx.x) * dt, -OFF_X, OFF_X);
+  _off.y = _clamp(_off.y + (_offV.y + _rollV * _rollAx.y) * dt, 0, OFF_Y);
+  _off.z = _clamp(_off.z + (_offV.z + _rollV * _rollAx.z) * dt, -OFF_Z, OFF_Z);
+  _rollT  = Math.max(0, _rollT - dt);
+  _rollCd = Math.max(0, _rollCd - dt);
+  _hitCd  = Math.max(0, _hitCd - dt);
+  _shake  = Math.max(0, _shake - dt * 2.5);
+
+  // Repère du rail. getAt renvoie des vecteurs partagés : copier avant le prochain appel.
+  // Cap pris sur une corde (12 u) puis lissé : la tangente brute saute à chaque point du tracé.
+  _center.copy(_path.getAt(_dist).pos);
+  _a.copy(_path.getAt(_dist + 8).pos);
+  _fwdTo.copy(_a).sub(_path.getAt(_dist - 4).pos).setY(0).normalize();
+  _fwd.lerp(_fwdTo, Math.min(1, dt * 5)).normalize();
+  _right.set(-_fwd.z, 0, _fwd.x);
+  const yaw = Math.atan2(_fwd.x, _fwd.z);
+
+  const player = getPlayer();
+  player.position.copy(_center).addScaledVector(_right, _off.x).addScaledVector(_fwd, _off.z);
+  player.position.y += RIDE_H + _off.y;
+  player.rotation.set(-_offV.y * 0.025, yaw,
+    -_offV.x * 0.03 - (_rollT > 0 ? _rollDir * Math.PI * 2 * (1 - _rollT / ROLL_T) : 0));
+  _vel.copy(_fwd).multiplyScalar(_speed + _offV.z + _rollV * _rollAx.z).addScaledVector(_right, _offV.x + _rollV * _rollAx.x);
+  _vel.y = _offV.y + _rollV * _rollAx.y;
+
+  // Caméra : pose écrite autour de la sonde ; elle suit une part du décalage et glisse vers le réticule.
+  const P = railCamAt(_raceT), pt = P.pitch * D2R;
+  // Vers la menace : lissé en vecteur, un groupe qui passe d'un côté à l'autre derrière
+  // la sonde fait tourner le regard par l'arrière au lieu de lui faire faire le tour.
+  // Seulement sur les poses de face : la vue arrière regarde déjà la meute.
+  const th = threatAngle(_raceT), st = th === null ? 0 : -th * STEER_K;
+  _steer.lerp(_a2.set(Math.cos(st), Math.sin(st)), Math.min(1, dt * STEER_RATE));
+  const yw = P.yaw * D2R + Math.atan2(_steer.y, _steer.x) * _clamp(1 - Math.abs(P.yaw) / 90, 0, 1);
+  _anchor.copy(_center).addScaledVector(_right, _off.x * CAM_FOLLOW).addScaledVector(_fwd, _off.z * CAM_FOLLOW);
+  _anchor.y += RIDE_H + _off.y * CAM_FOLLOW;
+  _h.copy(_fwd).multiplyScalar(Math.cos(yw)).addScaledVector(_right, -Math.sin(yw));   // horizontale, de la caméra vers la sonde
+  _anchor.addScaledVector(_h, P.shift);
+  _cam.copy(_anchor).addScaledVector(_h, -Math.cos(pt) * P.dist).addScaledVector(UP, Math.sin(pt) * P.dist);
+  _look.copy(_anchor).addScaledVector(_h, P.look).addScaledVector(UP, P.lookUp);
+  // Haut de l'image : penché vers l'avant quand la caméra plonge (vue de dessus sans à-coup).
+  _upRef.copy(UP).multiplyScalar(Math.cos(pt)).addScaledVector(_h, Math.sin(pt));
+  _view.copy(_look).sub(_cam).normalize();
+  if (P.roll) _upRef.applyAxisAngle(_view, P.roll * D2R);
+  _cR.crossVectors(_view, _upRef).normalize();
+  _cU.crossVectors(_cR, _view);
+  const pan = _clamp(Math.abs(P.look) / CAM_LOOK, 0.25, 1);
+  _look.addScaledVector(_cR, _ret.x * AIM_PAN[0] * pan).addScaledVector(_cU, _ret.y * AIM_PAN[1] * pan);
+  camera.position.copy(_cam);
+  if (_shake > 0) {
+    const s = _shake * _shake * 1.1;
+    camera.position.x += (Math.random() - 0.5) * s;
+    camera.position.y += (Math.random() - 0.5) * s;
+    camera.position.z += (Math.random() - 0.5) * s;
+  }
+  camera.up.copy(_upRef);
+  camera.lookAt(_look);
+  const ph   = Math.max(0, (_raceT - cueManager.getBeatOrigin()) * cueManager.getBPM() / 60);
+  const beat = cueManager.isBeatCalibrated() ? Math.pow(1 - (ph - Math.floor(ph)), 3) : 0;
+  const dance = _danceT > 0 ? _clamp(_raceT / _danceT, 0, 1) : 1;
+  setBeatAmp(dance);
+  const sk = _clamp((_speed - SPEED_LO) / (SPEED_HI - SPEED_LO), 0, 1);
+  _fov += (FOV_LO + (FOV_HI - FOV_LO) * sk - _fov) * Math.min(1, dt * 4);
+  camera.fov = _fov + P.fov + beat * 2 + _shake * 6;
+  camera.updateProjectionMatrix();
+  // Le verrouillage projette les cibles avec cette caméra : sa matrice doit être celle de l'image.
+  camera.updateMatrixWorld();
+  _motion.copy(_fwd).negate().applyQuaternion(_invQ.copy(camera.quaternion).invert());   // le décor défile, vu de la caméra
+  updateStreaks(camera, dt, sk, _motion);
+
+  _track.update(dt, player.position, beat);
+  decorAt(_raceT);
+  _track.road(_dist, decor.lit, decor.solid, decor.dens, decor.bands);
+  updateSetpieces(_dist, _raceT, beat, decor.a, decor.b, ph);
+  if (decor.changed) {
+    _track.palette(decor);
+    setStreakColors([decor.a, decor.b, _WHITE]);
+    setFoeColors(decor.foes);
+  }
+  while (_foeIdx < _foeCues.length && _foeCues[_foeIdx].t <= _raceT) {
+    const g = _foeCues[_foeIdx++];
+    if (g.form !== 'clear') spawnFoes(g, g.t, _raceT);
+    else if (_raceT - g.t < 0.5) for (const f of foes) { f.pend = false; killTarget(f); }   // pas au rattrapage d'un saut
+  }
+  const foeHit = updateFoes(dt, _raceT, player.position, _vel, _dist, beat, camera.position);
+  if (noyauTargets.length) updateNoyau(dt, _raceT, _dist, player.position, _vel, beat);
+  const shot = updateCombat(dt, { now: _raceT, camera, origin: player.position, yaw, targets: _targets, beat: beat * dance, reticle: _ret });
+  if (shot === 'near') {
+    _shake = Math.max(_shake, 0.35);
+    flashRailNear();
+    playTone(420, { dur: 0.25, vol: 0.12, type: 'sawtooth', to: 70, cutoff: 900 });
+  }
+  if (_hitCd <= 0 && (shot === 'hit' || foeHit)) _hit();
+  if (_ended) return;
+
+  updateRailHUD(dt, { hp: _hp, hpMax: PLAYER_HP, timeLeft: _timeLeft, s: combatStats(), shieldKills: SHIELD_KILLS });
+}

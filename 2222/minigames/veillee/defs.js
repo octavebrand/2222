@@ -354,7 +354,7 @@ export function getSeenEnemies()     { return [..._seenEnemies]; }
 export function setSeenEnemies(arr)  { _seenEnemies = new Set(arr ?? []); }
 
 // ── FRAGMENTS — méta-progression (persistée) ─────────────────────────────────
-// Monnaie propre à l'Observatoire, distincte de la Data. Une défaite ne
+// Monnaie propre à la Veillée, distincte de la Data. Une défaite ne
 // rapporte jamais rien ; une victoire vaut 1 à 3 étoiles selon les PV restants
 // de la base (barème type King Rush), et les étoiles se convertissent en
 // Fragments selon la ZONE du rang (ZONES.fragments : 1/2/3, puis 1/3/5, puis

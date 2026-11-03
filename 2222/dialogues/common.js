@@ -38,12 +38,11 @@ export const MISC = {
   inedits: {
     'forest-dance-full': 'Le Danseur (version longue)',
   },
-  // Dock — la borne de chaque niveau (jukebox.js) : la boutique (shop.js) avec deux onglets de plus.
+  // Dock — la borne de chaque niveau (jukebox.js) : onglets Musique et Paysage (panneau de shop.js).
   dock: {
     name:        'DOCK',
     tabMusic:    'Musique',
     tabLand:     'Paysage',
-    tabShop:     'Boutique',
     musicLead:   'Quelle ambiance ?',
     musicDefault: 'Par défaut',
     musicDefaultSub: 'La musique du lieu.',
@@ -67,8 +66,6 @@ export const MISC = {
     landNone:    'Ce lieu n\'a qu\'un seul visage pour l\'instant.',
   },
   portalLockedHint: 'Termine le scan de cette zone pour activer le portail.',
-  offlineHarvest: (pct, capPct) => `Récolte hors ligne : +${pct}% (plafond ${capPct}%)`,
-  giftBoxOpened: (mult, amount) => `Boîte ouverte : ×${mult} → +${amount} DATA`,
   umbrellaCleared:  'Le ciel s\'éclaircit.',
   umbrellaSummoned: 'Les nuages s\'assemblent.',
   umbrellaUseless:  'Rien à faire ici.',
@@ -90,8 +87,155 @@ export const RACE_LOBBY = {
     2: 'Sous l\'eau, on ne court pas pour le temps : on court pour les spores. Méfie-toi de la créature.',
     3: 'Le vent te poussera, les dunes te lanceront. Au premier drop, le ciel se remplit.',
     4: 'Deux tours de col sous la pluie. La montée coûte, la descente rend.',
-    5: 'Quatre as. Abats-les tous avant la fin du morceau, et garde ta coque entière.',
+    5: 'Pas de volant ici : la piste te porte. Verrouille, relâche, laisse le morceau faire le reste.',
     6: 'Les plages, le ponton, puis on plonge sous le lagon. La descente lance, la remontée se mérite.',
   },
   locked: 'Pas encore. Ce circuit t\'attend ailleurs.',
+};
+
+// ── RAIL SHOOTER — circuits en mode 'rail' (minigames/rail/) ─────────────────
+export const RAIL = {
+  hint:        'CLIC MAINTENU — VERROUILLER · RELÂCHER — TIRER · ZQSD — SE DÉCALER · MAJ — TONNEAU',
+  points:      'POINTS',
+  chain:       'CHAÎNE',
+  surcharge:   'SURCHARGE',
+  superReady:  'SURCHARGE PRÊTE · RELÂCHE',
+  shield:      '◈ BOUCLIER',
+  shieldNext:  (n, max) => `◇ BOUCLIER ${n}/${max}`,
+  dodge:       'ESQUIVE',
+  result: {
+    done:      'F I N   D U   M O R C E A U',
+    defeat:    'D É T R U I T',
+    noGain:    'AUCUN GAIN',
+    kills:     (drones, bolts) => `DRONES ${drones} · TIRS ABATTUS ${bolts}`,
+    salvos:    (full, chain, supers) => `SALVES PLEINES ${full} · CHAÎNE MAX ×${chain} · SURCHARGES ${supers}`,
+    perf:      p => `PERFORMANCE ${p}%`,
+    record:    'RECORD DE POINTS',
+    noRecord:  'pas de nouveau record',
+    dismiss:   'APPUIE SUR UNE TOUCHE',
+  },
+};
+
+// ── INVENTAIRE — menu Tab (tabMenu.js), matériaux d'inventory.js ──────────────
+// PLACEHOLDER — noms choisis par l'utilisateur sur la board du mécano ; provenances
+// à réécrire. Plan complet : ECONOMIE.md.
+export const INVENTORY = {
+  title:    'Menu',
+  tabs:     { sonde: 'Sonde', inventaire: 'Inventaire', walkman: 'Walkman' },
+  families: {
+    org: { name: 'Organique', where: 'Jardin des spores' },
+    ste: { name: 'Stellaire', where: 'Observatoire' },
+    but: { name: 'Butin',     where: 'Mini-jeux' },
+  },
+  materials: {
+    macrospore:       { name: 'Macrospore',        where: 'jardin', src: 'Combos de spores communes (Éther, Ombre, Braise, Mousse). Pousse en quelques minutes.' },
+    bacterie:         { name: 'Bactérie simple',   where: 'jardin', src: 'Combos avec Rosée ou Verdure.' },
+    bacterieComplexe: { name: 'Bactérie complexe', where: 'jardin', src: 'Combos avec Cristal ou Abyssal.' },
+    megabacterie:     { name: 'Megabactérie',      where: 'jardin', src: 'Combos avec Aurore, Néant, Éden ou Abîme. Les pousses d\'une heure.' },
+    neutrinos:        { name: 'Neutrinos',         where: 'Observatoire', src: 'Le ciel de l\'antenne : les astres proches.' },
+    matiereNoire:     { name: 'Matière noire',     where: 'Observatoire', src: 'Le ciel de l\'antenne, plus loin (Parabole I et II).' },
+    antimatiere:      { name: 'Antimatière',       where: 'Observatoire', src: 'Les confins du ciel de l\'antenne (Parabole II et III).' },
+    carbone:          { name: 'Carbone',           where: 'courses', src: 'Courses, selon la performance à l\'arrivée.' },
+    ferraille:        { name: 'Ferraille',         where: 'Marée haute', src: 'Mode de tir · Marée haute. L\'hélico en lâche beaucoup.' },
+    pixel:            { name: 'Pixel',             where: 'Le donjon', src: 'Mode de tir · Le donjon. Le dragon en lâche beaucoup.' },
+    circuit:          { name: 'Circuit',           where: 'Le grand show', src: 'Mode de tir · Le grand show. La soucoupe en lâche beaucoup.' },
+    ivoire:           { name: 'Ivoire',            where: 'L\'ère glaciaire', src: 'Mode de tir · L\'ère glaciaire. Le mammouth en lâche beaucoup.' },
+    nacre:            { name: 'Nacre',             where: 'Le grand large', src: 'Mode de tir · Le grand large. La méduse reine en lâche beaucoup.' },
+  },
+  pick:     'Choisis un matériau pour voir d\'où il vient.',
+  uses:     list => `sert à : ${list}`,
+  usesNone: 'sert à : rien pour l\'instant',
+  // Onglet Sonde : modules installés et bascules.
+  sondeModules: 'Modules',
+  sondeToggles: 'Bascules',
+  sondeNone:    'Aucun module installé. Le mécano en fabrique, à partir de l\'océan.',
+  installed:    'installé',
+  on: 'ON', off: 'OFF', invert: 'INVERSER',
+  watchHint:    'touche T',
+  // Apparence : les flèches font défiler tout, même ce qui n'est pas encore fabriqué (essayage).
+  sondeLooks:   'Apparence',
+  tryOn:        'aperçu · à fabriquer',
+  sphereGift:   list => `La Sphère rouge te glisse : ${list}`,
+  data:     n => `${n} DATA`,
+  help:     '[Tab] fermer',
+};
+
+// ── COSMÉTIQUES — fabriqués chez le mécano, portés depuis le menu Tab (cosmetics.js) ──
+// PLACEHOLDER — noms de la board du mécano (étape 7). Carte du mécano : « Peinture · Pois ».
+export const LOOKS = {
+  kinds: { paint: 'Peinture', trail: 'Traînée', core: 'Cœur' },
+  fx: {
+    paint: 'La couleur et la matière de la coque. À porter depuis le menu Tab, onglet Sonde.',
+    trail: 'Ce que la sonde laisse derrière elle en courant. À porter depuis le menu Tab, onglet Sonde.',
+    core:  'La couleur de sa lumière intérieure. À porter depuis le menu Tab, onglet Sonde.',
+  },
+  names: {
+    paint: { ivoire: 'Ivoire', pois: 'Pois', rayures: 'Rayures sucre d\'orge', sunset: 'Coucher de soleil', nuit: 'Nuit',
+             or: 'Or', nacre: 'Nacrée', pixel: 'Pixel', lave: 'Lave', galaxie: 'Galaxie', irise: 'Irisée' },
+    trail: { aucune: 'Aucune', petales: 'Pétales', bulles: 'Bulles', etincelles: 'Étincelles', pixels: 'Pixels', spores: 'Spores' },
+    core:  { blanc: 'Blanc', turquoise: 'Turquoise', rose: 'Rose', ambre: 'Ambre', violet: 'Violet spirale' },
+  },
+};
+
+// ── WALKMAN — onglet du menu Tab (walkman.js) ─────────────────────────────────
+// PLACEHOLDER. Les circuits gardent leur nom du lobby des courses (circuits.js).
+export const WALKMAN = {
+  places:    { forest: 'Forêt', ocean: 'Océan', island: 'Île', mountains: 'Madère', space: 'Espace', desert: 'Désert', city: 'Ville' },
+  now:       name => `En lecture · ${name}`,
+  idle:      'La musique du lieu',
+  listen:    'écouter',
+  playing:   'en cours',
+  stop:      'Arrêter',
+  locked:    n => `??? · ${n} à découvrir`,
+  none:      'Pas encore de Walkman. Le mécano en fabrique un.',
+  elsewhere: 'Ici, le lieu garde sa musique. Le Walkman joue dans les niveaux de l\'histoire.',
+};
+
+// ── MÉCANO — le même PNJ dans chaque niveau à partir de l'océan (mecano.js) ───
+// PLACEHOLDER — noms des modules choisis sur la board ; répliques et effets à réécrire.
+export const MECANO = {
+  name:  'Mécano',
+  title: 'Mécano',
+  tabs:  { modules: 'Modules', outils: 'Outils', cosmetiques: 'Cosmétiques' },
+  items: {
+    jump:      { name: 'Jump module',     fx: 'Des sauts en plus, en l\'air.' },
+    speed:     { name: 'Speed module',    fx: 'Course plus rapide, dash qui recharge plus vite.' },
+    glide:     { name: 'Planeur',         fx: 'Planer en maintenant le saut.' },
+    glidePlus: { name: 'Planeur +',       fx: 'En planant, reprendre de l\'altitude pendant deux secondes.' },
+    parabole:  { name: 'Parabole',        fx: 'Portée de l\'Observatoire : des sources plus lointaines, des matériaux plus rares.' },
+    watch:     { name: 'Horloge',         fx: 'Touche T : le temps file ×5 tant qu\'on la tient. Coupée en mission.' },
+    umbrella:  { name: 'Parapluie',       fx: 'Inverse la pluie du niveau.' },
+    lamp:      { name: 'Lampe',           fx: 'Éclaire la nuit autour de la sonde.' },
+    walkman:   { name: 'Walkman',         fx: 'Écouter tout morceau débloqué au Dock, dans n\'importe quel niveau. Dans le menu Tab.' },
+    lenses:    { name: 'Objectifs photo', fx: 'Zoom, grand angle, fish-eye.' },
+    filters:   { name: 'Filtres photo',   fx: 'Noir et blanc, sépia, infrarouge…' },
+    wireframe: { name: 'Wireframe',       fx: 'Le monde en fil de fer, à basculer.' },
+    vortex:    { name: 'Vortex',          fx: 'La spirale violette au sol, à basculer.' },
+  },
+  // Effet d'un niveau : Jump module (+n sauts) ; le dernier niveau rend celui du prologue.
+  tierFx: (id, n, last) => [
+    id === 'jump' ? `+${n} saut${n > 1 ? 's' : ''}` : '',
+    id === 'parabole' ? ['', 'Phénix, Vesper, Ys : la Matière noire', 'Poséidon, la Dormeuse : l\'Antimatière', 'Babylone et l\'Abîme'][n] : '',
+    last && id !== 'parabole' ? 'le niveau du prologue' : ''].filter(Boolean).join(' · '),
+  soon:      'recette à venir',
+  soonNote:  'Recette à venir.',
+  max:       lv => `${lv} · au maximum`,
+  installed: 'installé',
+  ready:     'prêt à installer',
+  todo:      'à installer',
+  doneNote:  'Installé. Rien de plus à monter.',
+  level:     lv => `Niveau ${lv}`,
+  setup:     'Installation',
+  install:   'INSTALLER',
+  data:      n => `${n} DATA`,
+  help:      '[Entrée] installer · [E] fermer',
+  done:      name => `${name} installé`,
+  // Première rencontre : il remonte le Jump module I et donne quelques spores.
+  hello:     'Te voilà ! La plongée t\'a coûté tes modules, hein ? Tiens, je te remonte des sauts, et voilà de quoi commencer.',
+  lines: [
+    'Qu\'est-ce que je te monte aujourd\'hui ?',
+    'Apporte-moi des matériaux, je fais le reste.',
+    'Jardin, Observatoire, mini-jeux : tout finit ici, sur mon comptoir.',
+    'Une sonde bien équipée, c\'est une sonde qui revient.',
+  ],
 };

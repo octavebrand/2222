@@ -14,8 +14,8 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { scene, renderer, terrainMesh_ } from '../world.js';
 import { sun, ambLight, hemiLight, sunDisc, sunHalo, clouds, skyMat, starsMat } from '../sky.js';
 import { addBoxCollider, clearColliders } from '../collision.js';
-import { getPlayer, launchPlayer, snapCamera, addCameraShake } from '../player.js';
-import { burst } from '../minigames/railshooter/shots.js';
+import { getPlayer, launchPlayer, snapCamera, getCamTheta, addCameraShake } from '../player.js';
+import { burst, setBoltWalls } from '../minigames/railshooter/shots.js';
 import { playTone, playNoise } from '../audio/sfx.js';
 import { LV } from '../levelIds.js';
 import { isLite } from '../quality.js';
@@ -27,8 +27,8 @@ export const bound       = R - 1.5;
 export const boundShape  = 'circle';
 export const spawnFacing = 0;
 export const atmosphere = { fogColor: 0x0B1030, fogNear: 70, fogFar: 170 };
-// Relief : plat, sauf pendant le sol « plateaux » (hexagones qui montent et descendent).
-export function heightFn(x, z) { return _floorMode === 'plateaux' || _hexAnim > 0 ? _hexHeight(x, z) : 0; }
+// Plat : le sol « plateaux » (hexagones qui montaient et descendaient) a été retiré le 25/10.
+export function heightFn() { return 0; }
 export function swapTrees() {}
 
 const CYAN = 0x33F0FF, PINK = 0xFF4FA0, GOLD = 0xFFE14D, WHITE = 0xE8ECF4;
@@ -38,8 +38,8 @@ const GATE_N   = 6;
 // pour fuir ou prendre les ennemis à revers. Les deux autres portes restent des portes.
 const TELE_PAIRS = [[0, 3, 0x7FE3E0], [2, 5, 0xFFE14D]];
 const TELE_IN = 1.9, TELE_OUT = 4.5, TELE_COOL = 1.2;
-// Trampolines : propulsent le joueur à ~11 u (v²/2g avec g = 22), le temps de voir tout le
-// terrain et de viser les drones à leur hauteur. En l'air, les ondes au sol passent dessous.
+// Trampolines : propulsent le joueur à ~11 u (v²/2g avec g = 22) : vu de haut, la sonde
+// monte vers la caméra et passe par-dessus les tirs.
 const PAD_N = 3, PAD_R = 1.6, PAD_DIST = 9, PAD_VY = 22, PAD_COOL = 1;
 const TIERS    = [[R + 4, 3.5], [R + 7, 5.5], [R + 10, 7.5], [R + 13, 9.5]];   // [rayon du bord, hauteur]
 const SEAT_GAP = 1.7;
@@ -56,8 +56,11 @@ const glow  = (c, o = {}) => new THREE.MeshBasicMaterial({ color: c, ...o });
 function add(o) { scene.add(o); _decor.push(o); return o; }
 
 // ── TERRAIN ──────────────────────────────────────────────────────────────────
+// Sol indigo (blanc jusqu'au 23/10) : la sonde ivoire du joueur s'y perdait. Murs et
+// gradins restent blancs ; la grille néon y ressort comme sur le circuit Espace.
+const FLOOR = 0x1C1F44;
 function _floor() {
-  const f = new THREE.Mesh(new THREE.CircleGeometry(R + 1, 72), lit(WHITE));
+  const f = new THREE.Mesh(new THREE.CircleGeometry(R + 1, 72), lit(FLOOR));
   f.rotation.x = -Math.PI / 2;
   add(f);
   // Grille néon (une seule géométrie de lignes), coupée au bord du cercle.
@@ -121,7 +124,7 @@ function _wall() {
   for (const [i, j] of TELE_PAIRS) { _gates[i].pair = _gates[j]; _gates[j].pair = _gates[i]; }
 }
 
-// Le joueur entre dans un portail : il ressort devant la porte jumelle, face au centre.
+// Le joueur entre dans un portail : il ressort devant la porte jumelle.
 function _updateTeleports(dt) {
   _teleCool = Math.max(0, _teleCool - dt);
   for (const g of _gates) {
@@ -139,7 +142,7 @@ function _updateTeleports(dt) {
     const o = g.pair, ox = Math.sin(o.a) * (R - TELE_OUT), oz = Math.cos(o.a) * (R - TELE_OUT);
     burst(_v3.set(ix, 1.5, iz), g.portal.col, 40, 12);
     p.x = ox; p.z = oz;
-    snapCamera(Math.atan2(ox, oz));   // regard vers le centre
+    snapCamera(getCamTheta());   // vue de haut : le cap reste figé, la caméra saute avec la sonde
     burst(_v3.set(ox, 1.5, oz), g.portal.col, 40, 12);
     _teleCool = TELE_COOL;
     addCameraShake(0.25);
@@ -213,6 +216,12 @@ function _cover() {
   }
 }
 
+// Les tirs ennemis s'écrasent sur les couvertures.
+function _boltBlocked(x, y, z) {
+  if (y < 2.6) for (const c of _coverPos) if (Math.abs(x - c.x) < 1.2 && Math.abs(z - c.z) < 1.2) return true;
+  return false;
+}
+
 // Trois trampolines néon autour du centre : anneau, disque lumineux, chevrons qui montent.
 function _launchPads() {
   for (let k = 0; k < PAD_N; k++) {
@@ -263,18 +272,17 @@ export function getPads() { return _pads; }
 // Le sol change à chaque vague (missions.js : floors), choix du 17/10 :
 //   manege     — deux anneaux tournent en sens contraires et entraînent ce qui marche dessus ;
 //                le centre (où sont les trampolines) reste immobile.
-//   plateaux   — le terrain se découpe en hexagones qui montent et descendent (re-tirés toutes
-//                les 7 s) : points hauts pour voir loin, colonnes à contourner ou à sauter.
 //   extinction — les projecteurs s'éteignent : restent les néons, les visières, et une lumière
 //                douce qui suit le joueur (la seule du niveau).
-const MANEGE = [[12, 24, 0.17, PINK], [24, R, -0.1, CYAN]];   // [r min, r max, vitesse angulaire, couleur]
-const HEX_R = 4, HEX_REROLL = 7, HEX_ANIM = 1.4;
-const HEX_LEVELS = [[0, 0.5], [0.9, 0.25], [1.8, 0.15], [3, 0.1]];   // [hauteur, part]
-const STEP_MAX = 1.2;   // au-dessus, une colonne bloque le passage (on la saute, ou on prend un trampoline)
+//   spirale    — (25/10) la spirale violette s'ouvre au sol et tourne : un tourbillon qui entraîne
+//                tout ce qui marche vers le centre (l'œil, calme). Il déplace sans punir.
+// ×1,5 le 25/10 (« devrait tourner un peu plus vite »).
+const MANEGE = [[12, 24, 0.25, PINK], [24, R, -0.15, CYAN]];   // [r min, r max, vitesse angulaire, couleur]
 
-let _floorMode = 'normal', _rings = [], _hexes = [], _hexMesh = null, _hexTop = null, _hexT = 0, _hexAnim = 0;
+const SPIRAL_W = 0.22, SPIRAL_IN = 2.2, SPIRAL_EYE = 4, SPIRAL_OP = 0.6;   // rad/s, u/s vers le centre, rayon de l'œil
+
+let _floorMode = 'normal', _rings = [], _spiral = null;
 let _darkK = 0, _lamp = null, _flashT = 0;
-const _hexMap = new Map();
 
 function _buildFloorModes() {
   // Manège : un anneau translucide par zone, et des chevrons qui montrent le sens.
@@ -298,86 +306,49 @@ function _buildFloorModes() {
     add(g);
     _rings.push({ g, r0, r1, w });
   }
-  // Plateaux : hexagones en quinconce (pointes vers ±z), dans le cercle.
-  const dx = Math.sqrt(3) * HEX_R, dz = 1.5 * HEX_R;
-  for (let row = -Math.ceil(R / dz); row <= Math.ceil(R / dz); row++) {
-    for (let col = -Math.ceil(R / dx) - 1; col <= Math.ceil(R / dx) + 1; col++) {
-      const x = col * dx + (row & 1 ? dx / 2 : 0), z = row * dz;
-      if (Math.hypot(x, z) > R - HEX_R * 0.6) continue;
-      // Plats près des portes et des trampolines : on doit pouvoir entrer et sauter.
-      const nearGate = _gates.some(g => Math.hypot(g.x - x, g.z - z) < 7);
-      const nearPad = _pads.some(p => Math.hypot(p.x - x, p.z - z) < HEX_R + 1.5);
-      const nearCover = _coverPos.some(c => Math.hypot(c.x - x, c.z - z) < HEX_R);
-      _hexMap.set(`${row},${col}`, _hexes.length);
-      _hexes.push({ x, z, row, col, h: 0, from: 0, to: 0, flat: nearGate || nearPad || nearCover });
+  // Spirale : trois bras peints sur une texture, couchée sur tout le terrain.
+  const c = document.createElement('canvas'); c.width = c.height = 512;
+  const x = c.getContext('2d');
+  x.lineCap = 'round';
+  for (const [col, wMul] of [['#7A22C8', 1], ['#B860FF', 0.35]]) {
+    x.strokeStyle = col;
+    for (let k = 0; k < 3; k++) for (let d = 14; d < 250; d += 2) {
+      const a0 = k * Math.PI * 2 / 3 + d / 42, a1 = k * Math.PI * 2 / 3 + (d + 2) / 42;
+      x.lineWidth = (6 + d * 0.16) * wMul;
+      x.beginPath(); x.moveTo(256 + Math.cos(a0) * d, 256 + Math.sin(a0) * d); x.lineTo(256 + Math.cos(a1) * (d + 2), 256 + Math.sin(a1) * (d + 2)); x.stroke();
     }
   }
-  const geo = new THREE.CylinderGeometry(HEX_R * 0.97, HEX_R * 0.97, 1, 6); geo.translate(0, 0.5, 0);
-  _hexMesh = new THREE.InstancedMesh(geo, lit(0xF2F4FA), _hexes.length);
-  const top = new THREE.RingGeometry(HEX_R * 0.82, HEX_R * 0.95, 6); top.rotateX(-Math.PI / 2); top.rotateY(Math.PI / 6);
-  _hexTop = new THREE.InstancedMesh(top, glow(CYAN, { side: THREE.DoubleSide }), _hexes.length);
-  for (const m of [_hexMesh, _hexTop]) { m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.visible = false; add(m); }
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+  _spiral = new THREE.Mesh(new THREE.CircleGeometry(R, 96), glow(0xFFFFFF, { map: tex, transparent: true, opacity: 0, depthWrite: false }));
+  _spiral.rotation.x = -Math.PI / 2; _spiral.position.y = 0.035; _spiral.visible = false;
+  add(_spiral);
   _lamp = new THREE.PointLight(0xFFF2DD, 0, 16);
   add(_lamp);
 }
 
-function _hexHeight(x, z) {
-  const dz = 1.5 * HEX_R, dx = Math.sqrt(3) * HEX_R;
-  const row0 = Math.round(z / dz);
-  let best = null, bd = 1e9;
-  for (let row = row0 - 1; row <= row0 + 1; row++) {
-    const col0 = Math.round((x - (row & 1 ? dx / 2 : 0)) / dx);
-    for (let col = col0 - 1; col <= col0 + 1; col++) {
-      const i = _hexMap.get(`${row},${col}`);
-      if (i == null) continue;
-      const h = _hexes[i], d = (h.x - x) ** 2 + (h.z - z) ** 2;
-      if (d < bd) { bd = d; best = h; }
-    }
-  }
-  return best && bd < HEX_R * HEX_R ? best.h : 0;
-}
-
-function _rollHexes(flat = false) {
-  for (const h of _hexes) {
-    h.from = h.h;
-    let r = Math.random(), to = 0;
-    if (!flat && !h.flat) for (const [hh, part] of HEX_LEVELS) { if ((r -= part) < 0) { to = hh; break; } }
-    h.to = to;
-  }
-  _hexAnim = HEX_ANIM;
-  _hexMesh.visible = _hexTop.visible = true;
-}
-
-// Les colonnes hautes bloquent le passage : on reconstruit les colliders du niveau.
-function _rebuildColliders() {
-  clearColliders();
-  for (const c of _coverPos) addBoxCollider(c.x, c.z, 1.3, 1.3, 2.6);
-  // Pas de collider sous le joueur : la colonne qui monte avec lui le pousserait sur le côté.
-  const p = getPlayer().position;
-  for (const h of _hexes) {
-    if (h.to > STEP_MAX && Math.hypot(p.x - h.x, p.z - h.z) > HEX_R) addBoxCollider(h.x, h.z, HEX_R * 0.8, HEX_R * 0.8, h.to);
-  }
-}
-
-// mode : 'normal' | 'manege' | 'plateaux' | 'extinction'.
+// mode : 'normal' | 'manege' | 'extinction' | 'spirale'.
 export function setFloorMode(mode) {
   if (mode === _floorMode) return;
-  const was = _floorMode;
   _floorMode = mode;
   _flashT = 0.8;
   playTone(300, { dur: 0.7, vol: 0.12, type: 'sawtooth', to: 1200, cutoff: 2000 });
   playNoise(1200, { dur: 0.6, vol: 0.08, to: 300, q: 2 });
   for (const r of _rings) r.g.visible = mode === 'manege';
-  if (mode === 'plateaux') { _rollHexes(); _hexT = HEX_REROLL; _rebuildColliders(); }
-  else if (was === 'plateaux') { _rollHexes(true); _rebuildColliders(); }
 }
 
-// Déplacement imposé par le sol à ce qui marche en (x, z) pendant dt (le manège).
+// Déplacement imposé par le sol à ce qui marche en (x, z) pendant dt (le manège, la spirale).
 const _drift = { x: 0, z: 0 };
 export function floorDrift(x, z, dt) {
   _drift.x = _drift.z = 0;
-  if (_floorMode !== 'manege') return _drift;
   const r = Math.hypot(x, z);
+  if (_floorMode === 'spirale') {
+    if (r < SPIRAL_EYE) return _drift;
+    // Rotation (dans le sens de la texture qui tourne) et aspiration vers le centre.
+    const a = -SPIRAL_W * dt, c = Math.cos(a), s = Math.sin(a), pull = Math.min(SPIRAL_IN * dt, r - SPIRAL_EYE) / r;
+    _drift.x = x * c + z * s - x - x * pull; _drift.z = -x * s + z * c - z - z * pull;
+    return _drift;
+  }
+  if (_floorMode !== 'manege') return _drift;
   for (const ring of _rings) {
     if (r < ring.r0 || r >= ring.r1) continue;
     const a = ring.w * dt, c = Math.cos(a), s = Math.sin(a);
@@ -391,29 +362,16 @@ function _updateFloor(dt) {
   if (_flashT > 0) { _flashT -= dt; if (_grid) _grid.material.opacity = 0.35 + Math.max(0, _flashT) * 0.8 * (Math.floor(_flashT * 20) % 2); }
   // Manège : les anneaux tournent, et entraînent le joueur s'il a les pieds dessus.
   for (const r of _rings) if (r.g.visible) r.g.rotation.y += r.w * dt;
+  if (_spiral) {
+    const o = _floorMode === 'spirale' ? SPIRAL_OP : 0;
+    _spiral.material.opacity += (o - _spiral.material.opacity) * Math.min(1, dt * 2);
+    _spiral.visible = _spiral.material.opacity > 0.01;
+    _spiral.rotation.z -= SPIRAL_W * dt;
+  }
   const p = getPlayer().position;
-  if (_floorMode === 'manege' && p.y - heightFn(p.x, p.z) < 0.3) {
+  if ((_floorMode === 'manege' || _floorMode === 'spirale') && p.y - heightFn(p.x, p.z) < 0.3) {
     const d = floorDrift(p.x, p.z, dt);
     p.x += d.x; p.z += d.z;
-  }
-  // Plateaux : montée / descente en douceur, nouveau tirage toutes les HEX_REROLL s.
-  if (_hexMesh?.visible) {
-    if (_floorMode === 'plateaux' && (_hexT -= dt) <= 0) { _hexT = HEX_REROLL; _rollHexes(); _rebuildColliders(); }
-    if (_hexAnim > 0) {
-      _hexAnim = Math.max(0, _hexAnim - dt);
-      const u = 1 - _hexAnim / HEX_ANIM, e = u * u * (3 - 2 * u);
-      let any = false;
-      _hexes.forEach((h, i) => {
-        h.h = h.from + (h.to - h.from) * e;
-        if (h.h > 0.01) any = true;
-        _dummy.position.set(h.x, 0, h.z); _dummy.rotation.set(0, 0, 0); _dummy.scale.set(1, Math.max(0.0001, h.h), 1);
-        _dummy.updateMatrix(); _hexMesh.setMatrixAt(i, _dummy.matrix);
-        _dummy.position.y = h.h + 0.02; _dummy.scale.set(1, 1, 1);
-        _dummy.updateMatrix(); _hexTop.setMatrixAt(i, _dummy.matrix);
-      });
-      _hexMesh.instanceMatrix.needsUpdate = _hexTop.instanceMatrix.needsUpdate = true;
-      if (!_hexAnim && !any) _hexMesh.visible = _hexTop.visible = false;
-    }
   }
   // Extinction : les lumières baissent (avec un vacillement), une lampe douce suit le joueur.
   const target = _floorMode === 'extinction' ? 1 : 0;
@@ -535,18 +493,21 @@ export function load() {
   clouds.forEach(c => { c.visible = false; });
   renderer.setClearColor(0x0B1030, 1);
   _floor(); _wall(); _stands(); _pylons(); _cover(); _launchPads(); _audience(); _hostDroid(); _buildFloorModes();
+  setBoltWalls(_boltBlocked);
 }
 
 export function unload() {
   disposeIslandShooter(); // quitté sans passer par le bilan : le mode restait actif (Tab, photo, cinématiques bloqués)
+  setBoltWalls(null);
+  _spiral?.material.map?.dispose();
   for (const o of _decor) {
     o.traverse?.(c => { if (c.geometry) c.geometry.dispose(); if (c.material) [].concat(c.material).forEach(m => m.dispose()); });
     scene.remove(o);
   }
   _decor = []; _gates = []; _seats = []; _pads = []; _crowd = _visors = _host = null;
   _teleFlash?.remove(); _teleFlash = null; _teleCool = 0;
-  _grid = null; _coverPos = []; _pylonHeads = []; _hexes = []; _hexMap.clear(); _hexMesh = _hexTop = null; _rings = [];
-  _floorMode = 'normal'; _hexAnim = 0; _darkK = 0; _lamp = null;
+  _grid = null; _coverPos = []; _pylonHeads = []; _rings = []; _spiral = null;
+  _floorMode = 'normal'; _darkK = 0; _lamp = null;
   clearColliders();
   if (_origTerrainMat) { terrainMesh_.material = _origTerrainMat; _origTerrainMat = null; }
   sunDisc.visible = true; sunHalo.visible = true;
@@ -573,8 +534,10 @@ export function updateArena(dt) {
   _started = true;
   const mission = takePendingMission();
   if (mission != null) {
+    // Vue de haut depuis le 25/10 (« particulièrement galère » en première personne), comme le donjon.
     startIslandShooter({ heightFn, waterY: -50, mission, away: true, bound: bound - 1, gates: _gates, pads: [..._pads, ...getTeleports()],
-      floor: setFloorMode, drift: floorDrift,
+      // Caméra un peu plus haute que dans le donjon (28 u) : « difficile », on voyait trop peu autour (25/10).
+      floor: setFloorMode, drift: floorDrift, topDown: true, topDist: 32,
       react: arenaReact, onClose: () => returnToRadio() });
   } else if (!isIslandShooterActive()) {
     // Arrivé ici sans mission (sauvegarde, touches de debug) : retour sur l'île.

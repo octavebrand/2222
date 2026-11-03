@@ -1,9 +1,7 @@
 import * as THREE from 'three';
 import { scene, setGroupWireframe } from './world.js';
 import { npcs } from './npc.js';
-import { getGauge, getGaugeMax,
-         getData, getUpgradePrice, buyUpgrade, upgrades } from './idle.js';
-import { openShop } from './shop.js';
+import { getGauge, getGaugeMax } from './idle.js';
 import { enterVeillee, isVeilleeMode, TOWER_DEFS, tryBuyTower, getSignal, towerLabel,
          getVeilleeRank, waveCount, routeCount, hasSeenEnemy, ENEMY_DEFS,
          getZone, ZONES, isChallengeRank, getFragments, getBestStars, isBranchUnlocked, tryUnlockBranch,
@@ -13,6 +11,8 @@ import { enterVeillee, isVeilleeMode, TOWER_DEFS, tryBuyTower, getSignal, towerL
 import { VEILLEE } from './dialogues.js';
 import { playHoverClick, playValidateClick } from './audio/sfx.js';
 import { openTransmissionScreen, isTransmissionScreenOpen } from './transmissionScreen.js';
+import { openObservatory, isObservatoryOpen, isObservatoryUnlocked, takeObservatoryArrival } from './observatory.js';
+import { OBSERVATOIRE } from './dialogues.js';
 
 // ── 3D ───────────────────────────────────────────────────────────────────────
 // Grand radiotélescope classique : socle en gradins, parabole inclinée, foyer
@@ -24,7 +24,6 @@ let _pulse          = 0; // balancement lent de la parabole
 let _time           = 0; // horloge locale — balises
 
 let _dishGroup      = null;
-let _tierGroup      = null; // anneaux de palier — enfant de _dishGroup, reconstruit à chaque achat
 let _beacons        = []; // [{ mat, phase, speed }]
 let _emissionPulses = []; // [{ mesh, from, to, t, speed }] — le signal qui monte vers le foyer
 
@@ -186,11 +185,6 @@ function _makeDish(g) {
     _emissionPulses.push({ mesh: dot, from, to: new THREE.Vector3(0, APEX_H, 0), t: i / PULSES, speed: 0.3 + i * 0.04 });
   }
 
-  // Les anneaux de palier vivent dans le repère de la parabole : ils suivent
-  // l'inclinaison et le balayage, et s'empilent le long de l'axe du foyer.
-  _tierGroup = new THREE.Group();
-  dishGroup.add(_tierGroup);
-
   dishGroup.rotation.x = Math.PI * 0.30; // inclinaison — face concave tournée vers le spawn (+Z)
   dishGroup.position.y = DISH_MOUNT_Y;
 
@@ -198,32 +192,6 @@ function _makeDish(g) {
   _dishGroup = dishGroup;
 }
 
-// ── PALIERS VISUELS ───────────────────────────────────────────────────────────
-// Un anneau lumineux dans le cône de la parabole tous les 5 niveaux cumulés
-// d'améliorations d'antenne : l'argent dépensé se voit sur la structure.
-// Les anneaux s'inscrivent dans le cône des faisceaux (rayon R*0.9 à la base,
-// nul au foyer), donc ils épousent la silhouette au lieu de la déborder.
-const TIER_EVERY = 5;
-const TIER_MAX   = 6;
-
-function _refreshTiers() {
-  if (!_tierGroup) return;
-  _tierGroup.children.forEach(c => c.geometry.dispose());
-  _tierGroup.clear();
-
-  const total = upgrades.antTxLevel + upgrades.antSignalLevel
-              + upgrades.antShopDiscountLevel + upgrades.offlineCapLevel;
-  const tiers = Math.min(TIER_MAX, Math.floor(total / TIER_EVERY));
-
-  for (let i = 1; i <= tiers; i++) {
-    const h    = 1.2 + i * 0.85;
-    const r    = 5.85 * (7.2 - h) / 7.1;
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(r, 0.07, 6, 32), _mat.panel);
-    ring.rotation.x = Math.PI / 2;
-    ring.position.y = h;
-    _tierGroup.add(ring);
-  }
-}
 
 export function makeAntenna(x, z) {
   _group          = new THREE.Group();
@@ -233,7 +201,6 @@ export function makeAntenna(x, z) {
   _makeBase(_group);
   _makeSupport(_group);
   _makeDish(_group);
-  _refreshTiers();
 
   _group.position.set(x, 0, z);
   scene.add(_group);
@@ -244,11 +211,12 @@ export function makeAntenna(x, z) {
     lines:      [''],
     lineIndex:  0,
     type:       'immobile',
+    hitR:       3.3,
     visible:    true,
     gameModule: null, raceState: null, fogState: null, pacteState: null,
   };
   _npc.onDialogueEnd = () => {};
-  // En mode Observatoire (nom joueur ; code interne "Veillée"), l'antenne ouvre son propre second menu (Tourelles, etc.)
+  // En mode Veillée, l'antenne ouvre son propre second menu (Tourelles, etc.)
   // plutôt que le menu normal — cf isVeilleeMode() dans minigames/veillee/.
   _npc.customOpen    = () => { isVeilleeMode() ? _openVeilleeOverlay() : _openOverlay(); };
   npcs.push(_npc);
@@ -265,19 +233,63 @@ export function removeAntenna() {
   });
   _group          = null;
   _dishGroup      = null;
-  _tierGroup      = null;
   _beacons        = [];
   _emissionPulses = [];
+  if (_beam) {
+    scene.remove(_beam, _ret);
+    for (const m of [_beam, _ret]) { m.geometry.dispose(); m.material.dispose(); }
+    _beam = _ret = null;
+  }
+  _aimPos = null;
   const i = npcs.indexOf(_npc);
   if (i >= 0) npcs.splice(i, 1);
   _npc = null;
   _closeOverlay();
 }
 
-// Wireframe teinté de l'antenne elle-même — zones de l'Observatoire (Matrice
+// Wireframe teinté de l'antenne elle-même — zones de la Veillée (Matrice
 // = vert, Éclipse = orange, cf levelAntenna.js _applyZone).
 export function setAntennaWireframe(on, hex) {
   setGroupWireframe(_group, on, hex);
+}
+
+// ── OBSERVATOIRE : VISÉE ET FAISCEAU ──────────────────────────────────────────
+// pos : position monde de l'astre visé (suivie à chaque image), ou null pour le balayage.
+// Le faisceau : des points qui montent du foyer vers l'astre ; une impulsion dorée redescend
+// à chaque réponse (takeObservatoryArrival).
+const BEAM_N = 48;
+let _sweep = 0, _aimPos = null, _beam = null, _ret = null, _retT = 1, _beamT = 0;
+const _v = new THREE.Vector3(), _focal = new THREE.Vector3(), _UP = new THREE.Vector3(0, 1, 0);
+const _qAim = new THREE.Quaternion(), _eIdle = new THREE.Euler(), _bd = new THREE.Object3D();
+export function setAntennaAim(pos) { _aimPos = pos; }
+
+function _updateBeam(dt) {
+  if (!_aimPos) { if (_beam) _beam.visible = _ret.visible = false; return; }
+  if (!_beam) {
+    _beam = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 6, 4),
+      new THREE.MeshBasicMaterial({ color: 0xAAEEFF, transparent: true, opacity: 0.75, fog: false, depthWrite: false }), BEAM_N);
+    _beam.frustumCulled = false;
+    _ret = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 8), new THREE.MeshBasicMaterial({ color: 0xFFD66B, fog: false }));
+    scene.add(_beam, _ret);
+  }
+  _beam.visible = true;
+  _dishGroup.localToWorld(_focal.set(0, 7.2, 0));
+  _beamT += dt;
+  for (let i = 0; i < BEAM_N; i++) {
+    const t = (i / BEAM_N + _beamT * 0.05) % 1;
+    _bd.position.lerpVectors(_focal, _aimPos, t);
+    _bd.scale.setScalar(0.12 + t * 1.1);
+    _bd.updateMatrix();
+    _beam.setMatrixAt(i, _bd.matrix);
+  }
+  _beam.instanceMatrix.needsUpdate = true;
+  if (takeObservatoryArrival()) _retT = 0;
+  _ret.visible = _retT < 1;
+  if (_ret.visible) {
+    _retT = Math.min(1, _retT + dt / 2.5);
+    _ret.position.lerpVectors(_aimPos, _focal, _retT);
+    _ret.scale.setScalar(2.4 - _retT * 2);
+  }
 }
 
 // Rotation lente de la parabole, balises et signal montant vers le foyer — appelée depuis levelAntenna.js
@@ -288,7 +300,18 @@ export function animateAntenna(dt) {
 
   // Balayage continu plutôt qu'un simple va-et-vient — sinon on la voit toujours
   // sous le même angle, quelle que soit la position du joueur autour d'elle.
-  if (_dishGroup) _dishGroup.rotation.y += dt * 0.045;
+  // Observatoire : la parabole quitte le balayage et suit l'astre visé sur son orbite.
+  _sweep += dt * 0.045;
+  if (_dishGroup) {
+    let target;
+    if (_aimPos) {
+      _dishGroup.getWorldPosition(_v).subVectors(_aimPos, _v);
+      _v.y = Math.max(_v.y, _v.length() * 0.25); // jamais pointée vers la plateforme
+      target = _qAim.setFromUnitVectors(_UP, _v.normalize());
+    } else target = _qAim.setFromEuler(_eIdle.set(Math.PI * 0.30, _sweep, 0));
+    _dishGroup.quaternion.slerp(target, 1 - Math.exp(-dt * 1.2));
+  }
+  _updateBeam(dt);
 
   _beacons.forEach(b => {
     b.mat.emissiveIntensity = Math.max(0, Math.sin(_time * b.speed + b.phase)) * 1.4;
@@ -364,7 +387,7 @@ function _buildOverlay() {
       transition: width .3s ease;
     }
     #antenna-grid {
-      display: grid; grid-template-columns: repeat(2, 136px);
+      display: grid; grid-template-columns: 136px 136px;
       gap: 14px; justify-content: center;
       margin-bottom: 10px;
     }
@@ -381,18 +404,14 @@ function _buildOverlay() {
     }
     .a-card:not(.a-card--disabled):hover { transform: scale(1.04); }
     .a-card--disabled { opacity: 0.32; cursor: default; }
+    #antenna-obs-lock { font-size: 9px; letter-spacing: .12em; color: rgba(170,238,255,0.45); margin-bottom: 10px; min-height: 12px; }
+    body.font-press #antenna-obs-lock { font-size: 7px !important; }
     .a-card-label {
       font-size: 10px; letter-spacing: .14em;
       text-transform: uppercase;
       color: rgba(170,238,255,0.8);
       padding: 0 8px;
       text-align: center;
-    }
-    .a-card-shop .a-card-label { color: rgba(255,220,150,0.75); }
-    #antenna-upgrades { display: none; }
-    #antenna-upgrades-list {
-      max-width: 380px; max-height: 300px; overflow-y: auto;
-      margin: 0 auto 18px; text-align: left;
     }
     .au-row {
       display: flex; align-items: center; justify-content: space-between; gap: 10px;
@@ -411,16 +430,7 @@ function _buildOverlay() {
     .au-name   { font-size: 11px; letter-spacing: .08em; color: rgba(170,238,255,0.85); }
     .au-effect { font-size: 9px;  letter-spacing: .04em; color: rgba(170,238,255,0.45); }
     .au-price  { font-size: 10px; letter-spacing: .05em; color: rgba(170,238,255,0.6); white-space: nowrap; }
-    #antenna-upgrades-back {
-      font-size: 9px; letter-spacing: .5em;
-      color: rgba(170,238,255,0.2);
-      cursor: pointer;
-      text-transform: uppercase;
-      display: block;
-    }
-    #antenna-upgrades-back:hover { color: rgba(170,238,255,0.5); }
     body.font-press .au-row  { font-size: 8px !important; }
-    body.font-press #antenna-upgrades-back { font-size: 8px !important; }
     #antenna-close {
       font-size: 9px; letter-spacing: .5em;
       color: rgba(170,238,255,0.2);
@@ -468,42 +478,18 @@ function _buildOverlay() {
           </svg>
           <div class="a-card-label">Transmission</div>
         </div>
-        <div class="a-card a-card-shop" id="antenna-card-shop">
-          <svg width="52" height="52" viewBox="0 0 44 44" fill="none">
-            <rect x="8"    y="8"    width="12.5" height="12.5" rx="1.5" stroke="rgba(255,220,150,0.55)" stroke-width="1.3"/>
-            <rect x="23.5" y="8"    width="12.5" height="12.5" rx="1.5" stroke="rgba(255,220,150,0.55)" stroke-width="1.3"/>
-            <rect x="8"    y="23.5" width="12.5" height="12.5" rx="1.5" stroke="rgba(255,220,150,0.55)" stroke-width="1.3"/>
-            <rect x="23.5" y="23.5" width="12.5" height="12.5" rx="1.5" stroke="rgba(255,220,150,0.9)" stroke-width="1.3" fill="rgba(255,220,150,0.16)"/>
+        <div class="a-card" id="antenna-card-obs">
+          <svg width="56" height="56" viewBox="0 0 44 44" fill="none">
+            <circle cx="22" cy="22" r="15" stroke="rgba(170,238,255,0.3)" stroke-width="1.2"/>
+            <circle cx="22" cy="22" r="8" stroke="rgba(170,238,255,0.55)" stroke-width="1.3"/>
+            <circle cx="22" cy="22" r="2.3" fill="rgba(170,238,255,0.9)"/>
+            <circle cx="31" cy="15" r="2.6" fill="#FFD66B"/>
+            <path d="M22 22 L31 15" stroke="rgba(170,238,255,0.7)" stroke-width="1.2" stroke-dasharray="1.5 2.5"/>
           </svg>
-          <div class="a-card-label">Shop</div>
-        </div>
-        <div class="a-card" id="antenna-card-tower">
-          <svg width="52" height="52" viewBox="0 0 44 44" fill="none">
-            <circle cx="20" cy="20" r="9" stroke="rgba(170,238,255,0.75)" stroke-width="1.3"/>
-            <ellipse cx="20" cy="20" rx="15" ry="4.2" stroke="rgba(170,238,255,0.4)" stroke-width="1.1" transform="rotate(-18 20 20)"/>
-            <circle cx="33" cy="10" r="1.4" fill="rgba(170,238,255,0.6)"/>
-            <circle cx="9" cy="31" r="1" fill="rgba(170,238,255,0.4)"/>
-          </svg>
-          <div class="a-card-label">Observatoire</div>
-        </div>
-        <div class="a-card" id="antenna-card-upgrades">
-          <svg width="54" height="54" viewBox="0 0 44 44" fill="none">
-            <circle cx="22" cy="7.5" r="2.1" fill="rgba(170,238,255,0.95)"/>
-            <path d="M9.5 20.6 L22 9.2"  stroke="rgba(170,238,255,0.55)" stroke-width="1.2" stroke-linecap="round"/>
-            <path d="M34.5 20.6 L22 9.2" stroke="rgba(170,238,255,0.55)" stroke-width="1.2" stroke-linecap="round"/>
-            <ellipse cx="22" cy="22" rx="14" ry="3.1" stroke="rgba(170,238,255,0.85)" stroke-width="1.4"/>
-            <path d="M8 22 Q22 31 36 22" stroke="rgba(170,238,255,0.6)"  stroke-width="1.3" fill="none"/>
-            <path d="M22 26.5 L22 35"    stroke="rgba(170,238,255,0.5)"  stroke-width="1.2" stroke-linecap="round"/>
-            <path d="M15.5 35.5 L28.5 35.5" stroke="rgba(170,238,255,0.5)" stroke-width="1.3" stroke-linecap="round"/>
-          </svg>
-          <div class="a-card-label">Améliorations</div>
+          <div class="a-card-label">${OBSERVATOIRE.card}</div>
         </div>
       </div>
-
-      <div id="antenna-upgrades">
-        <div id="antenna-upgrades-list"></div>
-        <span id="antenna-upgrades-back">← retour</span>
-      </div>
+      <div id="antenna-obs-lock"></div>
 
       <span id="antenna-close">· fermer ·</span>
     </div>
@@ -514,25 +500,16 @@ function _buildOverlay() {
     _closeOverlay();
     openTransmissionScreen(_openOverlay); // "retour" rouvre le menu de l'antenne
   });
-  document.getElementById('antenna-card-shop').addEventListener('click', () => {
+  document.getElementById('antenna-card-obs').addEventListener('click', () => {
+    if (!isObservatoryUnlocked()) return;
     _closeOverlay();
-    openShop(_openOverlay); // "retour" dans le shop rouvre le menu de l'antenne
+    openObservatory(_openOverlay);
   });
-  document.getElementById('antenna-card-tower').addEventListener('click', () => {
-    _closeOverlay();
-    _openRankSelect(); // choisir un rang avant d'armer la partie
-  });
-  document.getElementById('antenna-card-upgrades').addEventListener('click', _openUpgrades);
-  document.getElementById('antenna-upgrades-back').addEventListener('click', _closeUpgrades);
   document.getElementById('antenna-close').addEventListener('click', _closeOverlay);
 
-  // Hover sur cartes / lignes améliorations / liens retour —
-  // un seul listener délégué : les listes internes sont réécrites via
-  // innerHTML mais #antenna-overlay lui-même survit à tout le cycle de vie.
+  // Hover sur la carte et le lien fermer : un seul listener délégué.
   let lastHoverEl = null;
-  const HOVER_SEL = '.a-card:not(.a-card--disabled), ' +
-    '.au-row:not(.au-row--disabled):not(.au-row--maxed), ' +
-    '#antenna-upgrades-back, #antenna-close';
+  const HOVER_SEL = '.a-card:not(.a-card--disabled), #antenna-close';
   _overlayEl.addEventListener('mouseover', e => {
     const el = e.target.closest(HOVER_SEL);
     if (el && el !== lastHoverEl) playHoverClick();
@@ -544,55 +521,7 @@ function _buildOverlay() {
   });
 }
 
-// ── AMÉLIORATIONS ─────────────────────────────────────────────────────────────
 function _formatPrice(n) { return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ' '); }
-
-const ANTENNA_UPGRADES = [
-  { id: 'antTxLevel',           name: 'Transmission', effect: lvl => `+${lvl * 10}% de data par envoi` },
-  { id: 'antSignalLevel',       name: 'Réception',    effect: lvl => `+${lvl * 10}% de signal capté` },
-  { id: 'antShopDiscountLevel', name: 'Négociation',  effect: lvl => `-${Math.min(50, lvl * 5)}% sur le shop` },
-  { id: 'offlineCapLevel',      name: 'Veille',       effect: lvl => `Plafond hors ligne : ${lvl * 10}%` },
-];
-
-function _addUpgradeRow(list, def) {
-  const lvl     = upgrades[def.id];
-  const price   = getUpgradePrice(def.id);
-  const maxed   = !Number.isFinite(price);
-  const afford  = getData() >= price;
-  // Affiche l'effet du niveau qu'on est en train d'acheter, pas celui déjà acquis
-  // — sinon la ligne annonce "+0%" au moment même où on paie pour du "+10%".
-  const effect  = maxed ? def.effect(lvl) : def.effect(lvl + 1);
-  const row = document.createElement('div');
-  row.className = 'au-row' + (maxed ? ' au-row--maxed' : !afford ? ' au-row--disabled' : '');
-  row.innerHTML = `
-    <div class="au-main">
-      <span class="au-name">${def.name}</span>
-      <span class="au-effect">${effect}</span>
-    </div>
-    <span class="au-price">${maxed ? 'max' : _formatPrice(price)}</span>
-  `;
-  if (!maxed && afford) {
-    row.addEventListener('click', () => {
-      if (!buyUpgrade(def.id)) return;
-      _refreshTiers(); // la structure grandit sous les yeux du joueur, menu encore ouvert
-      _openUpgrades();
-    });
-  }
-  list.appendChild(row);
-}
-
-function _openUpgrades() {
-  const list = document.getElementById('antenna-upgrades-list');
-  list.innerHTML = '';
-  ANTENNA_UPGRADES.forEach(def => _addUpgradeRow(list, def));
-  document.getElementById('antenna-grid').style.display     = 'none';
-  document.getElementById('antenna-upgrades').style.display = 'block';
-}
-
-function _closeUpgrades() {
-  document.getElementById('antenna-upgrades').style.display = 'none';
-  document.getElementById('antenna-grid').style.display     = 'grid';
-}
 
 // ── TOURELLES — achat, à poser ensuite sur un nœud de la plaza (touche E) ─────
 // Les tourelles se paient en SIGNAL, la monnaie interne à la partie — jamais en
@@ -682,7 +611,7 @@ function _closeEnemies() {
 }
 
 // ── MENU VEILLÉE — second menu antenne, affiché à la place du menu normal
-// tant que le mode Observatoire est actif (cf isVeilleeMode(), minigames/veillee/).
+// tant que le mode Veillée est actif (cf isVeilleeMode(), minigames/veillee/).
 // C'est ici, et pas dans le menu normal, que vivent les items propres à la
 // défense de l'antenne — Tourelles et Ennemis pour l'instant.
 let _veilleeOverlayEl = null;
@@ -730,7 +659,7 @@ function _buildVeilleeOverlay() {
   _veilleeOverlayEl.id = 'veillee-overlay';
   _veilleeOverlayEl.innerHTML = `
     <div id="veillee-panel">
-      <div id="veillee-title">Observatoire</div>
+      <div id="veillee-title">${VEILLEE.menuTitle}</div>
       <div id="veillee-sub"></div>
 
       <div id="veillee-grid">
@@ -802,7 +731,7 @@ function _closeVeilleeOverlay() {
   if (_veilleeOverlayEl) _veilleeOverlayEl.style.display = 'none';
 }
 
-// ── SÉLECTION DE RANG — s'intercale entre le clic sur la carte Observatoire du
+// ── SÉLECTION DE RANG — s'intercale entre le clic sur la carte Veillée du
 // menu normal et enterVeillee() : rejouer un rang déjà tenu (entraînement,
 // aucun effet sur la progression — cf index.js/_endParty) ou attaquer le
 // suivant, jamais tenté. Réutilise .au-row (déjà chargée par _buildOverlay).
@@ -1050,7 +979,7 @@ function _openRankSelect() {
   _rankSelectEl.style.display = 'flex';
 }
 
-// Rouvre le menu de l'Observatoire depuis l'écran de fin de partie (bouton Menu).
+// Rouvre le menu de la Veillée depuis l'écran de fin de partie (bouton Menu).
 export function openObservatoryMenu() { _openRankSelect(); }
 
 function _closeRankSelect() {
@@ -1173,16 +1102,19 @@ function _renderBranches() {
 
 function _refreshOverlay() {
   const pct = Math.min(100, (getGauge() / getGaugeMax()) * 100);
-  // Jauge — portée par l'Observatoire dans le monde (une stèle par transmission envoyée),
+  // Jauge — portée par la Veillée dans le monde (une stèle par transmission envoyée),
   // le menu n'a donc plus besoin de dupliquer le compte "x/10".
   document.getElementById('antenna-gauge-pct').textContent  = `${pct.toFixed(0)}%`;
   document.getElementById('antenna-gauge-fill').style.width = `${pct.toFixed(1)}%`;
+  // Grisé tant qu'on n'a pas rencontré le mécano (retour de la board, 30/10).
+  const open = isObservatoryUnlocked();
+  document.getElementById('antenna-card-obs').classList.toggle('a-card--disabled', !open);
+  document.getElementById('antenna-obs-lock').textContent = open ? '' : OBSERVATOIRE.cardLocked;
 }
 
 function _openOverlay() {
   if (_overlayEl?.style.display === 'flex') { _closeOverlay(); return; }
   _buildOverlay();
-  _closeUpgrades();  // toujours rouvrir sur la grille principale
   _refreshOverlay();
   _overlayEl.style.display = 'flex';
 }
@@ -1195,5 +1127,5 @@ function _closeOverlay() {
 // consulte le menu (cf CLAUDE.md — pas de simulation qui tourne dans le dos).
 export function isAntennaOverlayOpen() {
   return _overlayEl?.style.display === 'flex' || _veilleeOverlayEl?.style.display === 'flex' ||
-         _rankSelectEl?.style.display === 'flex' || isTransmissionScreenOpen();
+         _rankSelectEl?.style.display === 'flex' || isTransmissionScreenOpen() || isObservatoryOpen();
 }

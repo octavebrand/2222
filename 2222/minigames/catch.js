@@ -2,7 +2,6 @@
 import * as THREE from 'three';
 import { scene, rr } from '../world.js';
 import { activeHeightFn } from '../levelManager.js';
-import { addData, showFlash } from '../idle.js';
 
 const COLS = [0xFFEE44, 0x44DDFF, 0xFF88AA, 0x88FF44, 0xAA44FF, 0xFFAA22, 0x44FFCC, 0xFFFFAA];
 
@@ -17,7 +16,6 @@ const REST_DURATION  = 3.5;    // secondes au sol avant disparition
 const CATCH_RADIUS   = 2.5;
 const SPAWN_INTERVAL = 2.2;
 const MAX_BALLS      = 6;
-const REWARD         = 10;
 
 let _balls      = [];
 let _spawnTimer = 0;
@@ -48,8 +46,6 @@ export function update(dt, playerPos) {
     // Attrape — en l'air ou au sol
     if (hdist < CATCH_RADIUS && b.mesh.position.y < playerPos.y + 3.5) {
       _remove(i);
-      addData(REWARD);
-      showFlash(`+${REWARD} ✦`, true);
       continue;
     }
 

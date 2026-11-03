@@ -12,7 +12,7 @@ const GATE_IDLE  = 0.22; // présente mais discrète tant que la porte dort
 const GATE_LIT   = 0.90; // pic du clignotement d'annonce
 const GATE_PULSE = 6.0;  // vitesse du clignotement (rad/s)
 
-// Teinte des nœuds libres et des portes — mutable : une zone de l'Observatoire
+// Teinte des nœuds libres et des portes — mutable : une zone de la Veillée
 // (cf defs.js/ZONES) la change entre deux parties, cf setBoardColor ci-dessous.
 let _freeColor = 0x55CCEE;
 let _gateColor = 0x66E0FF;

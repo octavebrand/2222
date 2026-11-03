@@ -3,6 +3,7 @@
 // l'écran, or une course a besoin des quatre coins. Et son transform CSS fait
 // qu'un position:fixed enfant s'y ancre au lieu de s'ancrer au viewport.
 import { fmtLapTime } from './circuits.js';
+import { INVENTORY } from '../../dialogues.js';
 
 let _root = null;
 let _els  = {};
@@ -258,6 +259,7 @@ export function showRaceResult(r, onDismiss) {
     ${r.mult > 1
       ? `<div style="opacity:0.65;font-size:0.8em;margin-bottom:6px;letter-spacing:0.15em">COMBO x${r.mult.toFixed(1)}</div>` : ''}
     <div style="font-size:1.5em;font-weight:bold">+${r.gain.toLocaleString('fr-FR')} DATA</div>
+    ${r.carbone ? `<div style="font-size:1em;margin-top:6px;color:#F0A14E">+${r.carbone} ${INVENTORY.materials.carbone.name.toUpperCase()}</div>` : ''}
     <div style="margin-top:40px;font-size:0.6em;opacity:0.25;letter-spacing:0.3em">APPUIE SUR UNE TOUCHE</div>
   `;
   document.body.appendChild(el);

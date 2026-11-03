@@ -7,6 +7,9 @@
 //            'shoot'  : score = points des salves à verrouillage (× taille de la salve
 //                       × chaîne de salves pleines) × bonus de victoire (railshooter/).
 //                       Visée souris à l'essai : clic gauche = tir, Espace = tonneau.
+//            'rail'   : rail shooter (minigames/rail/) : la caméra suit le tracé toute seule,
+//                       on ne conduit plus, on tire. Score = points des salves. Remplace
+//                       peu à peu les autres modes (décision du 02/11).
 // par      — score visé pour une bonne course. Sert à normaliser la performance
 //            entre des circuits incomparables. Contre la montre : temps visé (s),
 //            perf = par / temps. Longueurs : Neon 410u, Océan 538u, Désert 728u,
@@ -30,9 +33,9 @@ export const CIRCUITS = [
   { id: 2, name: 'Circuit Océan',  audio: 'ocean-circuit',  mode: 'spores', par: 45, duration: 260, endLaps: 5 },
   { id: 3, name: 'Circuit Désert', audio: 'desert-circuit', mode: 'laps',   par: 115, duration: 264, endLaps: 6, drones: true },
   { id: 4, name: 'Circuit Madère', audio: 'mountains-circuit', mode: 'laps',   par: 120, duration: 240, endLaps: 2, rain: true },
-  // par provisoire : pilote auto (14/10, relâché libre) ~30 000 pts/min, course de
-  // 199 s (durée du morceau). À recaler une fois joué à la main.
-  { id: 5, name: 'Circuit Espace', audio: 'space-circuit',  mode: 'shoot',  par: 90000, duration: 199 },
+  // par provisoire (02/11) : estimé sans les as, que le rail n'a plus. À recaler une
+  // fois joué à la main. Repasser mode à 'shoot' rend l'ancienne course de tir.
+  { id: 5, name: 'Circuit Espace', audio: 'space-circuit',  mode: 'rail',   par: 40000, duration: 199 },
   // Course libre en attendant le choix du mode : tours bouclés sur la durée du
   // morceau (provisoire : island.mp3, 209 s). par ≈ 7 tours de 915u à ~36 u/s
   // de moyenne, non calibré.
@@ -40,6 +43,8 @@ export const CIRCUITS = [
 ];
 
 export function getCircuit(id) { return CIRCUITS[id] ?? CIRCUITS[0]; }
+
+export function isRail(id) { return getCircuit(id).mode === 'rail'; }
 
 // Contre la montre : circuit aux tours avec un nombre de tours fixé.
 export function isTimeTrial(id) { const c = getCircuit(id); return c.mode === 'laps' && !!c.endLaps; }
@@ -105,7 +110,7 @@ export function fmtScore(id, score) {
   if (score <= 0) return '—';
   const mode = getCircuit(id).mode;
   if (mode === 'spores') return `${Math.round(score)} spores`;
-  if (mode === 'shoot')  return `${Math.round(score)} points`;
+  if (mode === 'shoot' || mode === 'rail') return `${Math.round(score)} points`;
   return `${score.toFixed(2)} tours`;
 }
 

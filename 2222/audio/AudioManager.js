@@ -113,7 +113,7 @@ class AudioManager {
     return !!first;
   }
 
-  _startSource() {
+  _startSource(offset = 0) {
     const src  = this._ctx.createBufferSource();
     src.buffer = this._buffer;
     src.connect(this._gainNode);
@@ -127,8 +127,8 @@ class AudioManager {
       this._startSource();
     };
     this._source    = src;
-    this._startTime = this._ctx.currentTime;
-    src.start(0);
+    this._startTime = this._ctx.currentTime - offset;
+    src.start(0, offset);
     this._playing   = true;
   }
 
@@ -229,6 +229,16 @@ class AudioManager {
     this._startTime = 0;
   }
 
+  // Dev : reprend la piste en cours à t s (rail : rejouer une section). Pas pour les stems.
+  seek(t) {
+    if (!this._playing || !this._source || this._stems.length) return;
+    const src = this._source;
+    this._source = null;   // avant stop() : son onended ne doit pas enchaîner
+    try { src.stop(); } catch (_) {}
+    src.disconnect();
+    this._startSource(Math.max(0, Math.min(t, this._buffer.duration - 0.05)));
+  }
+
   getCurrentTime() {
     if (!this._playing || !this._ctx) return 0;
     return this._ctx.currentTime - this._startTime;
@@ -248,6 +258,15 @@ class AudioManager {
   setVolume(v) {
     this._volume = Math.max(0, Math.min(1, v));
     if (this._gainNode) this._gainNode.gain.value = this._volume;
+  }
+
+  // Baisse la musique sans toucher au volume choisi (calage de l'Observatoire) ; k = 1 la rend.
+  duck(k, duration = 0.4) {
+    if (!this._gainNode || !this._ctx) return;
+    const g = this._gainNode.gain, t = this._ctx.currentTime;
+    g.cancelScheduledValues(t);
+    g.setValueAtTime(g.value, t);
+    g.linearRampToValueAtTime(this._volume * k, t + duration);
   }
 
   fadeIn(duration = 1) {

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { scene, camera, renderer } from '../../world.js';
 
-// Retours visuels de l'Observatoire : tirs, impacts, morts, ondes de choc, pose
+// Retours visuels de la Veillée : tirs, impacts, morts, ondes de choc, pose
 // et amélioration, capacités. Cinq couches, CHACUNE un seul InstancedMesh (règle
 // d'instancing — jamais un Mesh ni une géométrie par tir) :
 //   particules  éclats qui retombent          rayons   traits lumineux (tirs, piliers)

@@ -153,12 +153,6 @@
     letter-spacing: .3em;
     color: rgba(255, 240, 200, .8);
   }
-  #multi-display {
-    font: 10px 'Courier New', monospace;
-    letter-spacing: .3em;
-    color: rgba(255, 240, 200, .45);
-    margin-top: 4px;
-  }
   #spore-buff-display {
     font: 10px 'Courier New', monospace;
     letter-spacing: .3em;
@@ -197,37 +191,14 @@
     text-align: center; margin-bottom: 36px;
     display: flex; align-items: center; justify-content: center;
   }
-  #shop-grid {
-    display: grid; grid-template-columns: repeat(4, 120px);
-    gap: 10px; width: max-content; margin: 0 auto;
-  }
-  .shop-item {
-    width: 120px; height: 120px;
-    background: rgba(255,240,200,0.06);
-    border: 1px solid rgba(255,240,200,0.15);
-    border-radius: 4px;
-    display: flex; flex-direction: column;
-    align-items: center; justify-content: center; gap: 8px;
-    cursor: pointer;
-    transition: border-color .2s, transform .15s;
-    position: relative;
-    user-select: none;
-  }
-  .shop-item:hover:not(.shop-item--disabled) {
-    border-color: rgba(255,240,200,0.5);
-    transform: scale(1.04);
-  }
-  .shop-item--disabled { opacity: 0.35; cursor: default; }
 
   /* Hover unifié — même couleur ambrée que la sélection manette */
   #dialogue-text button:hover,
-  .rshop-item:not(.rshop-item--disabled):hover,
   #menu-view button:hover,
   #settings-view button:hover,
   .level-dot:hover,
   #farm-table-panel .fts-spore:not(.fts-empty):hover,
   #farm-table-panel button.fts-btn:not(:disabled):hover,
-  .shop-item:not(.shop-item--disabled):not(.shop-item--bought):hover,
   .dock-card:not(:disabled):hover,
   .a-card:not(.a-card--disabled):hover {
     outline: 2px solid rgba(255,210,130,.8);
@@ -252,41 +223,12 @@
     cursor: pointer;
     letter-spacing: 0.1em;
   }
-  .shop-item--bought { opacity: 0.25; cursor: default; }
-  .shop-item svg { display: block; }
-  #shop-desc {
-    min-height: 22px;
-    margin-top: 34px;
-    text-align: center;
-    font-family: 'Courier New', monospace;
-    font-size: 11.5px;
-    letter-spacing: 0.04em;
-    color: rgba(255, 240, 200, 0.55);
-    transition: opacity 0.15s;
-  }
-  .shop-badge {
-    position: absolute; top: 6px; right: 8px;
-    font: 10px 'Courier New', monospace;
-    color: rgba(255,240,200,0.6);
-  }
-  .shop-item-price {
-    font: 10px 'Courier New', monospace;
-    color: rgba(255,240,200,0.5);
-    letter-spacing: .05em;
-  }
-  #shop-hint {
-    text-align: center; margin-top: 28px;
-    font: 10px 'Courier New', monospace;
-    color: rgba(255,240,200,0.4);
-    letter-spacing: .15em;
-    min-height: 16px;
-  }
   #shop-close {
     display: block; text-align: center; margin: 24px auto 0;
     font-size: 9px; letter-spacing: .5em; color: rgba(255,240,200,0.3);
     cursor: pointer; text-transform: uppercase;
   }
-  /* Dock (borne de chaque niveau, jukebox.js) : le shop avec deux onglets de plus. */
+  /* Dock (borne de chaque niveau, jukebox.js) : onglets Musique et Paysage. */
   #shop-tabs { display: flex; justify-content: center; gap: 28px; margin: -12px 0 30px; }
   #shop-tabs:empty { display: none; }
   .shop-tab {
@@ -295,7 +237,7 @@
   }
   .shop-tab:hover { color: rgba(255,240,200,0.8); }
   .shop-tab.active { color: rgba(255,240,200,0.88); border-bottom-color: rgba(255,240,200,0.5); }
-  #shop-panel { display: none; max-width: 720px; margin: 0 auto; }
+  #shop-panel { max-width: 720px; margin: 0 auto; }
   .dock-lead { text-align: center; font-size: 10px; line-height: 1.8; letter-spacing: .12em; color: rgba(255,240,200,0.45); margin-bottom: 22px; }
   .dock-cards { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
   .dock-card {
@@ -418,7 +360,6 @@
   body.font-vt323 * { font-family: 'VT323', monospace !important; }
   body.font-vt323 #intro-screen button                       { font-size: 1.2rem !important; }
   body.font-vt323 #tokens-count                              { font-size: 22px !important; }
-  body.font-vt323 #multi-display,
   body.font-vt323 #spore-buff-display                        { font-size: 17px !important; }
   body.font-vt323 #dialogue-text                             { font-size: 28px !important; }
   body.font-vt323 #dialogue-name                             { font-size: 26px !important; }
@@ -428,7 +369,6 @@
   body.font-press * { font-family: 'Press Start 2P', monospace !important; }
   body.font-press #intro-screen button                       { font-size: 0.72rem !important; }
   body.font-press #tokens-count                              { font-size: 11px !important; }
-  body.font-press #multi-display,
   body.font-press #spore-buff-display                        { font-size: 8px !important; }
   body.font-press #dialogue-text                             { font-size: 15px !important; }
   body.font-press #dialogue-name                             { font-size: 10px !important; }
@@ -454,7 +394,6 @@
   <div id="tokens-count">0</div>
   <div id="gauge-bar-wrap"><div id="gauge-fill-bar"></div></div>
   <div id="gauge-label">0 / 800</div>
-  <div id="multi-display" style="display:none">x1</div>
   <div id="spore-buff-display" style="display:none"></div>
 </div>
 <div id="shop">
@@ -465,155 +404,7 @@
     </svg>
   </div>
   <nav id="shop-tabs"></nav>
-  <div id="shop-grid">
-
-    <!-- Saut supplémentaire -->
-    <div class="shop-item" data-buy="extraJumps"
-         data-hint="↑ sauts"
-         data-desc="Ajoute un saut supplémentaire.">
-      <svg width="52" height="52" viewBox="0 0 52 52" fill="none">
-        <path d="M26 38 L26 16" stroke="rgba(255,240,200,0.85)" stroke-width="1.5" stroke-linecap="round"/>
-        <path d="M18 24 L26 16 L34 24" stroke="rgba(255,240,200,0.85)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-        <path d="M14 40 Q26 34 38 40" stroke="rgba(255,240,200,0.5)" stroke-width="1.2" fill="none" stroke-linecap="round"/>
-        <text id="jump-level-svg" x="26" y="46" text-anchor="middle" font-family="Courier New" font-size="9" fill="rgba(255,240,200,0.55)">2</text>
-      </svg>
-      <div class="shop-item-price" data-price="extraJumps"></div>
-    </div>
-
-    <!-- Dash cooldown -->
-    <div class="shop-item" data-buy="dashCooldown"
-         data-hint="dash rapide"
-         data-desc="Réduit le temps de recharge du dash.">
-      <svg width="52" height="52" viewBox="0 0 52 52" fill="none">
-        <path d="M10 26 L24 18 L20 26 L34 18" stroke="rgba(255,240,200,0.85)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-        <path d="M30 26 L44 26" stroke="rgba(255,240,200,0.85)" stroke-width="1.5" stroke-linecap="round"/>
-        <path d="M40 22 L44 26 L40 30" stroke="rgba(255,240,200,0.85)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-        <text id="dash-level-svg" x="26" y="44" text-anchor="middle" font-family="Courier New" font-size="9" fill="rgba(255,240,200,0.55)">I</text>
-      </svg>
-      <div class="shop-item-price" data-price="dashCooldown"></div>
-    </div>
-
-    <!-- Planer -->
-    <div class="shop-item" data-buy="glide"
-         data-hint="planer"
-         data-desc="Maintenir saut en l'air pour planer.">
-      <svg width="52" height="52" viewBox="0 0 52 52" fill="none">
-        <circle cx="26" cy="26" r="4" stroke="rgba(255,240,200,0.85)" stroke-width="1.5"/>
-        <path d="M22 28 Q14 32 10 42" stroke="rgba(255,240,200,0.85)" stroke-width="1.5" fill="none" stroke-linecap="round"/>
-        <path d="M30 28 Q38 32 42 42" stroke="rgba(255,240,200,0.85)" stroke-width="1.5" fill="none" stroke-linecap="round"/>
-      </svg>
-      <div class="shop-item-price" data-price="glide"></div>
-    </div>
-
-    <!-- Boîte cadeau -->
-    <div class="shop-item" data-buy="giftBox"
-         data-hint="boîte cadeau"
-         data-desc="Offre aléatoire à chaque visite (coût 1-100% de ta data). Ouverture 24h plus tard, rendement aléatoire (×0.3 à ×5).">
-      <span class="shop-badge" id="badge-giftBox"></span>
-      <svg width="52" height="52" viewBox="0 0 52 52" fill="none">
-        <rect x="12" y="22" width="28" height="20" stroke="rgba(255,240,200,0.85)" stroke-width="1.5" rx="1"/>
-        <path d="M12 30 L40 30" stroke="rgba(255,240,200,0.85)" stroke-width="1.5"/>
-        <path d="M26 22 L26 42" stroke="rgba(255,240,200,0.85)" stroke-width="1.5"/>
-        <path d="M26 22 C20 22 18 16 22 14 C26 12 26 18 26 22 Z" stroke="rgba(255,240,200,0.6)" stroke-width="1.3" fill="none"/>
-        <path d="M26 22 C32 22 34 16 30 14 C26 12 26 18 26 22 Z" stroke="rgba(255,240,200,0.6)" stroke-width="1.3" fill="none"/>
-      </svg>
-      <div class="shop-item-price" data-price="giftBox"></div>
-    </div>
-
-    <!-- Caméra éloignée -->
-    <div class="shop-item" data-buy="cameraZoom"
-         data-hint="vue éloignée">
-      <span class="shop-badge" id="badge-cameraZoom"></span>
-      <svg width="52" height="52" viewBox="0 0 52 52" fill="none">
-        <circle cx="26" cy="26" r="4" fill="rgba(255,240,200,0.9)"/>
-        <circle cx="26" cy="26" r="11" stroke="rgba(255,240,200,0.45)" stroke-width="1.2" stroke-dasharray="3 2"/>
-        <circle cx="26" cy="26" r="19" stroke="rgba(255,240,200,0.22)" stroke-width="1.2" stroke-dasharray="3 2"/>
-        <path d="M26 7 L26 3 M24 5 L26 3 L28 5"   stroke="rgba(255,240,200,0.7)" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
-        <path d="M45 26 L49 26 M47 24 L49 26 L47 28" stroke="rgba(255,240,200,0.7)" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
-        <path d="M26 45 L26 49 M24 47 L26 49 L28 47" stroke="rgba(255,240,200,0.7)" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
-        <path d="M7 26 L3 26 M5 24 L3 26 L5 28"   stroke="rgba(255,240,200,0.7)" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
-      </svg>
-      <div class="shop-item-price" data-price="cameraZoom"></div>
-    </div>
-
-    <!-- Mode FPS -->
-    <div class="shop-item" data-buy="fps" data-hint="vue première personne">
-      <span class="shop-badge" id="badge-fps"></span>
-      <svg width="52" height="52" viewBox="0 0 52 52" fill="none">
-        <line x1="26" y1="13" x2="26" y2="19" stroke="rgba(255,240,200,0.85)" stroke-width="1.5" stroke-linecap="round"/>
-        <line x1="26" y1="33" x2="26" y2="39" stroke="rgba(255,240,200,0.85)" stroke-width="1.5" stroke-linecap="round"/>
-        <line x1="13" y1="26" x2="19" y2="26" stroke="rgba(255,240,200,0.85)" stroke-width="1.5" stroke-linecap="round"/>
-        <line x1="33" y1="26" x2="39" y2="26" stroke="rgba(255,240,200,0.85)" stroke-width="1.5" stroke-linecap="round"/>
-        <circle cx="26" cy="26" r="3.5" stroke="rgba(255,240,200,0.85)" stroke-width="1.3" fill="none"/>
-        <line x1="8"  y1="8"  x2="17" y2="17" stroke="rgba(255,240,200,0.22)" stroke-width="1" stroke-linecap="round"/>
-        <line x1="44" y1="8"  x2="35" y2="17" stroke="rgba(255,240,200,0.22)" stroke-width="1" stroke-linecap="round"/>
-        <line x1="8"  y1="44" x2="17" y2="35" stroke="rgba(255,240,200,0.22)" stroke-width="1" stroke-linecap="round"/>
-        <line x1="44" y1="44" x2="35" y2="35" stroke="rgba(255,240,200,0.22)" stroke-width="1" stroke-linecap="round"/>
-      </svg>
-      <div class="shop-item-price" data-price="fps"></div>
-    </div>
-
-    <!-- Mode Wireframe -->
-    <div class="shop-item" data-buy="wireframe" data-hint="monde fil-de-fer">
-      <span class="shop-badge" id="badge-wireframe"></span>
-      <svg width="52" height="52" viewBox="0 0 52 52" fill="none">
-        <rect x="12" y="22" width="18" height="18" stroke="rgba(255,240,200,0.85)" stroke-width="1.4" fill="none"/>
-        <path d="M12 22 L20 14 L38 14 L30 22" stroke="rgba(255,240,200,0.85)" stroke-width="1.4" fill="none"/>
-        <path d="M30 22 L38 14 L38 32 L30 40" stroke="rgba(255,240,200,0.85)" stroke-width="1.4" fill="none"/>
-        <line x1="12" y1="28.5" x2="30" y2="28.5" stroke="rgba(255,240,200,0.28)" stroke-width="0.9"/>
-        <line x1="12" y1="35" x2="30" y2="35" stroke="rgba(255,240,200,0.28)" stroke-width="0.9"/>
-        <line x1="18" y1="22" x2="18" y2="40" stroke="rgba(255,240,200,0.28)" stroke-width="0.9"/>
-        <line x1="24" y1="22" x2="24" y2="40" stroke="rgba(255,240,200,0.28)" stroke-width="0.9"/>
-        <line x1="30" y1="22" x2="38" y2="14" stroke="rgba(255,240,200,0.28)" stroke-width="0.9" stroke-dasharray="2.5 2.5"/>
-        <line x1="30" y1="28.5" x2="38" y2="20.5" stroke="rgba(255,240,200,0.22)" stroke-width="0.9"/>
-        <line x1="30" y1="35" x2="38" y2="27" stroke="rgba(255,240,200,0.22)" stroke-width="0.9"/>
-        <line x1="18" y1="14" x2="26" y2="14" stroke="rgba(255,240,200,0.28)" stroke-width="0.9"/>
-        <line x1="18" y1="14" x2="18" y2="22" stroke="rgba(255,240,200,0.28)" stroke-width="0.9"/>
-      </svg>
-      <div class="shop-item-price" data-price="wireframe"></div>
-    </div>
-
-    <!-- ??? — secret, pas de sous-texte : à découvrir en l'achetant -->
-    <div class="shop-item" data-buy="vortexFloor">
-      <span class="shop-badge" id="badge-vortexFloor"></span>
-      <svg width="52" height="52" viewBox="0 0 52 52" fill="none">
-        <path d="M26 26 C26 20 32 20 32 26 C32 34 20 34 20 24 C20 12 40 12 40 26 C40 42 12 42 12 24"
-              stroke="rgba(200,160,255,0.85)" stroke-width="1.4" fill="none" stroke-linecap="round"/>
-        <circle cx="26" cy="26" r="2" fill="rgba(200,160,255,0.9)"/>
-      </svg>
-      <div class="shop-item-price" data-price="vortexFloor"></div>
-    </div>
-
-    <!-- Montre accélératrice -->
-    <div class="shop-item" data-buy="timeWatch"
-         data-hint="montre accélératrice"
-         data-desc="Maintiens T en jeu pour faire avancer le temps ×5.">
-      <svg width="52" height="52" viewBox="0 0 52 52" fill="none">
-        <circle cx="24" cy="27" r="15" stroke="rgba(255,240,200,0.85)" stroke-width="1.5"/>
-        <path d="M24 18 L24 27 L31 31" stroke="rgba(255,240,200,0.85)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-        <path d="M20 8 L28 8" stroke="rgba(255,240,200,0.6)" stroke-width="1.5" stroke-linecap="round"/>
-        <path d="M38 14 L34 18 M37 22 L42 22" stroke="rgba(255,240,200,0.45)" stroke-width="1.3" stroke-linecap="round"/>
-      </svg>
-      <div class="shop-item-price" data-price="timeWatch"></div>
-    </div>
-
-    <!-- Parapluie magique -->
-    <div class="shop-item" data-buy="rainUmbrella"
-         data-hint="parapluie magique"
-         data-desc="Inverse la pluie du lieu où tu es — un événement météo, ou la pluie permanente de Madère.">
-      <svg width="52" height="52" viewBox="0 0 52 52" fill="none">
-        <path d="M10 24 C10 13 42 13 42 24" stroke="rgba(255,240,200,0.85)" stroke-width="1.5" fill="none" stroke-linecap="round"/>
-        <path d="M26 24 L26 40 Q26 44 22 43" stroke="rgba(255,240,200,0.85)" stroke-width="1.5" fill="none" stroke-linecap="round"/>
-        <path d="M10 24 L10 26 M18 21 L18 24 M34 21 L34 24 M42 24 L42 26" stroke="rgba(255,240,200,0.5)" stroke-width="1.3" stroke-linecap="round"/>
-      </svg>
-      <div class="shop-item-price" data-price="rainUmbrella"></div>
-    </div>
-
-  </div>
   <div id="shop-panel"></div>
-  <div id="shop-desc"></div>
-
-  <div id="shop-hint"></div>
   <span id="shop-close">· fermer (Tab) ·</span>
 </div>
 <div id="cave-hud" style="display:none;position:fixed;top:24px;left:50%;transform:translateX(-50%);text-align:center;pointer-events:none;z-index:50;">
@@ -631,7 +422,7 @@
 <div id="intro-screen" style="position:fixed;inset:0;z-index:200;background:#000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0;transition:opacity 0.8s ease;">
 
   <!-- Spirale violette animée, même shader que l'item du shop (vortexFloor) et
-       la zone Éclipse de l'Observatoire — cf 2222/introVortex.js. #000 ci-dessus
+       la zone Éclipse de la Veillée — cf 2222/introVortex.js. #000 ci-dessus
        reste le secours si WebGL est indisponible. -->
   <canvas id="intro-vortex-bg" style="position:absolute;inset:0;width:100%;height:100%;"></canvas>
 
@@ -667,14 +458,6 @@
     <button id="btn-back" style="font-family:monospace;font-size:0.8rem;color:rgba(255,255,255,0.3);background:none;border:none;padding:4px 0;cursor:pointer;letter-spacing:0.1em;">← retour</button>
   </div>
 
-</div>
-<div id="crosshair" style="position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);display:none;pointer-events:none;">
-  <svg width="22" height="22" viewBox="0 0 22 22" fill="none">
-    <line x1="11" y1="2"  x2="11" y2="7"  stroke="rgba(255,240,200,0.55)" stroke-width="1.5" stroke-linecap="round"/>
-    <line x1="11" y1="15" x2="11" y2="20" stroke="rgba(255,240,200,0.55)" stroke-width="1.5" stroke-linecap="round"/>
-    <line x1="2"  y1="11" x2="7"  y2="11" stroke="rgba(255,240,200,0.55)" stroke-width="1.5" stroke-linecap="round"/>
-    <line x1="15" y1="11" x2="20" y2="11" stroke="rgba(255,240,200,0.55)" stroke-width="1.5" stroke-linecap="round"/>
-  </svg>
 </div>
 <div id="combo-flash"></div>
 <div id="minigame-hud"></div>

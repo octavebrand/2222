@@ -3,16 +3,19 @@ import { rand, rr, isFreeSpot, scene, occupiedPositions } from '../world.js';
 import { npcs, openDialogueRaw, closeDialogue, setDanceMode, danceMode } from '../npc.js';
 import { audioManager } from '../audio/AudioManager.js';
 import { cueManager } from '../audio/CueManager.js';
-import { addDataFlat, getTransmissionCount, showFlash, getDanceRecord, setDanceRecord } from '../idle.js';
+import { addDataFlat, showFlash, getDanceRecord, setDanceRecord } from '../idle.js';
 import { setDanceControls, getPlayer, snapCamera } from '../player.js';
 import { triggerMonologue } from '../monologue.js';
 import { playSfx } from '../audio/sfx.js';
 import { beatSin, beatImpulse } from '../beat.js';
 import { ambLight } from '../sky.js';
 import { DANCE, MONOLOGUES } from '../dialogues.js';
+import { makeWorldHint } from '../worldHint.js';
+import { keyLabels } from '../tutorial.js';
 import { track as DANCE_1 } from '../audio/cues/forest-dance-1.js';
 import { track as DANCE_2 } from '../audio/cues/forest-dance-2.js';
-import { track as FOREST_TRACK } from '../audio/cues/forest.js';
+import { playLevelMusic } from '../levelManager.js';
+import { LV } from '../levelIds.js';
 
 // Le Danseur (forêt) — danse en rythme avec le corps du personnage. Parler →
 // choisir une version du morceau → il remplace la musique du niveau, danceMode
@@ -37,8 +40,9 @@ const APPROACH  = 1.0;   // s avant son temps où le pas apparaît en picto au-d
 const TL_W = 560, TL_H = 64, TL_HIT = 80; // timeline (px css) : repère de frappe à 80 px du bord gauche
 const TL_PX_PER_S = 190;  // ~2,5 s visibles devant le repère ; à 120 BPM, un temps = 95 px
 const SPRING    = 3;     // rappel vers le point de danse — sans lui, les dashs enchaînés font dériver
-const DATA_PER_NOTE = 15;   // ~1 500-2 500 data par morceau d'une minute, ≈ le rendement d'une course
-const RATE_PER_TX   = 0.35; // même indexation que le runner : progression, jamais fortune
+// Un peu de data seulement (28/10) : ~500-800 par morceau d'une minute, le sixième d'une
+// mission du shooter. La danse est surtout là pour le plaisir et son inédit.
+const DATA_PER_NOTE = 5;
 
 // Pas : 0 saut, 1 dash, 2 ping sonar (touche sonar KeyQ — la manette y envoie
 // Triangle, player.js). Gauche/droite retirés (2026-10-10) : quatre pas avec
@@ -91,6 +95,16 @@ let _hud = null, _comboEl = null, _judgeEl = null, _barEl = null, _scoreEl = nul
 let _judgeT    = 0;
 let _tlCanvas = null, _tlCtx = null;
 let _bannerEl = null, _bannerT = 0; // annonce d'entrée / sortie de fièvre
+
+// ── TUTO — tant que le joueur n'a jamais fini de danse (aucun record) ─────────
+// Une consigne au moment où elle sert, dans la même bulle que le tuto de début
+// de partie (worldHint.js) : chaque touche juste avant son premier pas, la
+// fièvre quand elle arrive. Ancrée au-dessus du picto du pas (y + 2.5).
+const TUTO_LEAD = 2.2;  // s d'avance sur le premier pas d'un type (le pas apparaît ~2,5 s avant sur la timeline)
+let _tutoHint = null;
+let _tutoSteps = null;  // [{ from, to, text }] — null = pas de tuto pour cette partie
+let _tutoFeverT = 0;
+const _tutoPos = new THREE.Vector3();
 let _fever = 0, _inFever = false;
 let _feverK = 0;        // 0 → 1, fondu des effets de fièvre (continue après la fin de partie)
 let _feverEl = null, _feverFillEl = null;
@@ -182,6 +196,7 @@ function _feverAdd(x) {
   _fever = Math.min(1, _fever + x);
   if (_fever >= 1) {
     _inFever = true;
+    if (_tutoSteps) _tutoFeverT = 3;
     playSfx(FEVER_SFX_ON, 0.7);
     _showBanner(DANCE.feverOn, '#FF66CC');
   }
@@ -402,6 +417,31 @@ function _drawTimeline(now) {
   ctx.globalAlpha = 1;
 }
 
+function _setupTuto() {
+  _tutoSteps = null;
+  _tutoFeverT = 0;
+  if (getDanceRecord(1) > 0 || getDanceRecord(2) > 0) return;
+  const k = keyLabels();
+  const labels = [k.jump, k.sprint, k.sonar];
+  _tutoSteps = [0, 1, 2].map(m => {
+    const first = _notes.find(n => n.move === m);
+    return first && { from: first.t - TUTO_LEAD, to: first.t + 0.3, text: DANCE.tuto[m](labels[m]) };
+  }).filter(Boolean);
+  if (!_tutoHint) _tutoHint = makeWorldHint(() => {
+    const p = getPlayer().position;
+    return _tutoPos.set(p.x, p.y + 3.3, p.z);
+  });
+}
+
+function _updateTuto(dt, now) {
+  if (!_tutoSteps) return;
+  let text = null;
+  if (_tutoFeverT > 0) { _tutoFeverT -= dt; text = DANCE.tutoFever; }
+  else for (const st of _tutoSteps) if (now >= st.from && now < st.to) text = st.text;
+  if (text) { _tutoHint.setText(text); _tutoHint.show(); }
+  else _tutoHint.hide();
+}
+
 // ── DÉROULÉ ───────────────────────────────────────────────────────────────────
 async function _start(version) {
   if (_active || _starting) return;
@@ -445,6 +485,7 @@ async function _start(version) {
     }
     setDanceMode(true);
     _injectHud();
+    _setupTuto();
   } finally {
     _starting = false;
   }
@@ -452,6 +493,8 @@ async function _start(version) {
 
 function _end(completed) {
   _active = false;
+  _tutoSteps = null;
+  _tutoHint?.hide();
   setDanceControls(false);
   setDanceMode(false);
   _removeHud();
@@ -462,7 +505,7 @@ function _end(completed) {
     const acc   = _accum / _notes.length;
     const pct   = Math.round(acc * 100);
     const grade = acc >= 0.95 ? 'S' : acc >= 0.85 ? 'A' : acc >= 0.7 ? 'B' : acc >= 0.5 ? 'C' : 'D';
-    const gain  = Math.round(acc * _notes.length * DATA_PER_NOTE * (1 + RATE_PER_TX * getTransmissionCount()));
+    const gain  = Math.round(acc * _notes.length * DATA_PER_NOTE);
     if (gain > 0) addDataFlat(gain);
     const isRecord = _score > getDanceRecord(_version + 1);
     if (isRecord) setDanceRecord(_version + 1, _score);
@@ -476,10 +519,8 @@ async function _restoreMusic(gen) {
   audioManager.fadeOut(0.8);
   await wait(800);
   if (gen !== _gen) return; // niveau quitté : loadLevel a déjà repris la main sur l'audio
-  cueManager.loadTrack(FOREST_TRACK);
-  await audioManager.load(FOREST_TRACK.playlist ?? FOREST_TRACK.file);
+  await playLevelMusic(LV.FOREST); // celle choisie au Dock s'il y en a une
   if (gen !== _gen) return;
-  await audioManager.play();
   audioManager.fadeIn(2);
 }
 
@@ -563,7 +604,7 @@ export function makeDancer(heightFn, { minR = 14, maxR = 26 } = {}) {
   const npc = {
     mesh: _dancer.g, name: DANCE.name,
     lines: [], lineIndex: 0,
-    type: 'immobile', visible: true,
+    type: 'immobile', visible: true, hitR: 0.45,
     gameModule: null, raceState: null, pacteState: null,
     customOpen: _openMenu,
   };
@@ -576,6 +617,7 @@ export function makeDancer(heightFn, { minR = 14, maxR = 26 } = {}) {
       _inFever = false; _fever = 0; _feverK = 0;
       _removeHud();
       _disposeFx();
+      _tutoHint?.dispose(); _tutoHint = null; _tutoSteps = null;
       _dancer.g.traverse(c => {
         if (!c.isMesh) return;
         c.geometry.dispose();
@@ -631,6 +673,7 @@ export function updateDance(dt) {
 
   _updateFx(dt, now);
   _drawTimeline(now);
+  _updateTuto(dt, now);
   _scoreEl.textContent = `${_score}   ×${_mult()}`;
   _comboEl.textContent = _combo > 1 ? `${_combo}` : '';
   _comboEl.style.transform = `scale(${1 + beatImpulse() * 0.12})`;

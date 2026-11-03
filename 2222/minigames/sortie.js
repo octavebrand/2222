@@ -15,9 +15,9 @@ import { playTone, playSfx } from '../audio/sfx.js';
 import { initCombat, disposeCombat, combatStats, pressFire, releaseFire, updateCombat,
          absorbShield, combatPlayerHit, enemyBolts } from './railshooter/combat.js';
 import { fireBolt, burst } from './railshooter/shots.js';
-import { flashJudge } from './railshooter/lockon.js';
+import { flashJudge, padMoveReticle } from './railshooter/lockon.js';
 import { createHudSlot, updateHudSlot, removeHudSlot, fmtNumber } from './index.js';
-import { upgrades, addDataFlat, getMultiplicateur, getTransmissionCount, showFlash } from '../idle.js';
+import { addDataFlat, showFlash } from '../idle.js';
 
 // n : taille du pool d'instances. r : rayon de contact et de séparation — vue
 // de haut à 28 u, un rayon sous 0,8 ne fait plus que quelques pixels.
@@ -46,22 +46,17 @@ const TELEGRAPH     = 0.45;   // le tireur enfle avant de tirer
 const LOCK_RANGE    = [0, 32];
 const SALVO_ROOT    = 329.63; // mi, city.mp3 en mi mineur
 const HINT_T        = 8;
-const AIM_R         = 0.45;   // stick droit : écart du réticule autour du joueur, en hauteur d'écran NDC
-const AIM_DEAD      = 0.25;
 // Paie : même forme que les courses (runner/index.js), par en points.
 const PAR            = 2500;
 const PERF_CAP       = 2.0;
 const BASE_DATA_RATE = 3000;
-const RATE_PER_TX    = 0.35;
 
 let _on = false;
 let _heightFn = null, _dur = 60;
 let _t = 0, _now = 0, _waveT = 0, _hp = HP_MAX, _inv = 0, _dead = -1, _hintT = 0, _hudKey = '';
 let _meshes = {}, _free = {}, _ringMesh = null, _ringBase = {};
 let _mouseHeld = false;
-// Visée au stick droit : direction gardée quand on lâche le stick (le réticule
-// suit alors le joueur) ; null = la souris a repris la main.
-let _aimPad = null, _gpFireWas = false, _padSeen = false;
+let _gpFireWas = false, _padSeen = false;
 const _enemies = [];
 const _targets = [];
 const _reticle = { x: 0, y: 0.25 };
@@ -70,7 +65,6 @@ const _vel     = new THREE.Vector3();
 const _aim     = new THREE.Vector3();
 const _plane   = new THREE.Plane(new THREE.Vector3(0, 1, 0), -HOVER);
 const _ray     = new THREE.Raycaster();
-const _ndc     = new THREE.Vector3();
 const _dummy   = new THREE.Object3D();
 const _col     = new THREE.Color();
 
@@ -134,7 +128,6 @@ function _onKey(e) {
   else if (e.type === 'keyup') releaseFire(_now);
 }
 function _onMouseMove(e) {
-  _aimPad = null;
   _reticle.x = e.clientX / innerWidth * 2 - 1;
   _reticle.y = 1 - e.clientY / innerHeight * 2;
 }
@@ -142,19 +135,12 @@ function _onMouseDown(e) { if (e.button === 0 && _dead < 0) { _mouseHeld = true;
 function _onMouseUp(e)   { if (e.button === 0 && _mouseHeld) { _mouseHeld = false; releaseFire(_now); } }
 
 // X et LB restent le sprint (player.js), B parler : le tir prend A, RB et RT.
-function _pollPad(p) {
+// Le stick droit déplace le réticule librement sur l'écran, comme la souris (25/10).
+function _pollPad(dt) {
   const gp = [...(navigator.getGamepads?.() ?? [])].find(g => g?.connected) ?? null;
   if (!gp) return;
   _padSeen = true;
-  const rx = gp.axes[2] ?? 0, ry = gp.axes[3] ?? 0, m = Math.hypot(rx, ry);
-  // Direction seule, pas l'amplitude : en revenant au centre, le stick
-  // repasse par de petites valeurs qui ramèneraient le réticule sur le joueur.
-  if (m > AIM_DEAD) _aimPad = { x: rx / m, y: ry / m };
-  if (_aimPad) {
-    _ndc.copy(p).project(camera);
-    _reticle.x = _ndc.x + _aimPad.x * AIM_R * innerHeight / innerWidth;
-    _reticle.y = _ndc.y - _aimPad.y * AIM_R;
-  }
+  padMoveReticle(_reticle, gp.axes[2] ?? 0, gp.axes[3] ?? 0, dt);
   const fire = !isGamepadMenuActive() && !!(gp.buttons[0]?.pressed || gp.buttons[5]?.pressed || gp.buttons[7]?.pressed);
   if (fire && !_gpFireWas && _dead < 0) pressFire();
   if (!fire && _gpFireWas) releaseFire(_now);
@@ -258,7 +244,7 @@ export function updateSortie(dt) {
   }
 
   _moveEnemies(dt, p);
-  _pollPad(p);
+  _pollPad(dt);
 
   _ray.setFromCamera(_reticle, camera);
   const yaw = _ray.ray.intersectPlane(_plane, _aim) ? Math.atan2(_aim.x - p.x, _aim.z - p.z) : 0;
@@ -372,8 +358,7 @@ function _renderHud() {
 export function finishSortie() {
   if (!_on || _hp <= 0) return 0;
   const perf = Math.min(PERF_CAP, combatStats().points / PAR);
-  const rate = BASE_DATA_RATE * Math.pow(1.5, upgrades.dataRateLevel) * (1 + RATE_PER_TX * getTransmissionCount());
-  const gain = Math.round(perf * rate * getMultiplicateur());
+  const gain = Math.round(perf * BASE_DATA_RATE);
   if (gain > 0) { addDataFlat(gain); showFlash(`+${fmtNumber(gain)} data`, true); }
   disposeSortie();
   return gain;
@@ -394,7 +379,7 @@ export function disposeSortie() {
   }
   _meshes = {}; _free = {}; _ringMesh = null;
   _enemies.length = 0; _targets.length = 0;
-  _mouseHeld = false; _aimPad = null; _gpFireWas = false; _padSeen = false;
+  _mouseHeld = false; _gpFireWas = false; _padSeen = false;
   removeHudSlot('sortie');
   setJumpBlocked(false);
   setCamYawLocked(false);

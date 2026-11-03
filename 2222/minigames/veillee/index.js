@@ -105,7 +105,7 @@ let _abilities    = []; // [{ def, st, left }] — loadout figé au lancement de
 let _cashflowLeft = 0;
 let _cashflowMult = 1;
 // Fragments ramassés sur les boss pendant la partie : versés seulement si
-// l'observatoire tient — une défaite ne rapporte jamais rien.
+// la veillée tient — une défaite ne rapporte jamais rien.
 let _fragmentsLooted = 0;
 let _kills = 0, _bossKills = 0; // bilan affiché à l'écran de fin
 
@@ -497,7 +497,7 @@ function _scheduleEndScreen(r) {
       caption: VEILLEE.endStarsCaption(Math.round(STAR_TIERS[0].minHP * 100), Math.round(STAR_TIERS[1].minHP * 100)),
       stats, rewards, note,
       next, replayLabel: VEILLEE.endReplay(rank), nextLabel: next ? VEILLEE.endNext(next) : '', menuLabel: VEILLEE.endMenu,
-      // Menu : on quitte la partie et on rouvre le menu de l'Observatoire — c'est
+      // Menu : on quitte la partie et on rouvre le menu de la Veillée — c'est
       // là qu'on dépense ses Fragments (voies, capacités) avant de relancer.
       onReplay: () => _restart(rank), onNext: () => _restart(next),
       onMenu: () => { exitVeillee(); openObservatoryMenu(); },

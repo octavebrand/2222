@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import { rr, isFreeSpot, scene, enableShadows, occupiedPositions } from './world.js';
 import { activeHeightFn } from './levelManager.js';
 import { npcs, closeDialogue } from './npc.js';
-import { openRunnerShop } from './minigames/runner/shop.js';
 import { getVisitedLevels } from './idle.js';
 import { CIRCUITS } from './minigames/runner/circuits.js';
 import { openRaceLobby } from './raceLobby.js';
@@ -28,7 +27,8 @@ function _discoveredCircuits() {
 // les circuits du catalogue, les non découverts verrouillés, celui du lieu
 // présélectionné. Un nouveau niveau apporte une course, on peut toujours refaire
 // les précédentes. Remplace le menu en dialogue (Circuits / Améliorations /
-// Records) le 15/10 : les records sont dans le lobby.
+// Records) le 15/10 : les records sont dans le lobby. Les améliorations de course
+// sont parties au mécano le 28/10 (ECONOMIE.md, en attente).
 // circuitId : id du circuit de ce level (-1 = aucun, levelAntenna)
 function _makeMenu(circuitId) {
   return () => {
@@ -41,7 +41,6 @@ function _makeMenu(circuitId) {
       first: circuitId,
       buildPortrait: _buildMesh,
       onLaunch: c => { window._runnerCircuit = c.id; window._loadLevel?.(LV.RUNNER); },
-      onShop:   () => openRunnerShop(),
     });
   };
 }
@@ -147,7 +146,7 @@ export function makeDirector(circuitId, opts = {}) {
   const npc = {
     mesh: g, name: 'DIRECTEUR DE COURSE',
     lines: [], lineIndex: 0,
-    type: 'immobile', visible: true,
+    type: 'immobile', visible: true, hitR: 0.5,
     gameModule: null, raceState: null, pacteState: null,
     customOpen: openMain,
   };

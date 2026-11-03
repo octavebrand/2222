@@ -16,19 +16,30 @@ export const G = {
   phase: 'off',            // 'play' | 'dying' | 'end' — on ne tire que pendant 'play'
   vel: new THREE.Vector3(),   // vitesse du joueur, pour la visée prédictive
   spawned: 0, killed: 0,   // pour le « shot down » du bilan
+  kills: {},               // abattus par famille (voir tally) : la « victime préférée » du bilan
   // Crochets posés par index.js
   hurt: null,              // () — le joueur encaisse (respecte l'invulnérabilité)
   invulnerable: null,      // () → bool
   say: null,               // (texte, durée) — la radio parle
   dropItem: null,          // (pos) — lâche un ravitaillement
+  dropLoot: null,          // (pos, boss) — lâche parfois le butin de la mission (loot.js), toujours pour un boss
+  lootPicked: null,        // (n) — un morceau de butin ramassé
   queueSquad: null,        // (squad, maxGround) — renforts envoyés par un boss
   ring: null,              // (x, z, col, vitesse, rayon max) — onde au sol, à sauter
   spawnMerc: null,         // (type, x, z, y0) — un ennemi au sol ou volant, là où le boss le crache
   heal: null, invuln: null,         // fioles : soin (n cœurs), invulnérabilité (s)
   addMaxHp: null, setMaxHp: null,   // objets : cœurs max en plus / fixés
+  lootMul: 1,              // butin compté par morceau ramassé (Filet de pêche : 2)
 };
 
 export const rr = (a, b) => a + Math.random() * (b - a);
+
+// Un ou plusieurs ennemis abattus. kind : le look du mercenaire, ou 'drone' | 'bird' | 'sub' | 'medusa'
+// (dialogues/island.js, VICTIMS). Le boss n'y passe pas : un seul, il ne serait jamais la victime préférée.
+export function tally(kind, n = 1) {
+  G.killed += n;
+  G.kills[kind] = (G.kills[kind] ?? 0) + n;
+}
 
 // Point dans l'eau (profondeur sous minDepth), à une distance [r0, r1] du joueur,
 // du côté du large. Si le joueur est loin de la mer, on s'éloigne par paliers de

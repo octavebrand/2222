@@ -15,8 +15,10 @@ export const LV = {
   CAVE:       8,  // levels/cave.js — caverne d'Ali Baba
   ANTENNA:    9,  // levels/levelAntenna.js
   RESTAURANT: 10, // levels/levelRestaurant.js
-  ARENA:      11, // levels/arena.js — arène du mode de tir (mission 3), accès par la soucoupe
-  GLACIER:    12, // levels/glacier.js — montagne enneigée du mode de tir (mission 4), accès par le voyage dans le temps
+  ARENA:      11, // levels/arena.js — arène du mode de tir (mission 4), accès par la soucoupe
+  GLACIER:    12, // levels/glacier.js — montagne enneigée du mode de tir (mission 5), accès par le voyage dans le temps
+  DUNGEON:    13, // levels/dungeon.js — donjon vu de haut du mode de tir (mission 2), accès par la cartouche
+  STATION:    14, // levels/station.js — intérieur de la station météo de Madère (mission 7), accès par la porte de la tour
 };
 
 // Ordre de l'histoire — distinct des index ci-dessus, qui ne bougent jamais (saves,

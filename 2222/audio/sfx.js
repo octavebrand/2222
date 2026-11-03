@@ -190,7 +190,7 @@ export function playSfxVariant(base, count, volume = 1, sep = '-') {
 // ils concernent le joueur lui-même, pas un point du décor, donc toujours à
 // plein volume quoi qu'il arrive — c'est un choix, pas un oubli.
 //
-// ⚠ Le plateau de l'Observatoire tient dans un rayon d'environ 22 unités
+// ⚠ Le plateau de la Veillée tient dans un rayon d'environ 22 unités
 // (dernier anneau à 21,75, cf routes.js/RING_RADII). Deux réglages testés et
 // rejetés avant celui-ci : un rayon lointain à 40 (quasi plat sur tout le
 // plateau, aucune différence perçue) puis une courbe au carré jusqu'à 24

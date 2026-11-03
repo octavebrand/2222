@@ -394,11 +394,152 @@ export function birdGeos() {
   };
 }
 
+// ── LA STATION DE MADÈRE (mission 7) ────────────────────────────────────────
+// Les techniciens, cousins du mécano (mecanoMesh.js) : bidon sur roue, tête crème, livrée de la
+// station délavée et rouillée. La bande du ventre dit l'élément ; les yeux et la boule d'antenne
+// (marques) prennent la couleur du rôle. Validés sur la board de la station (30/10).
+const LIVERY = 0x7E95A3, RUST = 0x9A5530, TDARK = 0x3A3F4A, CREAM = 0xD9D0B8, TMETAL = 0x8E96A3;
+const BAND = { cle: 0xB9A27A, feu: 0xFF6A2A, glace: 0x8FE3FF, brouillard: 0xC9C2E0, eclair: 0xFFE14A };
+function _limb(a, b, r, col) {
+  const A = new THREE.Vector3(...a), d = new THREE.Vector3(...b).sub(A), len = d.length();
+  const g = new THREE.CylinderGeometry(r, r, len, 8);
+  g.applyMatrix4(_m4.compose(A.addScaledVector(d, 0.5), _q.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()), _one));
+  return _paint(g, col);
+}
+function _tech(kind) {
+  const wheel = new THREE.TorusGeometry(0.22, 0.1, 8, 20); wheel.rotateY(Math.PI / 2);
+  const hub = new THREE.CylinderGeometry(0.08, 0.08, 0.24, 10); hub.rotateZ(Math.PI / 2);
+  const hand = (x, y, z, r = 0.11) => _shape(new THREE.SphereGeometry(r, 10, 8), CREAM, x, y, z);
+  const body = [
+    _shape(wheel, TDARK, 0, 0.32, 0), _shape(hub, CREAM, 0, 0.32, 0),
+    _shape(new THREE.SphereGeometry(0.46, 18, 14), LIVERY, 0, 1.15, 0, { sy: 1.12 }),
+    _shape(new THREE.TorusGeometry(0.455, 0.05, 6, 28), BAND[kind], 0, 1.05, 0, { rx: Math.PI / 2 }),
+    ...[[0.3, 1.38, 0.3, 0.09], [-0.34, 0.95, 0.27, 0.1], [0.12, 0.86, -0.41, 0.08], [-0.2, 1.52, -0.33, 0.06]]
+      .map(([x, y, z, r]) => _shape(new THREE.SphereGeometry(r, 8, 6), RUST, x, y, z, { sy: 0.7 })),
+    _shape(new THREE.CylinderGeometry(0.08, 0.1, 0.12, 10), TDARK, 0, 1.71, 0),
+    _shape(new THREE.SphereGeometry(0.3, 16, 12), CREAM, 0, 2.0, 0, { sy: 0.86 }),
+    ...[-1, 1].map(s => _shape(new THREE.TorusGeometry(0.1, 0.026, 6, 18), TDARK, s * 0.13, 2.02, 0.262)),
+    _limb([-0.47, 1.28, 0], [-0.65, 0.83, 0.2], 0.05, TDARK), hand(-0.67, 0.78, 0.22),
+  ];
+  const disc = () => new THREE.CylinderGeometry(0.095, 0.095, 0.02, 16).rotateX(Math.PI / 2);
+  const mark = [-1, 1].map(s => _shape(disc(), TINT, s * 0.13, 2.02, 0.27));
+  if (kind !== 'eclair') {
+    body.push(_limb([0, 2.22, 0], [0.07, 2.5, -0.03], 0.015, TDARK));
+    mark.push(_shape(new THREE.SphereGeometry(0.05, 8, 6), TINT, 0.07, 2.52, -0.03));
+  }
+  if (kind === 'cle') {
+    body.push(_limb([0.47, 1.28, 0], [0.67, 0.98, 0.3], 0.05, TDARK), hand(0.69, 0.96, 0.34, 0.1),
+      _limb([0.69, 0.96, 0.34], [0.69, 1.58, 0.39], 0.04, TMETAL),
+      _shape(new THREE.TorusGeometry(0.13, 0.05, 6, 14, Math.PI * 1.45).rotateZ(Math.PI * 0.77), TMETAL, 0.69, 1.7, 0.39));
+  } else if (kind === 'feu') {
+    const cone = (r, h) => new THREE.ConeGeometry(r, h, 10).rotateX(Math.PI / 2);
+    body.push(_shape(new THREE.CylinderGeometry(0.17, 0.17, 0.62, 12), 0xC8402E, 0, 1.3, -0.5),
+      _shape(new THREE.SphereGeometry(0.17, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2), 0xC8402E, 0, 1.61, -0.5),
+      _shape(new THREE.CylinderGeometry(0.05, 0.05, 0.1, 8), TDARK, 0, 1.8, -0.5),
+      _limb([-0.27, 1.05, -0.5], [-0.1, 0.62, -0.1], 0.025, TDARK), _limb([-0.1, 0.62, -0.1], [0.6, 0.9, 0.3], 0.025, TDARK),
+      _limb([0.47, 1.28, 0], [0.65, 0.93, 0.3], 0.05, TDARK), _limb([0.65, 0.93, 0.3], [0.67, 0.98, 0.75], 0.055, TDARK),
+      _shape(cone(0.11, 0.38), 0xFF6A2A, 0.67, 0.98, 0.94), _shape(cone(0.06, 0.24), 0xFFE07A, 0.67, 0.98, 0.87));
+  } else if (kind === 'glace') {
+    body.push(_limb([0.47, 1.28, 0], [0.59, 1.08, 0.15], 0.05, TDARK),
+      _shape(new THREE.CylinderGeometry(0.13, 0.15, 0.7, 12).rotateX(Math.PI / 2), 0xB9DDE8, 0.59, 1.08, 0.4),
+      _shape(new THREE.TorusGeometry(0.135, 0.03, 6, 16), TDARK, 0.59, 1.08, 0.75),
+      ...[[0, 0.17, 0.15, 0.09], [0.07, 0.15, 0.32, 0.07], [-0.06, 0.15, 0.42, 0.06]]
+        .map(([x, y, z, r]) => _shape(new THREE.OctahedronGeometry(r), 0x9EEBFF, 0.59 + x, 1.08 + y, 0.25 + z, { sx: 0.7, sy: 1.6, sz: 0.7 })),
+      _shape(new THREE.SphereGeometry(0.31, 16, 6, 0, Math.PI * 2, 0, Math.PI * 0.32), 0xF4FBFF, 0, 2.01, 0, { sy: 0.9 }));
+  } else if (kind === 'brouillard') {
+    body.push(_part(0.5, 0.55, 0.3, 0, 1.25, -0.5, 0x8F88A8),
+      ...[-1, 1].map(s => _shape(new THREE.CylinderGeometry(0.05, 0.065, 0.32, 8), TDARK, s * 0.14, 1.66, -0.52)),
+      _limb([0.47, 1.28, 0], [0.65, 0.88, 0.25], 0.05, TDARK), hand(0.67, 0.78, 0.28));
+  } else if (kind === 'eclair') {
+    body.push(_limb([0, 2.2, 0], [0, 2.95, 0], 0.025, TMETAL),
+      _shape(new THREE.SphereGeometry(0.075, 10, 8), BAND.eclair, 0, 2.98, 0),
+      _shape(new THREE.SphereGeometry(0.05, 8, 6), TMETAL, 0, 2.62, 0),
+      ...[0, 1, 2, 3].map(i => _shape(new THREE.TorusGeometry(0.17 - i * 0.02, 0.045, 6, 16), i % 2 ? 0xC69A2A : 0xB5562B, 0, 1.05 + i * 0.13, -0.5, { rx: Math.PI / 2 })),
+      _shape(new THREE.SphereGeometry(0.1, 10, 8), BAND.eclair, 0, 1.62, -0.5),
+      _limb([0.47, 1.28, 0], [0.65, 0.88, 0.25], 0.06, TDARK), hand(0.67, 0.78, 0.28, 0.13));
+  }
+  return { body: _merge(body), legs: null, mark: _merge(mark), lit: true, glide: true };
+}
+
 const BUILD = { human: _human, droid: _droid, soft: _soft, wire: _wire, tiki: _tiki, tikiHead: _tikiHead, tikiBody: _tikiBody,
-  wolf: _wolf, smilodon: _smilodon, megaceros: _megaceros, glypto: _glypto, rhino: _rhino, bear: _bear, mammoth: _mammoth };
+  wolf: _wolf, smilodon: _smilodon, megaceros: _megaceros, glypto: _glypto, rhino: _rhino, bear: _bear, mammoth: _mammoth,
+  slime: _slime, skeleton: _skeleton, mage: _mage, mushroom: _mushroom, armor: _armor,
+  techCle: () => _tech('cle'), techFeu: () => _tech('feu'), techGlace: () => _tech('glace'),
+  techBrouillard: () => _tech('brouillard'), techEclair: () => _tech('eclair') };
+
+// ── LE DONJON (mission 2, vu de haut) ───────────────────────────────────────
+// Monstres en voxels (validés sur la board du donjon) : couleurs franches qui ressortent sur la
+// pierre violette, yeux / visière / orbe à la couleur du rôle. glide : avance sans sautiller
+// (robe, pied planté) alors qu'il n'a pas de jambes.
+const BONE = 0xE8E2D0;
+function _slime() {
+  const G1 = 0x2FB84A;
+  return {
+    body: _merge([_part(1.3, 0.85, 1.3, 0, 0.43, 0, G1), _part(0.95, 0.35, 0.95, 0, 1.02, 0, G1), _part(0.35, 0.18, 0.06, -0.3, 0.72, 0.66, 0xB8F818)]),
+    legs: null,
+    mark: _merge([_part(0.18, 0.24, 0.06, -0.25, 0.6, 0.66, TINT), _part(0.18, 0.24, 0.06, 0.25, 0.6, 0.66, TINT)]),
+    lit: true,
+  };
+}
+function _skeleton() {
+  const DK = 0x3A3530;
+  return {
+    body: _merge([
+      _part(0.62, 0.18, 0.32, 0, 0.95, 0, BONE), _part(0.5, 0.5, 0.28, 0, 1.32, 0, DK),
+      _part(0.7, 0.1, 0.36, 0, 1.15, 0, BONE), _part(0.7, 0.1, 0.36, 0, 1.32, 0, BONE), _part(0.7, 0.1, 0.36, 0, 1.49, 0, BONE),
+      _part(0.14, 0.6, 0.14, 0, 1.3, -0.12, BONE),
+      _part(0.55, 0.5, 0.5, 0, 1.95, 0, BONE), _part(0.4, 0.14, 0.42, 0, 1.66, 0.02, BONE),
+      _part(0.14, 0.7, 0.14, -0.48, 1.3, 0, BONE), _part(0.14, 0.14, 0.55, 0.45, 1.45, 0.25, BONE),
+      _part(0.1, 0.08, 1.2, 0.45, 1.45, 0.95, 0xBCBCC8), _part(0.3, 0.1, 0.1, 0.45, 1.45, 0.35, 0xF8B800),
+    ]),
+    legs: _part(0.16, 0.9, 0.16, 0, -0.45, 0, BONE),
+    mark: _merge([_part(0.12, 0.12, 0.04, -0.13, 1.98, 0.26, TINT), _part(0.12, 0.12, 0.04, 0.13, 1.98, 0.26, TINT)]),
+    hipY: 0.92, hipX: 0.16, lit: true,
+  };
+}
+function _mage() {
+  const ROBE = 0x6844FC, HAT = 0x940084;
+  return {
+    body: _merge([
+      _part(1.0, 0.55, 1.0, 0, 0.28, 0, ROBE), _part(0.82, 0.55, 0.82, 0, 0.82, 0, ROBE), _part(0.66, 0.5, 0.66, 0, 1.32, 0, ROBE),
+      _part(0.48, 0.4, 0.44, 0, 1.75, 0.04, 0x14102A),
+      _part(0.9, 0.12, 0.9, 0, 2.0, 0, HAT), _part(0.56, 0.4, 0.56, 0, 2.25, 0, HAT), _part(0.26, 0.36, 0.26, 0.06, 2.6, -0.05, HAT),
+      _part(0.08, 2.1, 0.08, 0.6, 1.05, 0.12, 0x503000),
+    ]),
+    legs: null,
+    mark: _merge([_part(0.1, 0.08, 0.04, -0.1, 1.78, 0.27, TINT), _part(0.1, 0.08, 0.04, 0.1, 1.78, 0.27, TINT), _part(0.26, 0.26, 0.26, 0.6, 2.2, 0.12, TINT)]),
+    lit: true, glide: true,
+  };
+}
+function _mushroom() {
+  const CAP = 0xE83A1A, DOT = 0xFCFCFC;
+  return {
+    body: _merge([
+      _part(0.62, 0.85, 0.62, 0, 0.43, 0, 0xFCE0A8), _part(1.7, 0.45, 1.7, 0, 1.05, 0, CAP), _part(1.25, 0.32, 1.25, 0, 1.42, 0, CAP),
+      ...[[-0.45, 1.29, 0.5], [0.5, 1.29, -0.35], [0, 1.59, 0], [0.4, 1.29, 0.55], [-0.55, 1.29, -0.45]].map(([x, y, z]) => _part(0.3, 0.06, 0.3, x, y, z, DOT)),
+    ]),
+    legs: null,
+    mark: _merge([_part(0.12, 0.16, 0.04, -0.14, 0.6, 0.32, TINT), _part(0.12, 0.16, 0.04, 0.14, 0.6, 0.32, TINT)]),
+    lit: true, glide: true,
+  };
+}
+function _armor() {
+  const STEEL = 0x7C7C86, LIGHT = 0xA8A8B4;
+  return {
+    body: _merge([
+      _part(1.3, 1.2, 0.85, 0, 1.55, 0, STEEL), _part(1.5, 0.22, 0.95, 0, 2.15, 0, LIGHT), _part(0.85, 0.75, 0.85, 0, 2.6, 0, LIGHT),
+      _part(0.16, 1.4, 1.05, -0.82, 1.35, 0.2, 0x2F68DC), _part(0.18, 0.36, 0.36, -0.83, 1.45, 0.2, 0xF0BE2C),
+    ]),
+    legs: _part(0.36, 0.95, 0.36, 0, -0.47, 0, 0x6A6A74),
+    mark: _merge([_part(0.62, 0.09, 0.04, 0, 2.62, 0.44, TINT)]),
+    hipY: 0.95, hipX: 0.3, lit: true,
+  };
+}
+
 // Hauteur visée par les verrous (centre du buste), avant échelle. Tête volante : son centre.
-export const TORSO_Y = { human: 1.3, droid: 1.4, soft: 1.0, wire: 1.4, tiki: 1.6, tikiHead: 0, tikiBody: 1.2,
-  wolf: 0.9, smilodon: 0.95, megaceros: 1.5, glypto: 0.75, rhino: 1.15, bear: 1.25, mammoth: 2.3 };
+export const TORSO_Y = { slime: 0.6, skeleton: 1.4, mage: 1.3, mushroom: 0.9, armor: 1.6, human: 1.3, droid: 1.4, soft: 1.0, wire: 1.4, tiki: 1.6, tikiHead: 0, tikiBody: 1.2,
+  wolf: 0.9, smilodon: 0.95, megaceros: 1.5, glypto: 0.75, rhino: 1.15, bear: 1.25, mammoth: 2.3,
+  techCle: 1.2, techFeu: 1.2, techGlace: 1.2, techBrouillard: 1.2, techEclair: 1.2 };
 
 function _look(name) {
   const L = BUILD[name]();
@@ -439,6 +580,16 @@ function _heliRotor() {
   return _merge([_part(0.3, 0.05, 9, 0, 0, 0, GUN), _part(9, 0.05, 0.3, 0, 0, 0, GUN)]);
 }
 
+// Le même hélico hors du mode de tir (flash de la stèle de l'île, cinematics/monolithIsland.js) : corps et rotor
+// neufs, à libérer par l'appelant. Avant = +z.
+export function makeHeli() {
+  const body = new THREE.Mesh(_heliBody(), new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
+  const rotor = new THREE.Mesh(_heliRotor(), new THREE.MeshLambertMaterial({ vertexColors: true }));
+  rotor.position.y = 1.1;
+  body.add(rotor);
+  return { body, rotor };
+}
+
 function _hide(mesh, k) {
   _dummy.position.set(0, -500, 0); _dummy.scale.setScalar(0.0001); _dummy.rotation.set(0, 0, 0);
   _dummy.updateMatrix(); mesh.setMatrixAt(k, _dummy.matrix);
@@ -474,8 +625,16 @@ export function buildUnits(counts, boatN, itemN) {
   }
   const lit = () => new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
   _boats = _im(_boat(), lit(), boatN);
-  // Ravitaillement : cube bleu façon objet de soutien de Rez, qui tourne et flotte.
-  _items = _im(new THREE.OctahedronGeometry(0.55), new THREE.MeshBasicMaterial({ color: 0x3388FF }), itemN);
+  // Ravitaillement : cristal façon objet de soutien de Rez, qui tourne et flotte ; rouge (cœur) ou bleu (bouclier), par instance.
+  // Cœurs rouges et bleus en vrais cœurs (board du mécano), plus en octaèdres.
+  const heart = new THREE.Shape();
+  heart.moveTo(0, -0.42);
+  heart.bezierCurveTo(-0.15, -0.28, -0.5, -0.05, -0.5, 0.18);
+  heart.bezierCurveTo(-0.5, 0.42, -0.2, 0.5, 0, 0.3);
+  heart.bezierCurveTo(0.2, 0.5, 0.5, 0.42, 0.5, 0.18);
+  heart.bezierCurveTo(0.5, -0.05, 0.15, -0.28, 0, -0.42);
+  const heartGeo = new THREE.ExtrudeGeometry(heart, { depth: 0.14, bevelEnabled: true, bevelThickness: 0.08, bevelSize: 0.06, bevelSegments: 4 }).center().scale(1.3, 1.3, 1.3);
+  _items = _im(heartGeo, new THREE.MeshBasicMaterial(), itemN);
   // Onde au sol des mous (à sauter) et bouclier des droïdes bleus.
   const ringGeo = new THREE.RingGeometry(0.9, 1, 48); ringGeo.rotateX(-Math.PI / 2);
   _rings = _im(ringGeo, new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.85, depthWrite: false,
@@ -502,13 +661,13 @@ export function buildUnits(counts, boatN, itemN) {
 export function drawMerc(m) {
   const P = _looks[m.look], L = P.meta, s = m.scale;
   // Sans jambes : il avance par bonds, écrasé à l'atterrissage.
-  const hop = L.legs || L.flies ? 0 : Math.abs(Math.sin(m.walk)) * m.stride;
+  const hop = L.legs || L.flies || L.glide ? 0 : Math.abs(Math.sin(m.walk)) * m.stride;
   // Bascule autour de son pivot (sinon autour des pieds) : on décale pour garder le pivot en place.
   const pitch = m.pitch ?? 0, piv = (L.pivot ?? 0) * s;
   const off = -piv * Math.sin(pitch);
   _dummy.position.set(m.x + Math.sin(m.yaw) * off, m.y + hop * 0.45 * s + (m.lift ?? 0) + piv * (1 - Math.cos(pitch)), m.z + Math.cos(m.yaw) * off);
   _dummy.rotation.set(pitch, m.yaw, 0, 'YXZ');
-  _dummy.scale.set(s * (1 + 0.15 * (m.squash ?? 0)), s * (L.legs || L.flies ? 1 : 0.88 + 0.2 * hop) * (1 - 0.35 * (m.squash ?? 0)), s);
+  _dummy.scale.set(s * (1 + 0.15 * (m.squash ?? 0)), s * (L.legs || L.flies || L.glide ? 1 : 0.88 + 0.2 * hop) * (1 - 0.35 * (m.squash ?? 0)), s);
   _dummy.updateMatrix(); P.body.setMatrixAt(m.slot, _dummy.matrix);
   if (P.mark) P.mark.setMatrixAt(m.slot, _dummy.matrix);
   const hot = m.flash || (m.markHot && !P.mark);
@@ -630,10 +789,11 @@ export function hideBoat(slot) { _hide(_boats, slot); }
 
 export function drawItem(slot, pos, t, visible) {
   if (!visible) { _hide(_items, slot); return; }
-  _dummy.position.copy(pos); _dummy.rotation.set(t * 1.3, t * 2, 0); _dummy.scale.setScalar(1);
+  _dummy.position.copy(pos); _dummy.rotation.set(0, t * 2, 0); _dummy.scale.setScalar(1);
   _dummy.updateMatrix(); _items.setMatrixAt(slot, _dummy.matrix);
 }
 export function hideItem(slot) { _hide(_items, slot); }
+export function colorItem(slot, hex) { _items.setColorAt(slot, _col.setHex(hex)); }
 
 // yaw : cap ; bank : inclinaison dans le virage ; pitch : nez vers l'avant en vol.
 export function drawHeli(pos, yaw, bank, pitch, rotorAngle, flash) {

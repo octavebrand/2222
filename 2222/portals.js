@@ -3,6 +3,7 @@ import { makePortal } from './objects.js';
 import { activeHeightFn } from './levelManager.js';
 import { isLevelUnlocked } from './idle.js';
 import { LV, storyNext, storyPrev } from './levelIds.js';
+import { rr, isFreeSpot, inSpawnClear } from './world.js';
 
 // Couleur de chaque level de destination, indexée par LV (FOREST..RUNNER)
 const LEVEL_COLORS = [0xFF8833, 0x4422FF, 0x44FF88, 0x00CCFF, 0xFFDD00, 0xAA00FF, 0x22DDBB, 0xFF0088];
@@ -26,7 +27,7 @@ let _currentLevel       = 0;
 // le temps du niveau antenne, sinon il est hors de portée et le joueur reste bloqué.
 // Décalé sur le côté, hors du champ de vision par défaut au spawn (caméra
 // tournée vers -Z), bien dans le rayon jouable réduit (bound=29 dans
-// levelAntenna.js). Caché pendant une partie d'Observatoire (index.js).
+// levelAntenna.js). Caché pendant une partie de Veillée (index.js).
 const ANTENNA_PORTAL_POS = { x: 19, z: -14 };
 
 export function setPortalsBlocked(v) { _blocked = v; }
@@ -37,7 +38,7 @@ export function setPortalsVisible(v) {
 // Masque UNIQUEMENT le portail de retour de l'antenne (index 0), sans toucher
 // aux deux autres emplacements — inutilisés au niveau 9 de toute façon, mais un
 // setPortalsVisible(true) sur toute la liste les aurait réaffichés par erreur en
-// sortant de l'Observatoire.
+// sortant de la Veillée.
 export function setReturnPortalVisible(v) {
   const p = _portals[0];
   if (p) p.group.visible = v;
@@ -55,16 +56,32 @@ export function spawnAllPortals(_scene, _H, rr, isFreeSpot, occupiedPositions) {
 
 // Appelé à chaque chargement de niveau.
 // lastMainLevel = dernier niveau principal (0-7) visité, pour le portail de retour de l'antenne.
-export function setActiveLevel(levelIndex, lastMainLevel = 0) {
+// allowed(x,z) : export portalAllowed du niveau. Les portails gardent leur position de départ
+// (tirée une fois pour tous les niveaux) ; si le niveau la refuse — ou si elle tombe dans la zone
+// dégagée du spawn — le portail est reposé ailleurs le temps du niveau (homeX/homeZ intacts).
+export function setActiveLevel(levelIndex, lastMainLevel = 0, allowed = null) {
   _currentLevel = levelIndex;
   const cfgs = _buildConfigs(levelIndex, lastMainLevel);
+
+  const ok = (x, z) => !inSpawnClear(x, z) && (!allowed || allowed(x, z));
+  const spots = _portals.map(p => p && { x: p.homeX, z: p.homeZ });
+  spots.forEach((s, i) => {
+    if (!s || ok(s.x, s.z)) return;
+    for (let k = 0; k < 300; k++) {
+      const x = rr(-60, 60), z = rr(-60, 60);
+      if (ok(x, z) && isFreeSpot(x, z, 10) && spots.every((o, j) => j === i || !o || Math.hypot(x - o.x, z - o.z) > 10)) {
+        spots[i] = { x, z };
+        break;
+      }
+    }
+  });
 
   for (let i = 0; i < _portals.length; i++) {
     const p   = _portals[i];
     const cfg = cfgs[i];
     if (!p) continue;
 
-    const { x, z } = (i === 0 && levelIndex === LV.ANTENNA) ? ANTENNA_PORTAL_POS : { x: p.homeX, z: p.homeZ };
+    const { x, z } = (i === 0 && levelIndex === LV.ANTENNA) ? ANTENNA_PORTAL_POS : spots[i];
     p.x = x;
     p.z = z;
     p.group.position.set(x, activeHeightFn(x, z), z);
@@ -117,7 +134,7 @@ function _buildConfigs(level, lastMainLevel) {
 
   // Runner, cave, restaurant des droids : aucun portail —
   // accès/retour via NPC (loadLevel direct), pas la chaîne principale.
-  if (level === LV.RUNNER || level === LV.CAVE || level === LV.RESTAURANT || level === LV.ARENA || level === LV.GLACIER) return [hidden, hidden, hidden];
+  if (level === LV.RUNNER || level === LV.CAVE || level === LV.RESTAURANT || level === LV.ARENA || level === LV.GLACIER || level === LV.DUNGEON || level === LV.STATION) return [hidden, hidden, hidden];
 
   // Antenne : un seul portail de retour vers le dernier niveau principal
   if (level === LV.ANTENNA) return [
@@ -155,7 +172,7 @@ export function updatePortals(playerPos, currentLevelIndex, onEnter, onLockedPor
       if (p.locked) {
         onLockedPortal(p.target);
       } else {
-        onEnter(p.target);
+        onEnter(p.target, p);
       }
     }
   }

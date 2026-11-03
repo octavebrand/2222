@@ -91,7 +91,7 @@ export function makeRadio(x, z, heightFn, onStart) {
     document.getElementById('radio-start').addEventListener('click', () => { closeDialogue(); launch(1); });
     document.getElementById('radio-close').addEventListener('click', closeDialogue);
   };
-  _npc = { mesh: _g, name: T.radioName, lines: [], lineIndex: 0, type: 'static', visible: true,
+  _npc = { mesh: _g, name: T.radioName, lines: [], lineIndex: 0, type: 'static', visible: true, hitBox: [1.62, 0.72],
     gameModule: null, raceState: null, pacteState: null, customOpen: open };
   npcs.push(_npc);
   return _npc;

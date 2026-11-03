@@ -14,12 +14,16 @@ import { scene } from '../../world.js';
 import { fireBolt, burst } from '../railshooter/shots.js';
 import { playTone, playNoise } from '../../audio/sfx.js';
 import { birdGeos } from './units.js';
-import { G, rr } from './state.js';
+import { G, rr, tally } from './state.js';
 
 const DRONE_N    = 48;
 const SPEED      = 10;
 const TURN_AT    = 60;       // au-delà de cette distance après le passage, demi-tour
 const ALT        = [12, 17];
+// Vue de haut (l'arène) : plus bas et demi-tour plus tôt, sinon les formations passaient presque
+// tout leur temps hors de l'écran ; elles ne tirent qu'à portée de vue.
+// Ils passent aussi plus près de la caméra : réduits de TOP_SCALE pour rester à l'échelle des droïdes.
+const ALT_TOP = [6, 9], TURN_AT_TOP = 16, FIRE_RANGE_TOP = [6, 26], TOP_SCALE = 0.6;
 const FIRE_RANGE = [12, 48]; // sous la portée de verrouillage (50) : un drone qui tire peut être abattu
 const FIRE_EVERY = [1.4, 2.2];
 const CHARGE_T   = 0.45;
@@ -94,7 +98,7 @@ export function spawnFormation(shape, p, { shooterK = 0.35, origin = null, escor
   const col  = _bird ? (shape === 'gyre' ? BIRD_COLS.gyre : BIRD_COLS.other) : dart ? DART_COL : COLORS[_colIdx++ % COLORS.length];
   const a = Math.random() * Math.PI * 2;
   const start = origin ? origin.clone() : new THREE.Vector3(p.x - Math.sin(a) * 70, 0, p.z - Math.cos(a) * 70);
-  if (!origin) start.y = Math.max(G.H(start.x, start.z), G.waterY) + rr(...ALT);
+  if (!origin) start.y = Math.max(G.H(start.x, start.z), G.waterY) + rr(...(G.top ? ALT_TOP : ALT));
   const f = { shape, center: start, dir: new THREE.Vector3(p.x - start.x, 0, p.z - start.z).normalize(),
     t: 0, spin: 0, members: [], alt: start.y - Math.max(G.H(start.x, start.z), G.waterY), escort, diveT: rr(...GYRE_DIVE) };
   _slots(shape).forEach((slot, k) => {
@@ -104,7 +108,7 @@ export function spawnFormation(shape, p, { shooterK = 0.35, origin = null, escor
     Object.assign(d, { alive: true, form: f, slot, k, col, dart, diving: false, armed: false, hull: 1,
       value: dart || gyre ? 15 : 10, shooter: !dart && !gyre && Math.random() < shooterK, fireT: rr(...FIRE_EVERY), charge: 0,
       spinPh: Math.random() * 6, life: 0, dv: new THREE.Vector3(), escort, armT: 0, climb: 0 });
-    d.onKill = () => { G.killed++; };
+    d.onKill = () => { tally(d.kind); G.dropLoot?.(d.pos); };
     d.pos.copy(start); d.prev.copy(start);
     f.members.push(d);
     if (!_bird) { _wire.setColorAt(d.i, _col.setHex(col)); _halo.setColorAt(d.i, _col); }
@@ -116,6 +120,8 @@ export function spawnFormation(shape, p, { shooterK = 0.35, origin = null, escor
   _forms.push(f);
   return f.members.length;
 }
+
+function _inFireRange(dist) { const r = G.top ? FIRE_RANGE_TOP : FIRE_RANGE; return dist > r[0] && dist < r[1]; }
 
 export function airCount(escort = undefined) {
   let n = 0;
@@ -141,7 +147,7 @@ export function updateAir(dt, p) {
     f.t += dt; f.spin += dt * 1.2;
     if (f.shape === 'gyre') { _gyre(f, dt, p); continue; }
     _v.set(p.x - f.center.x, 0, p.z - f.center.z);
-    if (-_v.dot(f.dir) > TURN_AT) f.turning = true;
+    if (-_v.dot(f.dir) > (G.top ? TURN_AT_TOP : TURN_AT)) f.turning = true;
     if (f.turning) {
       f.dir.lerp(_v.normalize(), Math.min(1, dt * 0.9)).normalize();
       if (f.dir.dot(_v) > 0.95) f.turning = false;
@@ -153,7 +159,8 @@ export function updateAir(dt, p) {
     for (const d of f.members) {
       if (d.diving || d.climb > 0) continue;
       let [fw, side, up] = d.slot;
-      if (f.shape === 'ring') { const a = f.spin + d.k / 8 * Math.PI * 2; side = Math.cos(a) * 5; up = Math.sin(a) * 5; }
+      // L'anneau est vertical ; vu de haut, il se couche (on n'en verrait qu'un trait).
+      if (f.shape === 'ring') { const a = f.spin + d.k / 8 * Math.PI * 2; side = Math.cos(a) * 5; if (G.top) fw = Math.sin(a) * 5; else up = Math.sin(a) * 5; }
       if (f.shape === 'snake') side = Math.sin(f.t * 2 + d.k * 0.7) * 4;
       d.pos.copy(f.center).addScaledVector(f.dir, fw).addScaledVector(_right, side);
       d.pos.y += up;
@@ -181,16 +188,17 @@ export function updateAir(dt, p) {
         if ((d.charge -= dt) <= 0) fireBolt(d.pos, p, G.vel, d.col, null, false, BOLT_SPEED);
       } else if ((d.fireT -= dt) <= 0) {
         d.fireT = rr(...FIRE_EVERY);
-        if (dist > FIRE_RANGE[0] && dist < FIRE_RANGE[1]) d.charge = CHARGE_T;
+        if (_inFireRange(dist)) d.charge = CHARGE_T;
       }
     }
     const hot = d.charge > 0 || (d.dart && !d.diving && dist < DART_ARM + 15 && Math.floor(G.t * 10) % 2 === 0);
     _dummy.position.copy(d.pos);
     _dummy.rotation.set(G.t * 1.3 + d.spinPh, G.t * 0.9 + d.spinPh, 0);
-    _dummy.scale.setScalar(d.dart ? 0.8 : 1);
+    const sc = G.top ? TOP_SCALE : 1;
+    _dummy.scale.setScalar((d.dart ? 0.8 : 1) * sc);
     _dummy.updateMatrix();
     _wire.setMatrixAt(d.i, _dummy.matrix); _core.setMatrixAt(d.i, _dummy.matrix);
-    _dummy.scale.setScalar(d.shooter ? 1.5 : 1); _dummy.updateMatrix(); _halo.setMatrixAt(d.i, _dummy.matrix);
+    _dummy.scale.setScalar((d.shooter ? 1.5 : 1) * sc); _dummy.updateMatrix(); _halo.setMatrixAt(d.i, _dummy.matrix);
     _wire.setColorAt(d.i, hot ? _col.setHex(0xFFFFFF) : _col.setHex(d.col));
   }
   for (const m of [_wire, _core, _halo]) m.instanceMatrix.needsUpdate = true;
@@ -248,7 +256,7 @@ function _updateBirds(dt, p) {
         if ((d.charge -= dt) <= 0) fireBolt(d.pos, p, G.vel, d.col, null, false, BOLT_SPEED);
       } else if ((d.fireT -= dt) <= 0) {
         d.fireT = rr(...FIRE_EVERY);
-        if (dist > FIRE_RANGE[0] && dist < FIRE_RANGE[1]) d.charge = CHARGE_T;
+        if (_inFireRange(dist)) d.charge = CHARGE_T;
       }
     }
     // Orientation : le sens du déplacement ; ailes repliées en piqué, planées dans la gyre.

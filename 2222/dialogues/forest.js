@@ -84,4 +84,13 @@ export const DANCE = {
 
   feverOn:    'FIÈVRE !',
   feverOff:   'fièvre retombée',
+
+  // Tuto de la première danse : une consigne juste avant le premier pas de
+  // chaque type (k = nom de la touche, clavier ou manette)
+  tuto: [
+    k => `${k} quand la flèche jaune arrive dans le cercle, en bas`,
+    k => `${k} pour l'éclair vert`,
+    k => `${k} pour les ondes bleues`,
+  ],
+  tutoFever: 'Fièvre : enchaîne sans rater, les points doublent',
 };

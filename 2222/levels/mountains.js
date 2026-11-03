@@ -1,38 +1,179 @@
 import * as THREE from 'three';
-import { rand, randStream, rr, isFreeSpot, occupiedPositions, scene, terrainMesh_, lerp } from '../world.js';
+import { rand, randStream, rr, isFreeSpot, occupiedPositions, scene, terrainMesh_, lerp, registerExclusionZone, enableShadows } from '../world.js';
 import { makeTree } from '../objects.js';
 import { scatterGrass, scatterFerns, scatterRocks } from '../vegetation.js';
 import { dayTime, CYCLE } from '../sky.js';
 import { npcs, makeRedBall } from '../npc.js';
-import { addData, getData, unlockLevel, isSonarCollected, markSonarCollected } from '../idle.js';
+import { addData, unlockLevel, isSonarCollected, markSonarCollected } from '../idle.js';
+import { addCircleCollider } from '../collision.js';
 import { refreshPortalLocks } from '../portals.js';
 import { getLastMainLevel, currentLevel } from '../levelManager.js';
-import { save } from '../saveManager.js';
+import { save, isExplorationMode } from '../saveManager.js';
 import { triggerMonologue, clearAmbientPool } from '../monologue.js';
 import { initPhotoZone, disposePhotoZone, countInFrame, viewPitch } from '../minigames/photo.js';
 import { makeWanderingVicieux } from '../vicieux.js';
-import { getPlayer } from '../player.js';
+import { getPlayer, snapCamera } from '../player.js';
 import { makeMonolith, makeBuriedSphere, removeVestige } from '../vestiges.js';
 import { makeDirector } from '../director.js';
 import { makeJukebox } from '../jukebox.js';
+import { makeMecano } from '../mecano.js';
 import { startRain, stopRain } from '../rain.js';
+import { hasPermanentRain, RAIN_STOPPED } from '../calendar.js';
+import { setPendingMission, getIslandShooterRecord } from '../minigames/islandShooter/index.js';
+import { openRadioLobby } from '../minigames/islandShooter/lobby.js';
+import { queueStationSun } from '../cinematics/stationSun.js';
 import * as race from '../minigames/race.js';
-import { DIALOGUES, MONOLOGUES, VESTIGES, RELEVE } from '../dialogues.js';
+import { DIALOGUES, MONOLOGUES, VESTIGES, RELEVE, STATION } from '../dialogues.js';
 import { LV, storyNext } from '../levelIds.js';
 
-// Relevé terminé (panorama) → débloque le niveau suivant de l'histoire (STORY_ORDER).
+// Relevé terminé (panorama) → débloque le niveau suivant de l'histoire (STORY_ORDER), et la
+// sonde remarque la station dans les nuages : sa porte s'allume.
 function _onReleveComplete() {
   unlockLevel(storyNext(LV.MOUNTAINS));
   refreshPortalLocks(getLastMainLevel());
+  triggerMonologue(MONOLOGUES.l3_station, 'l3_station');
+  _refreshDoor();
+  _refreshElder();
   save(currentLevel);
 }
 
-// Vieillard : une fois le fantôme photographié, il le reconnaît (en boucle) à
-// la place de son histoire.
+// Vieillard : il raconte le Vicieux ; la porte de la station allumée, il parle de la pluie ; le
+// fantôme photographié, il le reconnaît ; la pluie arrêtée, il n'en revient pas. Les répliques
+// tournent en boucle.
 function _refreshElder() {
-  if (!_elderNPC || !isSonarCollected('releve:fantome')) return;
-  _elderNPC.lines = DIALOGUES.l3_vieillard_photo;
+  if (!_elderNPC) return;
+  const lines = isSonarCollected(RAIN_STOPPED) ? DIALOGUES.l3_vieillard_soleil
+    : isSonarCollected('releve:fantome') ? DIALOGUES.l3_vieillard_photo
+    : _doorActive() ? DIALOGUES.l3_vieillard_station : null;
+  if (!lines || _elderNPC.lines === lines) return;
+  _elderNPC.lines = lines;
   _elderNPC.lineIndex = 0;
+}
+
+// ── STATION MÉTÉO — Pluie infinie (mission 7 du mode de tir) ──────────────────
+// La tour qui ensemence les nuages de spores depuis la sécheresse : c'est elle qui fait pleuvoir
+// sur Madère. Sa porte s'allume au cliché panorama du relevé (en exploration : tout de suite) et
+// ouvre un panneau façon lobby de la radio, une seule tuile ; la mission se joue à l'intérieur
+// (levels/station.js) et on ressort ici au bilan. Première victoire : cinématique, la pluie
+// s'arrête pour de bon (RAIN_STOPPED), le Parapluie apparaît chez le mécano.
+const STATION_MISSION = 7;
+const TOWER_H = 40, SHAFT_R = 4.4;
+const _doorActive = () => isSonarCollected('releve:panorama') || isExplorationMode();
+
+// Le pied de la tour : sur les hauteurs (là où il ne pousse pas d'arbre), le plus plat possible,
+// loin des arbres, des vestiges et du vieillard. Balayage fixe, sans tirage : la graine du niveau
+// ne bouge pas.
+function _stationSpot() {
+  let best = null;
+  for (let r = 22; r <= 42; r += 2) for (let k = 0; k < 36; k++) {
+    const a = k / 36 * Math.PI * 2, x = Math.sin(a) * r, z = Math.cos(a) * r;
+    if (!isFreeSpot(x, z, 9) || Math.hypot(x - 18, z - 12) < 10) continue;
+    if (_treeObjects.some(o => Math.hypot(o.position.x - x, o.position.z - z) < 7)) continue;
+    let lo = Infinity, hi = -Infinity;
+    for (let j = 0; j < 12; j++) {
+      const h = H3(x + Math.sin(j / 12 * Math.PI * 2) * 6, z + Math.cos(j / 12 * Math.PI * 2) * 6);
+      lo = Math.min(lo, h); hi = Math.max(hi, h);
+    }
+    const score = Math.min(lo, 4) - 2 * (hi - lo);
+    if (!best || score > best.score) best = { x, z, y: lo, score };
+  }
+  return best ?? { x: 0, z: -30, y: H3(0, -30) };
+}
+
+// Tour usée, bandes de rouille, quelques fenêtres allumées ; au sommet, la turbine du Cœur (même
+// dessin que le boss) prise dans un col de nuages. done : la station est arrêtée (plus de nuages,
+// turbine immobile, hublot éteint). La porte regarde le centre de l'île.
+function _buildStation(spot, done) {
+  const g = new THREE.Group(), lam = c => new THREE.MeshLambertMaterial({ color: c, flatShading: true });
+  const add = (geo, mat, x = 0, y = 0, z = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); g.add(m); return m; };
+  add(new THREE.CylinderGeometry(6, 6.6, 2.4, 24), lam(0x7A7F86), 0, -0.95, 0);
+  add(new THREE.CylinderGeometry(3.3, SHAFT_R, TOWER_H, 24), lam(0x6E7E8C), 0, TOWER_H / 2, 0);
+  for (let k = 1; k <= 5; k++) {
+    const y = k * TOWER_H / 6, r = SHAFT_R - (SHAFT_R - 3.3) * y / TOWER_H;
+    add(new THREE.TorusGeometry(r + 0.05, 0.22, 6, 32), lam(k % 2 ? 0x9A5530 : 0x56657A), 0, y, 0).rotation.x = Math.PI / 2;
+  }
+  const lit = new THREE.MeshBasicMaterial({ color: 0xFFE14A });
+  for (const [y, a] of [[9, 0.3], [15, -0.5], [22, 0.9], [28, 0.1], [33, -0.8]]) {
+    const r = SHAFT_R - (SHAFT_R - 3.3) * y / TOWER_H + 0.02;
+    add(new THREE.BoxGeometry(0.7, 1.1, 0.1), lit, Math.sin(a) * r, y, Math.cos(a) * r).rotation.y = a;
+  }
+  const top = TOWER_H;
+  add(new THREE.CylinderGeometry(4.6, 3.6, 3, 24), lam(0x56657A), 0, top + 1.5, 0);
+  const glass = add(new THREE.CylinderGeometry(4.2, 4.2, 1.8, 32, 1, true), new THREE.MeshBasicMaterial({ color: done ? 0x3A4250 : 0x8FE3FF, side: THREE.DoubleSide }), 0, top + 3.9, 0);
+  add(new THREE.CylinderGeometry(4.4, 4.4, 1.2, 24), lam(0x56657A), 0, top + 5.4, 0);
+  add(new THREE.TorusGeometry(4.1, 0.3, 8, 32), lam(0x8E96A3), 0, top + 6.1, 0).rotation.x = Math.PI / 2;
+  const blades = new THREE.Group(); blades.position.y = top + 6.1; g.add(blades);
+  for (let k = 0; k < 9; k++) {
+    const b = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.1, 3.4), lam(0x8E96A3));
+    const a = k / 9 * Math.PI * 2;
+    b.position.set(Math.sin(a) * 1.9, 0, Math.cos(a) * 1.9); b.rotation.set(0.35, a, 0); blades.add(b);
+  }
+  // Col de nuages autour du sommet : la tour « dans les nuages » ; ils s'écartent à la première victoire.
+  const puffs = [];
+  if (!done) for (let k = 0; k < 11; k++) {
+    const a = k / 11 * Math.PI * 2 + (k % 2) * 0.3, r = 6 + (k % 3) * 2.2, y = top - 4 + (k % 4) * 2.6;
+    const m = add(new THREE.IcosahedronGeometry(4 + (k % 3) * 1.6, 1), new THREE.MeshLambertMaterial({ color: 0xC4CAD6, transparent: true, opacity: 0.88, flatShading: true }),
+      Math.sin(a) * r, y, Math.cos(a) * r);
+    m.scale.y = 0.6;
+    puffs.push({ m, a, r, y });
+  }
+  // Porte : face au centre de l'île, voyant au-dessus (rouge éteint tant qu'elle est fermée).
+  const yaw = Math.atan2(-spot.x, -spot.z);
+  const door = new THREE.Group(); door.position.set(Math.sin(yaw) * (SHAFT_R - 0.15), 0, Math.cos(yaw) * (SHAFT_R - 0.15)); door.rotation.y = yaw; g.add(door);
+  const part = (geo, mat, y, z = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(0, y, z); door.add(m); return m; };
+  part(new THREE.BoxGeometry(3.4, 4.4, 0.7), lam(0x2C3340), 2.2);
+  part(new THREE.BoxGeometry(2.5, 3.5, 0.2), lam(0x3E4A5C), 1.75, 0.3);
+  part(new THREE.BoxGeometry(2.5, 0.12, 0.05), lam(0xF0BE2C), 2.6, 0.42);
+  const lamp = part(new THREE.SphereGeometry(0.32, 14, 10), new THREE.MeshBasicMaterial({ color: 0x5A2A2A }), 4.75, 0.25);
+  g.position.set(spot.x, spot.y, spot.z);
+  enableShadows(g);
+  scene.add(g);
+  let spin = done ? 0 : 1;
+  const T = {
+    g, door, base: new THREE.Vector3(spot.x, spot.y, spot.z), height: TOWER_H + 6,
+    front: { x: spot.x + Math.sin(yaw) * (SHAFT_R + 3.2), z: spot.z + Math.cos(yaw) * (SHAFT_R + 3.2) }, yaw,
+    openClouds(u) {
+      spin = 1 - u;
+      glass.material.color.setHex(0x8FE3FF).lerp(new THREE.Color(0x3A4250), u);
+      for (const p of puffs) {
+        p.m.position.set(Math.sin(p.a) * p.r * (1 + u * 3), p.y + u * 6, Math.cos(p.a) * p.r * (1 + u * 3));
+        p.m.material.opacity = 0.88 * (1 - u);
+        p.m.visible = u < 1;
+      }
+    },
+    tick(dt, t, active) {
+      blades.rotation.y += dt * 3 * spin;
+      lamp.material.color.setHex(active ? (Math.sin(t * 4) > 0 ? 0x8FE3FF : 0x3A8AA8) : 0x5A2A2A);
+    },
+  };
+  return T;
+}
+
+function _refreshDoor() {
+  if (!_doorNPC) return;
+  _doorNPC.customOpen = _doorActive() ? _openStationLobby : null;
+}
+
+function _openStationLobby() {
+  openRadioLobby(id => { setPendingMission(id); window._loadLevel(LV.STATION); }, {
+    ids: [STATION_MISSION], isOpen: () => true, texts: STATION.lobby, portrait: false,
+  });
+}
+
+// Bilan de la mission refermé (levels/station.js) : retour devant la porte. Première victoire :
+// load() met en file la cinématique du soleil.
+export async function returnToStation() {
+  await window._loadLevel(LV.MOUNTAINS);
+  if (!_tower) return;
+  const { x, z } = _tower.front;
+  getPlayer().position.set(x, H3(x, z), z);
+  snapCamera(_tower.yaw);   // caméra côté vallée, la tour devant
+}
+
+function _stopRainForGood() {
+  markSonarCollected(RAIN_STOPPED);
+  _refreshElder();
+  save(currentLevel);
 }
 
 function _onShotVicieux() {
@@ -92,10 +233,12 @@ export const atmosphere = {
 let _terrainMesh    = null;
 let _origTerrainMat = null;
 let _director   = null;
+let _mecano = null;
 let _jukebox    = null;
 let _monolithNPC = null;
 let _sphereNPC   = null;
 let _redBallNPC  = null;
+let _tower = null, _doorNPC = null, _unregTower = null;
 let _peakY       = 0;
 let _elderNPC    = null;
 let _vicieux     = null;
@@ -117,7 +260,6 @@ let _matWhiteBody = null, _matBlackBody = null;
 let _matWhiteFace = null, _matBlackFace = null;
 let _matLeg = null, _matEyeS = null, _matEyeP = null, _matSmile = null;
 let _crossNPC = null, _crossSensor = null;
-let _crossRobbed = false;
 
 const _BIRD_COLS = [0xFF4422, 0xFFAA00, 0x44DDFF, 0xFF44AA, 0xAAFF44, 0xFF8833, 0xCC44FF, 0xFFFF44];
 
@@ -219,15 +361,10 @@ function _spawnFlocks() {
         const npc = {
           mesh: _crossSensor,
           name: 'Mouton loucheur',
+          hitR: 0.6,
           lines: DIALOGUES.l3_mouton_loucheur,
           lineIndex: 0,
           visible: true,
-        };
-        npc.onDialogueEnd = () => {
-          if (npc.lineIndex === 2 && !_crossRobbed) {
-            _crossRobbed = true;
-            addData(-Math.floor(getData() / 4));
-          }
         };
         _crossNPC = npc;
         npcs.push(npc);
@@ -380,29 +517,31 @@ export function load(_scene) {
   randStream('relief');
   _reseedTerrain();
   triggerMonologue(MONOLOGUES.l3_arrival, 'l3_arrival');
-  triggerMonologue(MONOLOGUES.l3_releve, 'l3_releve');
+  if (!isExplorationMode()) triggerMonologue(MONOLOGUES.l3_releve, 'l3_releve');
   _peakY = -Infinity;
   for (let x = -60; x <= 60; x += 2) for (let z = -60; z <= 60; z += 2) _peakY = Math.max(_peakY, H3(x, z));
-  randStream('vicieux');
-  _vicieux = makeWanderingVicieux(H3);
-  initPhotoZone({
-    heightFn: H3,
-    reward: 800,
-    update: (dt, lensOn) => _vicieux.update(dt, lensOn),
-    onShot: _onShotVicieux,
-    targets: [
-      { id: 'foret',    check: () => countInFrame(_treeObjects.map(o => o.position.clone().setY(o.position.y + 2)), 35) >= 4 },
-      { id: 'ciel',     check: () => viewPitch() > 0.25 && countInFrame(_birds.map(b => b.group.position), 60) >= 2 },
-      { id: 'troupeau', check: () => countInFrame(_moutonsFluos.map(m => new THREE.Vector3(m.x, H3(m.x, m.z) + 0.8, m.z)), 22) >= 3 },
-    ],
-    // N'importe quel cadrage, pourvu qu'on soit assez haut : 70 % de l'altitude du sommet.
-    final: {
-      id: 'panorama',
-      check:    () => getPlayer().position.y >= _peakY * 0.7,
-      progress: () => getPlayer().position.y / (_peakY * 0.7),
-    },
-    onComplete: _onReleveComplete,
-  });
+  if (!isExplorationMode()) { // pas de mission en exploration : ni Relevé ni Vicieux (visible seulement en mode photo)
+    randStream('vicieux');
+    _vicieux = makeWanderingVicieux(H3);
+    initPhotoZone({
+      heightFn: H3,
+      reward: 800,
+      update: (dt, lensOn) => _vicieux.update(dt, lensOn),
+      onShot: _onShotVicieux,
+      targets: [
+        { id: 'foret',    check: () => countInFrame(_treeObjects.map(o => o.position.clone().setY(o.position.y + 2)), 35) >= 4 },
+        { id: 'ciel',     check: () => viewPitch() > 0.25 && countInFrame(_birds.map(b => b.group.position), 60) >= 2 },
+        { id: 'troupeau', check: () => countInFrame(_moutonsFluos.map(m => new THREE.Vector3(m.x, H3(m.x, m.z) + 0.8, m.z)), 22) >= 3 },
+      ],
+      // N'importe quel cadrage, pourvu qu'on soit assez haut : 70 % de l'altitude du sommet.
+      final: {
+        id: 'panorama',
+        check:    () => getPlayer().position.y >= _peakY * 0.7,
+        progress: () => getPlayer().position.y / (_peakY * 0.7),
+      },
+      onComplete: _onReleveComplete,
+    });
+  }
   randStream('vestiges');
   _monolithNPC = makeMonolith(20, -22, H3, VESTIGES.l3_monolith);
   _sphereNPC   = makeBuriedSphere(-28, 15, H3, VESTIGES.l3_sphere);
@@ -483,6 +622,7 @@ export function load(_scene) {
     lines: DIALOGUES.l3_vieillard,
     lineIndex: 0,
     visible: true,
+    hitR: 0.55,
   };
   npcs.push(_elderNPC);
   _refreshElder();
@@ -510,10 +650,37 @@ export function load(_scene) {
     scene.add(group);
     _birds.push({ group, wingL, wingR });
   }
+  // La station météo, avant les PNJ placés au hasard : ils évitent son pied.
+  const spot = _stationSpot();
+  _tower = _buildStation(spot, isSonarCollected(RAIN_STOPPED));
+  _unregTower = registerExclusionZone(spot.x, spot.z, 9);
+  addCircleCollider(spot.x, spot.z, SHAFT_R + 0.3, Infinity, _tower.g);
+  // La porte est dans le groupe de la tour : le PNJ a son propre repère, en coordonnées du monde.
+  const doorAt = new THREE.Object3D();
+  _tower.door.getWorldPosition(doorAt.position);
+  scene.add(doorAt);
+  _doorNPC = { mesh: doorAt, name: STATION.doorName, lines: STATION.doorLocked, lineIndex: 0, visible: true };
+  npcs.push(_doorNPC);
+  _refreshDoor();
+  _refreshElder();
+  // Gagnée mais la pluie pas encore arrêtée : la cinématique (une seule fois ; déjà vue, interrompue
+  // par un rechargement, on arrête la pluie directement).
+  if (getIslandShooterRecord(STATION_MISSION)?.won && !isSonarCollected(RAIN_STOPPED)) {
+    if (isSonarCollected('cine:station-sun')) _stopRainForGood();
+    else queueStationSun(_tower, MONOLOGUES.l3_soleil, _stopRainForGood);
+  }
+
   randStream('pnj');
   _director = makeDirector(4, { near: true }); // circuit Madère
   _jukebox  = makeJukebox(2, { far: true });
-  startRain();
+  randStream('mecano');
+  _mecano   = makeMecano();
+  if (hasPermanentRain(LV.MOUNTAINS)) startRain();
+}
+
+// main.js, chaque frame à Madère : la turbine de la station et le voyant de sa porte.
+export function animateStation(dt, now) {
+  _tower?.tick(dt, now, _doorActive());
 }
 
 // ── ANIMATE BIRDS ─────────────────────────────────────────────────────────────
@@ -702,9 +869,11 @@ export function unload(_scene) {
     _crossNPC = null;
   }
   if (_crossSensor) { scene.remove(_crossSensor); _crossSensor = null; }
-  _crossRobbed = false;
   removeVestige(_monolithNPC); _monolithNPC = null;
   removeVestige(_sphereNPC);   _sphereNPC   = null;
+  if (_tower) { disposeGroup(_tower.g); _tower = null; }
+  _unregTower?.(); _unregTower = null;
+  if (_doorNPC) { scene.remove(_doorNPC.mesh); _doorNPC = null; }   // npcs vidé par levelManager
 
   _treeObjects.length = 0;
   _rocksMesh          = null;
@@ -714,6 +883,7 @@ export function unload(_scene) {
 
   if (_director) { _director.dispose(); _director = null; }
   if (_jukebox)  { _jukebox.dispose();  _jukebox  = null; }
+  if (_mecano)   { _mecano.dispose();   _mecano   = null; }
   occupiedPositions.length = 0;
 }
 

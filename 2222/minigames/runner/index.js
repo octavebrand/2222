@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { scene, camera, terrainMesh_, setWireframe, currentAtmosphere } from '../../world.js';
 import { getPlayer } from '../../player.js';
-import { upgrades, addDataFlat, getMultiplicateur, getTransmissionCount } from '../../idle.js';
+import { upgrades, addDataFlat } from '../../idle.js';
+import { addMaterial } from '../../inventory.js';
 import { triggerMonologue } from '../../monologue.js';
 import { MONOLOGUES } from '../../dialogues.js';
 import { setPortalsBlocked, setPortalsVisible } from '../../portals.js';
@@ -40,8 +41,8 @@ export const atmosphere = { fogColor: 0x050508, fogNear: 14, fogFar: 48 };
 export function heightFn() { return 0; }
 export function swapTrees() {}
 
-const BASE_DATA_RATE = 5000;   // gain d'une course pile au niveau du par, sans upgrade
-const RATE_PER_TX    = 0.35;   // +35% de gain par transmission déjà faite (plafonnées à 10)
+const BASE_DATA_RATE = 5000;   // gain d'une course pile au niveau du par
+const CARBONE_PER_PAR = 6;
 const PERF_CAP       = 2.0;    // borne haute de la performance normalisée
 const DUR_GRACE      = 3;      // délai max d'attente du décodage audio avant de retomber sur le repli
 // Mode tir : les quatre rivaux sont des « as » ennemis. Ils tiennent la route
@@ -609,14 +610,13 @@ function _endRace(abandon = false) {
   if (newScore || newBestLap) playSfx('run-record');
   // En mode tir la série est déjà comptée dans chaque touche : pas de second multiplicateur.
   const mult = (_sporeMode || _shootMode) ? 1 : _getComboMultiplier(_comboCount);
-  // Indexé sur la progression réelle (upgrade + transmissions), jamais sur la
-  // fortune : un gain proportionnel au stock se réalimente lui-même sans fin.
-  const rate = BASE_DATA_RATE * Math.pow(1.5, upgrades.dataRateLevel)
-                              * (1 + RATE_PER_TX * getTransmissionCount());
-  // Gain direct en data : la course ne passe pas par la jauge de signal, sinon
-  // le plafond de jauge écrête le gain et toute performance se vaut une fois riche.
-  const gain = Math.round(perf * mult * rate * getMultiplicateur());
+  // Jamais indexé sur la fortune ni sur les transmissions (ECONOMIE.md). Gain direct en
+  // data : la course ne passe pas par la jauge de signal, que seul le sonar remplit.
+  const gain = Math.round(perf * mult * BASE_DATA_RATE);
   addDataFlat(gain);
+  // Carbone pour le mécano (ECONOMIE.md, phase 4) : 6 au par, 12 au plafond de performance.
+  const carbone = Math.round(perf * CARBONE_PER_PAR);
+  if (carbone > 0) addMaterial('carbone', carbone);
   triggerMonologue(MONOLOGUES.runner_perf);
 
   if (_sporeMode) {
@@ -626,7 +626,7 @@ function _endRace(abandon = false) {
       keep: keepAllowance(rank, perf), perf, gain, newScore,
     }, () => { isRaceOver = true; });
   } else {
-    showRaceResult({ laps, bestLap: _bestLap, perf, newScore, newBestLap, gain, mult,
+    showRaceResult({ laps, bestLap: _bestLap, perf, newScore, newBestLap, gain, mult, carbone,
                      time: timeTrial ? score : null, endLaps: _endLaps,
                      points: _shootMode ? score : null,
                      title: outcome === 'victory' ? 'V I C T O I R E' : outcome === 'defeat' ? 'D É T R U I T' : undefined,

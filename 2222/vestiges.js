@@ -125,7 +125,7 @@ export function makeMonolith(x, z, heightFn, text) {
 
   const npc = {
     mesh: g, name: 'monolithe antique', lines: [text], lineIndex: 0,
-    type: 'immobile', visible: true,
+    type: 'immobile', visible: true, hitR: 0.7,
     gameModule: null, raceState: null, fogState: null, pacteState: null,
   };
   npc.onDialogueEnd = () => {};
@@ -226,7 +226,7 @@ export function makeBuriedSphere(x, z, heightFn, text) {
 
   const npc = {
     mesh: g, name: 'capsule antique', lines: [text], lineIndex: 0,
-    type: 'immobile', visible: true,
+    type: 'immobile', visible: true, hitR: 0.9,
     gameModule: null, raceState: null, fogState: null, pacteState: null,
   };
   npc.onDialogueEnd = () => {};

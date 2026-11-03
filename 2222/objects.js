@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { scene, rand, rr, rp, mat, enableShadows, occupiedPositions, registerStairway } from './world.js';
+import { addCircleCollider } from './collision.js';
 
 function putA(obj, x, z, dy, hFn) {
   obj.position.set(x, hFn(x, z) + (dy || 0), z);
@@ -8,11 +9,16 @@ function putA(obj, x, z, dy, hFn) {
 }
 
 // ── DOUANIER ROUSSEAU TREES ───────────────────────────────────────────────────
-export function makeTree(x, z, heightFn) {
+// pal : feuillage { blob, leaf } (paysages de la forêt tirés d'une graine) ; vert par défaut.
+export const TREE_GREEN = {
+  blob: [0x2A6B20, 0x1E5A18, 0x3A7A28, 0x285A1A, 0x4A8A30, 0x1A4D14, 0x336622],
+  leaf: [0x3A8A20, 0x2A7018, 0x4A9A28, 0x228830, 0x5AAA30],
+};
+export function makeTree(x, z, heightFn, pal = TREE_GREEN) {
   const g   = new THREE.Group();
   const tH  = rr(4, 10);
   const tR  = rr(.18, .40);
-  const col = rp([0x2A6B20, 0x1E5A18, 0x3A7A28, 0x285A1A, 0x4A8A30, 0x1A4D14, 0x336622]);
+  const col = rp(pal.blob);
 
   const trunk = new THREE.Mesh(new THREE.CylinderGeometry(tR * .65, tR * 1.15, tH, 7), mat(0x5A3A18));
   trunk.position.y = tH * .5;
@@ -37,7 +43,7 @@ export function makeTree(x, z, heightFn) {
     const lr   = rr(.9, 2.4);
     const leaf = new THREE.Mesh(
       new THREE.CircleGeometry(lr, 5),
-      new THREE.MeshPhongMaterial({ color: rp([0x3A8A20, 0x2A7018, 0x4A9A28, 0x228830, 0x5AAA30]),
+      new THREE.MeshPhongMaterial({ color: rp(pal.leaf),
         side: THREE.DoubleSide, flatShading: true })
     );
     const angle = (i / leafCount) * Math.PI * 2;
@@ -52,6 +58,7 @@ export function makeTree(x, z, heightFn) {
 
   putA(g, x, z, 0, heightFn);
   enableShadows(g);
+  addCircleCollider(x, z, tR, g.position.y + tH, g);
   return g;
 }
 
@@ -92,6 +99,7 @@ export function makeColumn(x, z, heightFn) {
   g.rotation.y = rand() * Math.PI * 2;
   putA(g, x, z, 0, heightFn);
   enableShadows(g);
+  addCircleCollider(x, z, broken ? r : r * 1.2, g.position.y + realH, g);
   return g;
 }
 
@@ -139,6 +147,7 @@ export function makeTemple(cx, cz, heightFn) {
   const colH    = rr(5, 9);
   const colR    = rr(.28, .48);
   const stoneMat = () => mat(rp([0xD8D0C0, 0xC8C0B0, 0xDDD5C5, 0xC5BDB0]));
+  const shafts   = [];
 
   for (let s = 0; s < 3; s++) {
     const sw   = (cols * spacing * .5 + .8) + s * .35;
@@ -163,6 +172,7 @@ export function makeTemple(cx, cz, heightFn) {
       const shaft = new THREE.Mesh(new THREE.CylinderGeometry(colR * .88, colR, h, 8), stoneMat());
       shaft.position.set(px, baseY + h * .5, pz);
       g.add(shaft);
+      shafts.push({ px, pz, h });
       if (!broken) {
         const cap = new THREE.Mesh(new THREE.CylinderGeometry(colR * 1.3, colR * 1.05, colR * .5, 8), stoneMat());
         cap.position.set(px, baseY + h + colR * .22, pz);
@@ -205,6 +215,16 @@ export function makeTemple(cx, cz, heightFn) {
   g.position.set(cx, heightFn(cx, cz), cz);
   scene.add(g);
   enableShadows(g);
+  // Fûts debout seulement : les fûts couchés et les débris se franchissent.
+  const c = Math.cos(g.rotation.y), s = Math.sin(g.rotation.y);
+  for (const { px, pz, h } of shafts)
+    addCircleCollider(cx + px * c + pz * s, cz - px * s + pz * c, colR, g.position.y + baseY + h, g);
+  // Socle praticable : la dalle du dessus (la plus large, dessus à .55) est un ovale, les escaliers
+  // ne connaissent que des rectangles → trois rectangles inscrits (en long, en large, carré).
+  // stairHeightAt déborde de .4 de chaque côté : retiré ici pour ne pas flotter hors de la dalle.
+  const A = (cols * spacing * .5 + 1.5) * .85, B = (rows * spacing * .5 + 1.5) * .85;
+  for (const [fa, fb] of [[.92, .38], [.38, .92], [.72, .69]])
+    registerStairway(cx, cz, g.rotation.y, 2 * (fa * A - .4), 2 * (fb * B - .4), .55, 1, g.position.y, g);
   return g;
 }
 
@@ -313,7 +333,7 @@ export function makeStairway(x, z, heightFn) {
   g.rotation.y = rotY;
   g.rotation.x = rr(-.05, .05);
   putA(g, x, z, 0, heightFn);
-  registerStairway(x, z, rotY, sw, sd, sh, steps, heightFn(x, z));
+  registerStairway(x, z, rotY, sw, sd, sh, steps, heightFn(x, z), g);
   return g;
 }
 

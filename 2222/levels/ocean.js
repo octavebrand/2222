@@ -2,21 +2,27 @@ import * as THREE from 'three';
 import { rr, isFreeSpot, occupiedPositions, scene, terrainMesh_, _dummy, registerExclusionZone } from '../world.js';
 import { dayTime, CYCLE } from '../sky.js';
 import { makeTemple, makeStairway } from '../objects.js';
-import { makeSeaCreature, makeSporeWisp, makeRedBall } from '../npc.js';
+import { makeSeaCreature, makeSporeWisp, makeRedBall, npcs, closeDialogue } from '../npc.js';
 import * as pacte  from '../minigames/pacte.js';
 import * as race   from '../minigames/race.js';
-import { initSpores, disposeSpores, FIELD_CX, FIELD_CZ, FIELD_R } from '../minigames/spores.js';
+import { initSpores, disposeSpores, setSporesHidden, FIELD_CX, FIELD_CZ, FIELD_R } from '../minigames/spores.js';
 import { triggerMonologue, clearAmbientPool } from '../monologue.js';
 import { initSonar, disposeSonar, addSonarTextNodes } from '../minigames/sonar.js';
-import { makeBuriedSphere, removeVestige } from '../vestiges.js';
+import { makeBuriedSphere, makeMonolith, removeVestige, readStele, setSteleHidden } from '../vestiges.js';
 import { makeDirector } from '../director.js';
 import { makeJukebox } from '../jukebox.js';
+import { makeMecano } from '../mecano.js';
 import { scatterRocks, scatterGrass,
          scatterAmphoras, scatterFilaments,
          scatterSeaweed, scatterBubbles, scatterPlankton } from '../vegetation.js';
 import { MONOLOGUES, VESTIGES, SONAR_NODES, SONAR_FIXED, SONAR_COMPLETION } from '../dialogues.js';
 import { unlockLevel, isPrologueOver, endPrologue } from '../idle.js';
-import { playPowerLoss } from '../powerLoss.js';
+import { queueOceanDive } from '../cinematics/oceanDive.js';
+import { queueOceanMonolith } from '../cinematics/monolithOcean.js';
+import { isCinematicQueued } from '../cinematics/index.js';
+import { setPlayerFrozen } from '../player.js';
+import { findWreckSpot, placeWreck } from '../wreck.js';
+import { clearColliders, addCircleCollider } from '../collision.js';
 import { refreshPortalLocks } from '../portals.js';
 import { getLastMainLevel, currentLevel } from '../levelManager.js';
 import { save } from '../saveManager.js';
@@ -42,6 +48,10 @@ function slope4(x, z) {
   const dz = (H4(x, z+e) - H4(x, z-e)) / (2*e);
   return Math.min(1, Math.sqrt(dx*dx + dz*dz) * 0.6);
 }
+
+// Les portails gardent leur position de départ (tirée une fois pour tous les niveaux, sans connaître celui-ci) :
+// qu'aucun ne tombe près de l'épave ni dans le couloir de vue de la stèle, où se tourne le flash du passé.
+export function portalAllowed(x, z) { return !_wreck || !_wreck.tooClose(x, z); }
 
 export const atmosphere = {
   fogColor:     0x0A0A1A,
@@ -69,8 +79,11 @@ const _medusaData       = [];
 const _ambientLights    = [];
 let _seaCreatureNPC     = null;
 let _director           = null;
+let _mecano = null;
 let _jukebox            = null;
 let _sphereNPC          = null;
+let _monolithNPC        = null;
+let _wreck              = null;
 let _sporeWispNPC       = null;
 let _redBallNPC         = null;
 
@@ -116,6 +129,7 @@ function makeBrokenColumn(x, z) {
   }
   g.rotation.y = Math.random()*Math.PI*2;
   putL(g, x, z, 0);
+  addCircleCollider(x, z, r, g.position.y + realH, g);
   return g;
 }
 
@@ -147,6 +161,8 @@ function makeArch(cx, cz) {
   g.rotation.y = Math.random()*Math.PI*2;
   g.position.set(cx, H4(cx, cz), cz);
   scene.add(g);
+  const c = Math.cos(g.rotation.y), s = Math.sin(g.rotation.y);
+  for (const ox of [-spacing/2, spacing/2]) addCircleCollider(cx + ox * c, cz - ox * s, r, g.position.y + h, g);
   return g;
 }
 
@@ -165,6 +181,7 @@ function makeBuriedColumn(x, z) {
   g.add(top);
   g.rotation.y = Math.random() * Math.PI * 2;
   putL(g, x, z, 0);
+  addCircleCollider(x, z, r, g.position.y + visH, g);
   return g;
 }
 
@@ -247,11 +264,38 @@ function buildTerrain() {
   return mesh;
 }
 
+// Flash du passé (monolithe) : la mer s'était retirée, le fond était à sec. Plus de vie marine,
+// sable à la place du fond sombre ; les ruines, elles, étaient déjà là. Lumières mises à 0 sans
+// être retirées (en changer le nombre recompilerait tous les shaders).
+function _setPast(on) {
+  for (const m of [_grassMesh, _seaweedResult?.mesh, _bubblesResult?.mesh, _planktonResult?.points,
+                   _medusaBodyMesh, _medusaTentacleMesh, ..._filamentMeshes]) if (m) m.visible = !on;
+  if (_terrainMesh) _terrainMesh.material.color.setRGB(...(on ? [4.2, 3.4, 2.1] : [1, 1, 1]));
+  for (const pl of _ambientLights) {
+    if (on) { pl.userData.pastI = pl.intensity; pl.intensity = 0; }
+    else if (pl.userData.pastI !== undefined) { pl.intensity = pl.userData.pastI; delete pl.userData.pastI; }
+  }
+  for (const n of npcs) {
+    if (n === _monolithNPC) continue;
+    n.mesh.traverse(c => {
+      if (c.isLight) {
+        if (on) { c.userData.pastI = c.intensity; c.intensity = 0; }
+        else if (c.userData.pastI !== undefined) { c.intensity = c.userData.pastI; delete c.userData.pastI; }
+      } else if (c.isMesh || c.isPoints || c.isSprite || c.isLine) c.visible = !on;
+    });
+  }
+  if (_wreck) _wreck.group.visible = !on;
+  setSporesHidden(on);
+  setSteleHidden(_monolithNPC, on);
+}
+
 // ── LOAD ──────────────────────────────────────────────────────────────────────
 export function load(_scene) {
   if (!isPrologueOver()) {
+    // La perte est appliquée ici, avant la plongée : elle doit être dans la save écrite à la fin
+    // de loadLevel même si le joueur quitte pendant la cinématique.
     endPrologue();
-    playPowerLoss(() => triggerMonologue(MONOLOGUES.l4_arrival, 'l4_arrival'));
+    queueOceanDive();
   } else {
     triggerMonologue(MONOLOGUES.l4_arrival, 'l4_arrival');
   }
@@ -271,6 +315,20 @@ export function load(_scene) {
   });
   addSonarTextNodes(SONAR_NODES.ocean);
   _sphereNPC = makeBuriedSphere(-12, 18, H4, VESTIGES.l4_sphere);
+  _monolithNPC = makeMonolith(28, -18, H4, VESTIGES.l4_monolith);
+  // Chaque lecture : flash du passé, une fois la stèle refermée (même mécanique que la forêt).
+  _monolithNPC.customOpen = () => {
+    readStele(_monolithNPC);
+    setPlayerFrozen(true);
+    queueOceanMonolith({ monolith: _monolithNPC.mesh, setPast: _setPast, wreck: _wreck });
+    setTimeout(closeDialogue, VESTIGES.l4_monolith.length * 38 + 1200);
+  };
+  // L'épave d'un chalutier, posée tôt : son emplacement est réservé avant le semis du décor.
+  // Le flash du passé de la stèle la montre neuve, au même endroit.
+  const mp = _monolithNPC.mesh.position;
+  // Les deux PNJ posés à coordonnées fixes plus bas : ils ne passent pas par isFreeSpot, l'épave doit les éviter.
+  occupiedPositions.push({ x: -30, z: -24 }, { x: 8, z: -6 });
+  _wreck = placeWreck(findWreckSpot(mp, new THREE.Vector3(mp.x, 0, mp.z).normalize(), H4), H4, mp);
 
   let rbx, rbz;
   do { rbx = rr(-55, 55); rbz = rr(-55, 55); } while (!isFreeSpot(rbx, rbz, 8));
@@ -357,6 +415,7 @@ export function load(_scene) {
   _sporeWispNPC   = makeSporeWisp(8, -6);
   _director       = makeDirector(2, { near: true }); // Directeur — Circuit Océan
   _jukebox        = makeJukebox(1, { far: true });
+  _mecano         = makeMecano();
   initSpores(H4);
 
   // 5 lumières bioluminescentes — les point lights sont coûteuses, on limite
@@ -385,6 +444,9 @@ function disposeGroup(obj) {
 
 // ── UNLOAD ────────────────────────────────────────────────────────────────────
 export function unload(_scene) {
+  // Gelée à la lecture de la stèle, la sonde n'est dégelée que par la fin du flash : parti avant
+  // qu'il démarre, la file le jette et personne ne la libère.
+  if (isCinematicQueued('monolithe-ocean')) setPlayerFrozen(false);
   clearAmbientPool();
   disposeSonar();
   if (_unregFarm) { _unregFarm(); _unregFarm = null; }
@@ -443,6 +505,9 @@ export function unload(_scene) {
   }
 
   removeVestige(_sphereNPC); _sphereNPC = null;
+  removeVestige(_monolithNPC); _monolithNPC = null;
+  if (_wreck) { _wreck.dispose(); _wreck = null; }
+  clearColliders();
 
   if (_redBallNPC) {
     race.dispose(_redBallNPC);
@@ -458,6 +523,7 @@ export function unload(_scene) {
 
   if (_director) { _director.dispose(); _director = null; }
   if (_jukebox)  { _jukebox.dispose();  _jukebox  = null; }
+  if (_mecano)   { _mecano.dispose();   _mecano   = null; }
   occupiedPositions.length = 0;
 }
 

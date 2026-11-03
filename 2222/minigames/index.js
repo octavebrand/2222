@@ -4,11 +4,6 @@ export function fmtNumber(n) {
   return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
 }
 
-// 5% of current candies × (level+1) × (series+1)
-export function calcCandyReward(currentCandies, level, series) {
-  return Math.floor(currentCandies * 0.05 * (level + 1) * (series + 1));
-}
-
 // ── DYNAMIC HUD SLOTS ─────────────────────────────────────────────────────────
 // Each mini-game gets its own slot; multiple games can display simultaneously.
 

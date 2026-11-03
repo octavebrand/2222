@@ -1,4 +1,4 @@
-// Textes du niveau Antenne : transmissions T1-T10 et Observatoire (tower defense) — tout ce que le joueur lit ou entend ici.
+// Textes du niveau Antenne : transmissions T1-T10 et Veillée (tower defense) — tout ce que le joueur lit ou entend ici.
 // Assemblé par 2222/dialogues.js (les fichiers du jeu importent toujours depuis
 // dialogues.js : rien à toucher ailleurs quand on réécrit un texte).
 
@@ -109,9 +109,9 @@ export const TRANSMISSION_SCENES = [
   ]},
 ];
 
-// ── OBSERVATOIRE — tower defense de l'antenne, ex-"Veillée" (code : minigames/veillee/, nom joueur : Observatoire) ──
+// ── VEILLÉE — tower defense de l'antenne (code : minigames/veillee/). Renommée Observatoire un temps, redevenue Veillée le 28/10 : le nom Observatoire va au récepteur de matériaux stellaires (ECONOMIE.md) ──
 export const VEILLEE = {
-  menuTitle:    'Observatoire',
+  menuTitle:    'Veillée',
   menuSubtitle: signal => `signal disponible : ${signal}`,
   cardTowers:   'Tourelles',
 
@@ -124,7 +124,7 @@ export const VEILLEE = {
   rankPreview:  (waves, routes) => `${waves} vagues · ${routes} itinéraires`,
   rankStars:    stars => '★'.repeat(stars) + '☆'.repeat(3 - stars),
 
-  // Menu « Voies » (dans le menu de l'Observatoire) — déblocage permanent des
+  // Menu « Voies » (dans le menu de la Veillée) — déblocage permanent des
   // voies de tourelles en Fragments, gagnés uniquement en victoire.
   fragments:      n => `${n} fragment${n > 1 ? 's' : ''}`,
   cardBranches:   'voies',
@@ -171,7 +171,7 @@ export const VEILLEE = {
   cashflowOn:      s => `cashflow — tout rapporte double pendant ${s.toFixed(0)} s`,
 
   startPrompt:  '{espace} pour commencer',
-  quitHint:     'observatoire · {espace} maintenu pour la pause · {vitesse} vitesse · quitter ({tab})',
+  quitHint:     'veillée · {espace} maintenu pour la pause · {vitesse} vitesse · quitter ({tab})',
   speedOn:      s => s === 1 ? 'vitesse normale' : `vitesse ×${s}`,
   multiKill:    n => `onde de choc · ${n} abattus`,
   pausePrompt:  'pause',
@@ -179,7 +179,7 @@ export const VEILLEE = {
   // stars : 1..3 selon les PV restants ; fragments : la différence avec le
   // meilleur résultat déjà obtenu sur ce rang (0 si on ne l'a pas battu).
   // ── Écran de fin de partie ──
-  endWin:  'Observatoire tenu',
+  endWin:  'Veillée tenue',
   endLose: 'Signal perdu',
   endStarsCaption: (p3, p2) => `★★★ : au moins ${p3} % des PV · ★★ : ${p2} %`,
   endStats: { wave: 'vague atteinte', kills: 'ennemis abattus', hp: 'PV de la base', boss: 'boss abattus', signal: 'signal restant' },
@@ -200,7 +200,7 @@ export const VEILLEE = {
   intactBonus:  n => `base intacte · +${n} signal`,
   bossBarName:  (n, label) => n > 1 ? `${n} boss` : `${label} géant`,
   bossIncoming: name => `boss en approche — ${name} géant`,
-  lootFragment: n => `fragment ramassé (${n}) — versé si l'observatoire tient`,
+  lootFragment: n => `fragment ramassé (${n}) — versé si la veillée tient`,
   statusHud:    (signal, wave, waves, hp, hpMax) =>
                   `signal ${signal} — vague ${wave}/${waves} — base ${hp}/${hpMax}`,
 
@@ -287,4 +287,45 @@ export const VEILLEE = {
   sonarNothing:    'aucune route connue',
   lootSignal:      n => `+${n} signal`,
   lootData:        n => `+${n} data`,
+};
+
+// ── OBSERVATOIRE (observatory.js) ─────────────────────────────────────────────
+// Carte du ciel de l'antenne : on pointe la parabole vers un astre, sa réponse
+// arrive au bout d'un délai et donne un matériau stellaire. Noms des astres validés le 30/10.
+export const OBSERVATOIRE = {
+  card:       'Observatoire',
+  cardLocked: 'parabole à régler : voir le mécano',
+  title:      'Observatoire',
+  sub:        'carte du ciel',
+  sources: {
+    cyclope: 'Cyclope', diamant: 'Diamant', ophir: 'Ophir', phenix: 'Phénix', vesper: 'Vesper',
+    ys: 'Ys', poseidon: 'Poséidon', dormeuse: 'La Dormeuse', babylone: 'Babylone', abime: 'L\'Abîme',
+  },
+  rings:      ['portée', 'parabole I', 'parabole II', 'parabole III'],
+  delay:      'délai',
+  reachName:  ['sans parabole', 'Parabole I', 'Parabole II', 'Parabole III'],
+  outOfReach: need => `Hors de portée : il faut la ${need}.`,
+  aim:        'Pointer',
+  aimed:      'Pointée',
+  switchAim:  'Pointer ici',
+  switchNote: 'La réponse en cours sera perdue. Les réponses déjà reçues sont gardées.',
+  idle:       'La parabole balaie le ciel. Choisis un astre.',
+  aimedAt:    name => `parabole pointée vers ${name}`,
+  left:       t => `${t} restantes`,
+  full:       'pile pleine : la parabole attend',
+  pile:       'réponses en attente',
+  collect:    'Récupérer',
+  collected:  got => got.map(([n, mat]) => `+${n} ${mat}`).join(' · '),
+  tuneTitle:  name => `accroche · ${name}`,
+  tuneHint:   'Cale tes deux ondes sur celle de l\'astre, à l\'oreille et à l\'œil.',
+  knob:       ['onde 1', 'onde 2'],
+  lock:       'Accrocher',
+  cancel:     'Annuler',
+  tuneHelp:   '← → tourner · ↑ ↓ changer d\'onde · maj réglage fin · manette : les deux sticks · entrée accrocher · échap annuler',
+  back:       '← retour',
+  help:       '↑ ↓ choisir · entrée accrocher ou récupérer · E fermer',
+  arrived:    name => `Observatoire · réponse de ${name}`,
+  pileFull:   name => `Observatoire · ${name} : pile pleine`,
+  waiting:    n => `Observatoire · ${n} réponse${n > 1 ? 's' : ''} en attente`,
+  tabLine:    (name, t, n) => `Observatoire · ${name} · ${t}${n ? ` · ${n} en attente` : ''}`,
 };

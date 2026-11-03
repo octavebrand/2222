@@ -1,7 +1,8 @@
 import * as THREE from 'three';
-import { rr, isFreeSpot, occupiedPositions, scene, terrainMesh_, lerp, camera, renderer, _dummy } from '../world.js';
+import { rr, isFreeSpot, occupiedPositions, scene, terrainMesh_, lerp, camera, renderer, _dummy, registerExclusionZone } from '../world.js';
 import { makeTree, makeMedusa, makeSpiralPlant } from '../objects.js';
-import { npcs, makeRedBall, makeMollusk } from '../npc.js';
+import { npcs, makeRedBall, makeMollusk, closeDialogue } from '../npc.js';
+import { makeMonolith, removeVestige, readStele, setSteleHidden } from '../vestiges.js';
 import * as race from '../minigames/race.js';
 import { scatterPalms, scatterFerns, scatterFlowers, scatterRocks,
          scatterCorals, scatterAnemones, scatterSeaweed, scatterBubbles, scatterSeagrass,
@@ -12,20 +13,25 @@ import { CYCLE, dayTime, sun, ambLight, hemiLight, sunDisc, sunHalo, sunSpriteMa
 import { audioManager } from '../audio/AudioManager.js';
 import { makeDirector } from '../director.js';
 import { makeJukebox } from '../jukebox.js';
-import { getPlayer } from '../player.js';
-import { MONOLOGUES, RELEVE } from '../dialogues.js';
-import { unlockLevel, isSonarCollected } from '../idle.js';
+import { makeMecano } from '../mecano.js';
+import { getPlayer, setPlayerFrozen } from '../player.js';
+import { MONOLOGUES, RELEVE, VESTIGES } from '../dialogues.js';
+import { queueIslandMonolith } from '../cinematics/monolithIsland.js';
+import { isCinematicQueued } from '../cinematics/index.js';
+import { unlockLevel } from '../idle.js';
 import { refreshPortalLocks } from '../portals.js';
 import { getLastMainLevel, currentLevel } from '../levelManager.js';
-import { save } from '../saveManager.js';
+import { save, isExplorationMode } from '../saveManager.js';
 import { initPhotoZone, disposePhotoZone, inFrame, isPhotoUnlocked, grantCamera } from '../minigames/photo.js';
 import { playOpticModule, stopOpticModule } from '../minigames/opticModule.js';
 import { startIslandShooter, disposeIslandShooter, setPendingMission } from '../minigames/islandShooter/index.js';
 import { MISSIONS } from '../minigames/islandShooter/missions.js';
 import { playAbduction } from '../minigames/islandShooter/abduction.js';
 import { playTimeTravel } from '../minigames/islandShooter/timeTravel.js';
+import { playCartridge } from '../minigames/islandShooter/cartridge.js';
 import { LV, storyNext } from '../levelIds.js';
 import { makeRadio, disposeRadio } from '../minigames/islandShooter/radio.js';
+import { makeCapsuleMachine, disposeCapsuleMachine } from '../minigames/islandShooter/capsules.js';
 
 // Le cycle jour/nuit continue de tourner normalement (pas de lockDayTime) —
 // animateIsland() se contente de doper la lumière quand la phase courante
@@ -142,6 +148,11 @@ const WATER_LEVEL = 0.25; // doit rester synchro avec buildWater() ci-dessous
 // noyaient la caméra). θ = orientation caméra (cf. coordonnées de dev, main.js).
 export const spawnPoint  = { x: 32.8, z: 35.6 };
 export const spawnFacing = -2.79;
+// Rien d'aléatoire (arbres, palmiers, fougères, fleurs, rochers, PNJ, portails) à moins de 12 u
+// du spawn : un arbre pousse jusqu'à ~5 u de couronne, 12 u laissent une clairière lisible.
+export const spawnClearRadius = 12;
+// Pas de portail sur la plage : ils vont dans la jungle (même bande que les arbres).
+export const portalAllowed = inForestBand;
 
 export const atmosphere = {
   fogColor:     0x66CCDD,
@@ -155,6 +166,7 @@ export const atmosphere = {
 let _terrainMesh    = null;
 let _origTerrainMat = null;
 let _director       = null;
+let _mecano = null;
 let _jukebox        = null;
 let _redBallNPC     = null;
 let _molluskNPC     = null;
@@ -186,6 +198,13 @@ let _introTimer       = null;
 const _reefMaterials   = []; // [{ mat, baseOpacity }] — assombris hors de l'eau
 let _wasUnderwater    = false;
 let _baseFov          = null;
+let _steleNPC         = null; // stèle de la plage : son flash du passé (cinematics/monolithIsland.js)
+let _site             = null; // { x, z, hdg } où le flash pose le parc à containers
+let _siteZones        = [];
+let _radio            = null;
+let _machine          = null;
+let _pastNow          = false;
+const _pastCols       = {};
 
 // Rend une matière transparente et l'enregistre pour le fondu d'opacité
 // hors-de-l'eau (cf animateIsland) — la matière garde sa vraie couleur/texture,
@@ -353,6 +372,87 @@ function _moonT(phase) {
 }
 
 // ── LOAD ──────────────────────────────────────────────────────────────────────
+// ── STÈLE DE LA PLAGE ET FLASH DU PASSÉ (cinematics/monolithIsland.js) ────────
+// Un bout de rivage près du spawn : la stèle en retrait, le parc à containers du flash un peu plus
+// loin sur la côte, la mer derrière lui, rien en travers de la vue. Cherché avant le semis : les
+// palmiers évitent le couloir et le parc (zones d'exclusion). Le parc n'existe que dans le flash.
+// Dernier rayon de sable sec sur l'azimut a (la plage est une table basse, entre 0,2 et 1 u, qui s'étend jusqu'à ~100 u).
+const _shoreR = a => { for (let r = 125; r > 70; r--) if (H9(Math.cos(a) * r, Math.sin(a) * r) > 0.3) return r; return 0; };
+function _pickBeachSite() {
+  const a0 = Math.atan2(spawnPoint.z, spawnPoint.x);
+  for (let k = 0; k <= 14; k++) for (const sgn of k ? [1, -1] : [1]) for (const dir of [1, -1]) {
+    const a = a0 + sgn * k * 0.09, a2 = a + dir * 0.15, rs = _shoreR(a), rc = _shoreR(a2);
+    if (rs < 76 || rc < 76) continue;
+    const sx = Math.cos(a) * (rs - 13), sz = Math.sin(a) * (rs - 13), cx = Math.cos(a2) * (rc - 9), cz = Math.sin(a2) * (rc - 9);
+    const hS = H9(sx, sz), hC = H9(cx, cz);
+    if (hS < 0.4 || hS > 4 || hC < 0.4 || hC > 3 || !isFreeSpot(sx, sz, 5) || !isFreeSpot(cx, cz, 12)) continue;
+    const tx = -Math.sin(a2), tz = Math.cos(a2);
+    let lo = Infinity, hi = -Infinity;
+    for (const [al, ra] of [[0, 0], [7, 0], [-7, 0], [0, 5], [0, -5], [7, 5], [-7, -5]]) {
+      const y = H9(cx + tx * al + Math.cos(a2) * ra, cz + tz * al + Math.sin(a2) * ra);
+      lo = Math.min(lo, y); hi = Math.max(hi, y);
+    }
+    if (hi - lo > 1.4 || H9(cx + Math.cos(a2) * 27, cz + Math.sin(a2) * 27) > -0.3) continue;
+    let seen = true;
+    for (let f = 0.1; f < 0.9 && seen; f += 0.05) {
+      const y = (hS + 6) + (hC + 1.5 - hS - 6) * f;
+      if (H9(sx + (cx - sx) * f, sz + (cz - sz) * f) > y - 0.4) seen = false;
+    }
+    if (!seen) continue;
+    return { stele: { x: sx, z: sz }, site: { x: cx, z: cz, hdg: new THREE.Vector3(tx, 0, tz) } };
+  }
+  return null;
+}
+
+// Le monde du flash : peu de végétation, mer jaune-vert et opaque, terrain terni, vie marine, sources
+// de vie et PNJ masqués. Les couleurs du terrain et de l'eau sont réécrites dans leurs sommets (gardées
+// pour revenir) ; les semis d'instances sont éclaircis en baissant leur `count`.
+function _setPast(on) {
+  _pastNow = on;
+  for (const m of [..._palmMeshes, ..._fernsMeshes, ..._flowerMeshes]) {
+    m.userData.full ??= m.count;
+    m.count = on ? Math.floor(m.userData.full * 0.04) : m.userData.full;
+  }
+  _treeObjects.forEach((o, i) => { o.visible = !on || i % 14 === 0; });
+  for (const m of [..._coralMeshes, ..._anemoneMeshes, ..._medusas, ..._spiralPlants, _seaweedResult?.mesh, _seagrassResult?.mesh,
+                   _bubblesResult?.mesh, _planktonResult?.points, _fishResult?.bodyMesh, _fishResult?.tailMesh, _moonMesh,
+                   _radio?.mesh, _machine?.g]) if (m) m.visible = !on;
+  if (_waterMesh) {
+    const wc = _waterMesh.geometry.attributes.color, wp = _waterMesh.geometry.attributes.position;
+    _pastCols.water ??= wc.array.slice();
+    if (on) {
+      for (let i = 0; i < wc.count; i++) {
+        const t = Math.max(0, Math.min(1, (Math.hypot(wp.getX(i), wp.getZ(i)) - BEACH_R) / 70));
+        wc.setXYZ(i, lerp(0.62, 0.30, t), lerp(0.66, 0.36, t), lerp(0.14, 0.10, t));
+      }
+    } else wc.array.set(_pastCols.water);
+    wc.needsUpdate = true;
+    _waterMesh.material.opacity = on ? 0.9 : 0.52;
+  }
+  if (_terrainMesh) {
+    const tc = _terrainMesh.geometry.attributes.color;
+    _pastCols.terrain ??= tc.array.slice();
+    if (on) {
+      const o = _pastCols.terrain;
+      for (let i = 0; i < tc.count; i++) {
+        const r = o[i * 3], g = o[i * 3 + 1], b = o[i * 3 + 2], l = 0.3 * r + 0.59 * g + 0.11 * b;
+        tc.setXYZ(i, r + (l * 1.05 + 0.06 - r) * 0.8, g + (l * 0.92 + 0.05 - g) * 0.8, b + (l * 0.62 + 0.03 - b) * 0.8);
+      }
+    } else tc.array.set(_pastCols.terrain);
+    tc.needsUpdate = true;
+  }
+  for (const n of npcs) {
+    if (n === _steleNPC) continue;
+    n.mesh.traverse(c => {
+      if (c.isLight) {
+        if (on) { c.userData.pastI = c.intensity; c.intensity = 0; }
+        else if (c.userData.pastI !== undefined) { c.intensity = c.userData.pastI; delete c.userData.pastI; }
+      } else if (c.isMesh || c.isPoints || c.isSprite || c.isLine) c.visible = !on;
+    });
+  }
+  setSteleHidden(_steleNPC, on);
+}
+
 export function load(_scene) {
   triggerMonologue(MONOLOGUES.l9_ile, 'l9_ile');
   setSunAzimuthOffset(SUN_AZ_OFFSET);
@@ -382,6 +482,21 @@ export function load(_scene) {
   scene.add(_sunLP);
 
   occupiedPositions.push({ ...spawnPoint }); // ni sphère rouge ni mollusque sur le point d'apparition
+  const beach = _pickBeachSite();
+  if (beach) {
+    _site = beach.site;
+    _steleNPC = makeMonolith(beach.stele.x, beach.stele.z, H9, VESTIGES.l9_monolith);
+    // Chaque lecture : flash du passé, une fois la stèle refermée (même mécanique que la forêt et l'océan).
+    _steleNPC.customOpen = () => {
+      readStele(_steleNPC);
+      setPlayerFrozen(true);
+      queueIslandMonolith({ monolith: _steleNPC.mesh, site: _site, setPast: _setPast, waterY: WATER_LEVEL });
+      setTimeout(closeDialogue, VESTIGES.l9_monolith.length * 38 + 1200);
+    };
+    const sp = _steleNPC.mesh.position, len = Math.hypot(_site.x - sp.x, _site.z - sp.z);
+    _siteZones = [registerExclusionZone(_site.x, _site.z, 14)];
+    for (let s = 4; s < len - 6; s += 4) _siteZones.push(registerExclusionZone(sp.x + (_site.x - sp.x) * s / len, sp.z + (_site.z - sp.z) * s / len, 2.5));
+  }
   let treesPlaced = 0;
   for (let attempt = 0; attempt < 1600 && treesPlaced < 220; attempt++) {
     const x = rr(-BEACH_R + 2, BEACH_R - 2), z = rr(-BEACH_R + 2, BEACH_R - 2);
@@ -391,7 +506,7 @@ export function load(_scene) {
     treesPlaced++;
   }
 
-  _palmMeshes   = scatterPalms(190, H9, inBeachBand);
+  _palmMeshes   = scatterPalms(190, H9, (x, z) => inBeachBand(x, z) && isFreeSpot(x, z, 0));
   _fernsMeshes  = scatterFerns(700, H9, inJungleBand);
   _flowerMeshes = scatterFlowers(280, H9, inJungleBand);
   _rocksMesh    = scatterRocks(55, H9, (x, z) => H9(x, z) > -1);
@@ -457,6 +572,10 @@ export function load(_scene) {
   }
   _director = makeDirector(6, { near: true }); // circuit Lagon
   _jukebox  = makeJukebox(6, { far: true });
+  // Hors du sable mouillé et des rochers du volcan : la jungle seule (portalAllowed) n'a
+  // presque pas de replat pour le comptoir.
+  _mecano   = makeMecano({ cx: spawnPoint.x, cz: spawnPoint.z, minR: 14, maxR: 60,
+                           allowed: (x, z) => { const h = H9(x, z); return h >= 2.5 && h < ROCK_THRESHOLD; } });
 
   let rbx, rbz;
   do { rbx = rr(-BEACH_R + 2, BEACH_R - 2); rbz = rr(-BEACH_R + 2, BEACH_R - 2); }
@@ -471,6 +590,11 @@ export function load(_scene) {
   // Radio du mode de tir : près du rivage sud (retour du 17/10), dans l'axe de la vue de
   // départ (spawnFacing). Elle est masquée le temps d'une partie, comme le Directeur de course
   // (on le confondait avec les droïdes).
+  // Machine à capsules : place et cap choisis en jeu par l'utilisateur (29/10), près de la radio.
+  // Posée avant le tirage de la radio (sans graine sur l'île), sinon la radio pouvait tomber dessus.
+  const CAPS_X = -4.7, CAPS_Z = 83.2, CAPS_YAW = 2.33;
+  const machine = _machine = makeCapsuleMachine(CAPS_X, CAPS_Z, H9(CAPS_X, CAPS_Z) - 0.05, CAPS_YAW);
+  occupiedPositions.push({ x: CAPS_X, z: CAPS_Z });
   let rx = 0, rz = 88;
   for (let i = 0; i < 40; i++) {
     const x = rr(-8, 8), z = rr(84, 91), h = H9(x, z);
@@ -479,7 +603,7 @@ export function load(_scene) {
   _initReleve();
   // Première venue : la sonde se découvre un module optique (cinématique), une
   // fois le fondu d'arrivée passé et le joueur posé à son point d'apparition.
-  if (!isPhotoUnlocked()) {
+  if (!isPhotoUnlocked() && !isExplorationMode()) {
     _introTimer = setTimeout(() => {
       _introTimer = null;
       playOpticModule(() => { grantCamera(); save(currentLevel); });
@@ -488,12 +612,13 @@ export function load(_scene) {
 
   // Mission de l'arène : la soucoupe enlève le joueur, puis on charge l'arène (levels/arena.js),
   // qui lance la mission et nous ramène ici au bilan.
-  // Missions hors de l'île : la cinématique (soucoupe, voyage dans le temps) charge leur niveau.
-  const radio = makeRadio(rx, rz, H9, (mission, onClose) => {
+  // Missions hors de l'île : la cinématique (soucoupe, voyage dans le temps, cartouche) charge leur niveau.
+  const radio = _radio = makeRadio(rx, rz, H9, (mission, onClose) => {
     const level = MISSIONS[mission].level;
     if (level === 'arena') playAbduction(() => { setPendingMission(mission); window._loadLevel(LV.ARENA); });
     else if (level === 'glacier') playTimeTravel(() => { setPendingMission(mission); window._loadLevel(LV.GLACIER); });
-    else startIslandShooter({ heightFn: H9, waterY: WATER_LEVEL, mission, onClose, hide: [_director?.npc.mesh, radio.mesh] });
+    else if (level === 'dungeon') playCartridge(() => { setPendingMission(mission); window._loadLevel(LV.DUNGEON); });
+    else startIslandShooter({ heightFn: H9, waterY: WATER_LEVEL, mission, onClose, hide: [_director?.npc.mesh, radio.mesh, machine.g] });
   });
 }
 
@@ -611,6 +736,12 @@ function _initReleve() {
 // ── UNLOAD ────────────────────────────────────────────────────────────────────
 export function unload(_scene) {
   clearTimeout(_introTimer); _introTimer = null;
+  if (isCinematicQueued('monolithe-island')) setPlayerFrozen(false);
+  if (_pastNow) _setPast(false);
+  removeVestige(_steleNPC); _steleNPC = null;
+  _siteZones.forEach(u => u()); _siteZones = []; _site = null;
+  _radio = _machine = null;
+  for (const k of Object.keys(_pastCols)) delete _pastCols[k];
   stopOpticModule();
   disposePhotoZone();
   for (const o of [_ray?.g, _plant?.g]) {
@@ -622,6 +753,7 @@ export function unload(_scene) {
   clearAmbientPool();
   disposeIslandShooter();
   disposeRadio();
+  disposeCapsuleMachine();
   setSunAzimuthOffset(0);
 
   if (_origTerrainMat) {
@@ -674,6 +806,7 @@ export function unload(_scene) {
 
   if (_director) { _director.dispose(); _director = null; }
   if (_jukebox)  { _jukebox.dispose();  _jukebox  = null; }
+  if (_mecano)   { _mecano.dispose();   _mecano   = null; }
   if (_redBallNPC) {
     race.dispose(_redBallNPC);
     disposeGroup(_redBallNPC.mesh);
@@ -713,7 +846,7 @@ export function animateIsland() {
     _sunLP.quaternion.copy(camera.quaternion);
     _sunLP.material.color.copy(sunSpriteMat.color);
     _sunLP.material.opacity = sunSpriteMat.opacity;
-    _sunLP.visible = sunSpriteMat.opacity > 0.01;
+    _sunLP.visible = !_pastNow && sunSpriteMat.opacity > 0.01;
   }
 
   // Lune — visible seulement en pleine nuit, décrit un arc (repris de desert).

@@ -4,6 +4,7 @@ import { triggerMonologue, isMonologueShowing } from '../monologue.js';
 import { MONOLOGUES } from '../dialogues.js';
 import { addData, getGauge, getGaugeMax, markSonarCollected, isSonarCollected } from '../idle.js';
 import { audioManager } from '../audio/AudioManager.js';
+import { track as HARDCORE } from '../audio/cues/sonar-hardcore.js';
 
 // ── SON ───────────────────────────────────────────────────────────────────────
 let _audioCtx    = null;
@@ -24,6 +25,9 @@ const _hardcoreCache = new Map(); // url → AudioBuffer | null (null = fichier 
 let _hardcoreSrc  = null;
 let _hardcoreOn   = false; // séquence de spam en cours — reste vrai après la fin du morceau, jusqu'au relâchement
 let _hardcoreGain = null;
+let _hardcoreAt   = 0;    // currentTime du contexte au départ du morceau
+let _hardcoreBeats = null; // bpmBeats du fichier chargé — null si on n'a pas sa grille (fichier propre au niveau)
+let _onHardcore   = null; // (jouant) => … — un niveau y branche son danceMode
 let _pressTimes   = [];
 
 async function _loadPingSound(hardcoreSlug) {
@@ -39,8 +43,10 @@ async function _loadPingSound(hardcoreSlug) {
   } catch (_) {
     _pingBuffers = [];
   }
-  _hardcoreBuf = await _loadHardcore(`/audio/${hardcoreSlug}.mp3`)
-              ?? await _loadHardcore('/audio/sonar-hardcore.mp3');
+  let file = `/audio/${hardcoreSlug}.mp3`;
+  _hardcoreBuf = await _loadHardcore(file);
+  if (!_hardcoreBuf) { file = HARDCORE.file; _hardcoreBuf = await _loadHardcore(file); }
+  _hardcoreBeats = file === HARDCORE.file ? HARDCORE.bpmBeats : null;
 }
 
 async function _loadHardcore(url) {
@@ -79,8 +85,19 @@ function _startHardcore() {
   const src = _hardcoreSrc = _audioCtx.createBufferSource();
   src.buffer = _hardcoreBuf;
   src.connect(_hardcoreGain);
-  src.onended = () => { if (_hardcoreSrc === src) { _hardcoreSrc = null; _hardcoreGain = null; } };
+  src.onended = () => { if (_hardcoreSrc === src) { _hardcoreSrc = null; _hardcoreGain = null; _onHardcore?.(false); } };
   src.start();
+  _hardcoreAt = _audioCtx.currentTime;
+  _onHardcore?.(true);
+}
+
+// Phase du beat (0 → 1) du morceau tel qu'on l'ENTEND (latence de sortie retranchée,
+// comme le mini-jeu de danse) ; null s'il ne joue pas ou si sa grille est inconnue.
+export function getHardcorePhase() {
+  const b = _hardcoreBeats;
+  if (!_hardcoreSrc || !b) return null;
+  const t = _audioCtx.currentTime - (_audioCtx.outputLatency || _audioCtx.baseLatency || 0) - _hardcoreAt - b[0];
+  return t < 0 ? 0 : (t / ((b[3] - b[0]) / 3)) % 1;
 }
 
 function _stopHardcore(restoreMusic) {
@@ -88,6 +105,7 @@ function _stopHardcore(restoreMusic) {
   if (!_hardcoreOn) return;
   _hardcoreOn = false;
   if (_hardcoreSrc) {
+    _onHardcore?.(false);
     const t = _audioCtx.currentTime;
     _hardcoreGain.gain.setValueAtTime(_hardcoreGain.gain.value, t);
     _hardcoreGain.gain.linearRampToValueAtTime(0, t + 0.6);
@@ -538,19 +556,19 @@ function _maybeSpawnCompletion() {
 }
 
 // ── COLLECT ───────────────────────────────────────────────────────────────────
-function _collect(node, text, reward, isTarget) {
+function _collect(node, text, reward, isTarget, silent = false) {
   node.collected = true;
 
   if (isTarget) {
     _collected++;
     _refreshHud(true);
-    if (text) { markSonarCollected(text); triggerMonologue(text); }
+    if (text) { markSonarCollected(text); if (!silent) triggerMonologue(text); }
     addData(reward * SONAR_GAIN);
     _pendingTrigger = null;
     _clearBuff(false);
   } else {
     markSonarCollected(node.text);
-    triggerMonologue(node.text);
+    if (!silent) triggerMonologue(node.text);
     addData(node.reward * SONAR_GAIN);
     _collected++;
     _refreshHud(true);
@@ -616,7 +634,8 @@ function _collectTrigger(node) {
 // completion : { text, reward } optionnel — un 9e node qui n'apparaît qu'une fois
 // tous les autres (nodes + addSonarTextNodes) trouvés. onComplete : callback
 // appelée à sa collecte (ex : débloquer le portail suivant).
-export function initSonar({ nodes, heightFn, color = 0x44FFCC, completion = null, onComplete = null, spots = [], pitch = 0, hardcore = 'sonar-hardcore' }) {
+export function initSonar({ nodes, heightFn, color = 0x44FFCC, completion = null, onComplete = null, spots = [], pitch = 0, hardcore = 'sonar-hardcore', onHardcore = null }) {
+  _onHardcore = onHardcore;
   _pitch     = Array.isArray(pitch) ? pitch : [pitch, pitch, pitch];
   _spots     = [...spots];
   _heightFn  = heightFn;
@@ -864,6 +883,21 @@ export function addSonarTextNodes(textsOrEntries, defaultReward = 300) {
   _refreshHud(true);
 }
 
+// Dev (bouton de main.js) : ramasse tout ce qui reste, complétion comprise — le niveau déclenche
+// alors ce qu'il branche sur onComplete (portail suivant, cinématiques…). Sans voix off : neuf
+// lignes d'affilée empileraient la file des monologues.
+export function hasSonar() { return _heightFn !== null; }
+export function devCompleteSonar() {
+  if (!_heightFn) return;
+  // Un défi en cours : son node est recréé, puis ramassé comme les autres. Pas hors défi : ça
+  // supprimerait la complétion déjà apparue (un node cible non ramassé).
+  if (_buffType) _clearBuff(true);
+  for (const n of [..._nodes]) if (!n.collected && !n.isCompletion) _collect(n, n.text, n.reward, false, true);
+  _maybeSpawnCompletion();
+  const c = _nodes.find(n => n.isCompletion && !n.collected);
+  if (c) _collect(c, c.text, c.reward, true, true);
+}
+
 export function getSonarRings() {
   return _rings.map(r => ({ radius: r.radius, px: r.px, pz: r.pz }));
 }
@@ -871,6 +905,7 @@ export function getSonarRings() {
 export function disposeSonar() {
   _clearBuff(true);
   _stopHardcore(false); // le levelManager gère déjà le fondu de la musique au changement de niveau
+  _onHardcore = null;
   for (const r of _rings) {
     for (const { line, geo, mat } of r.lines) { scene.remove(line); geo.dispose(); mat.dispose(); }
   }

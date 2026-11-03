@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { rr, isFreeSpot, scene, enableShadows, occupiedPositions } from './world.js';
-import { activeHeightFn, getAudioSlug, CUE_MODULES, loadLevel, getLevelSeed, getDefaultLevelSeed, setLevelSeed } from './levelManager.js';
+import { activeHeightFn, getAudioSlug, CUE_MODULES, loadLevel, getLevelSeed, getDefaultLevelSeed, setLevelSeed,
+         getMusicChoice, setMusicChoice, setWalkman } from './levelManager.js';
 import { npcs } from './npc.js';
-import { getData, spendData } from './idle.js';
+import { getData, spendData, getDiscoveredInedits, discoverInedit } from './idle.js';
 import { openShop, closeShop } from './shop.js';
 import { audioManager } from './audio/AudioManager.js';
 import { getCircuit, hasRecord } from './minigames/runner/circuits.js';
@@ -10,19 +11,20 @@ import { LEVEL_CIRCUIT } from './director.js';
 import { LV } from './levelIds.js';
 import { MISC } from './dialogues.js';
 
-// Docks — une borne par level principal (LEVELS[] 0-6). Elle ouvre le panneau de la
-// boutique (shop.js) avec deux onglets de plus : Musique et Paysage.
+// Docks — une borne par level principal (LEVELS[] 0-6). Elle ouvre son panneau
+// (shop.js, l'ancienne boutique) sur deux onglets : Musique et Paysage.
 // Musique : mode "défaut" = piste ambiante du level, mode "club" = piste du circuit
 // runner associé (LEVEL_CIRCUIT), quand il existe. Ne touche pas à cueManager : le
 // toggle ne change que la piste de fond (cf CLAUDE.md).
 // Paysage : tirer une autre graine pour le level (levelManager setLevelSeed), payant,
 // ou revenir à sa graine par défaut, gratuit. Seulement les levels qui ont une defaultSeed.
-// "Inédits" : morceaux en plus, par level (INEDITS) — libres d'accès pour
-// l'instant, l'achat en data prévu au départ n'est pas câblé.
+// "Inédits" : morceaux en plus, rattachés à un level (INEDITS) — libres d'accès,
+// l'achat en data prévu au départ n'est pas câblé. Un inédit se découvre en
+// l'écoutant au Dock de son level ; découvert, il est proposé dans tous les Docks.
 
 // slug = nom du mp3 (public/audio/) et du fichier de cues (audio/cues/), comme
 // partout. Titre affiché : MISC.inedits[slug] (dialogues.js).
-const INEDITS = {
+export const INEDITS = {
   [LV.FOREST]: ['forest-dance-full'], // version longue du morceau du Danseur
 };
 
@@ -49,7 +51,8 @@ function _card({ name, sub, foot, active = false, disabled = false, eq = false, 
 }
 
 // Renvoie false si la piste manque (mp3 ou cues) : l'appelant revient alors au défaut.
-async function _playSlug(slug) {
+// Aussi pour le Walkman (walkman.js).
+export async function playSlug(slug) {
   if (!slug) return false;
   audioManager.fadeOut(0.5);
   await new Promise(r => setTimeout(r, 500));
@@ -114,17 +117,23 @@ function _makeDock(levelIndex) {
   const defaultSlug = getAudioSlug(levelIndex);
   const circuitId   = LEVEL_CIRCUIT[levelIndex] ?? -1;
   const clubSlug    = circuitId >= 0 ? getCircuit(circuitId).audio : null;
-  let mode          = 'default'; // repart de "défaut" à chaque entrée dans le level
-  const inedits     = INEDITS[levelIndex] ?? [];
+  let mode          = getMusicChoice(levelIndex)?.mode ?? 'default'; // choix gardé pour la session (levelManager)
 
   function renderMusic(el, rerender) {
     // Recalculé à chaque ouverture : le record peut avoir été posé pendant
     // cette même visite du level (course puis retour au lobby).
     const clubUnlocked = !!clubSlug && hasRecord(circuitId);
+    // Ceux du level d'abord, puis les découverts ailleurs — relu à chaque ouverture
+    const inedits = [...new Set([...(INEDITS[levelIndex] ?? []), ...getDiscoveredInedits()])];
     const pick = (id, slug) => () => {
       if (mode !== id) {
         mode = id;
-        _playSlug(slug).then(ok => { if (!ok && id !== 'default') { mode = 'default'; _playSlug(defaultSlug); } });
+        setWalkman(null); // choisir au Dock arrête le Walkman
+        setMusicChoice(levelIndex, id === 'default' ? null : { mode: id, slug });
+        playSlug(slug).then(ok => {
+          if (ok && inedits.includes(id)) discoverInedit(id);
+          if (!ok && id !== 'default') { mode = 'default'; setMusicChoice(levelIndex, null); playSlug(defaultSlug); }
+        });
       }
       rerender();
     };
@@ -215,7 +224,7 @@ export function makeJukebox(levelIndex, opts = {}) {
   const npc = {
     mesh: g, name: MISC.dock.name,
     lines: [], lineIndex: 0,
-    type: 'immobile', visible: true,
+    type: 'immobile', visible: true, hitR: 1.6,
     gameModule: null, raceState: null, pacteState: null,
     customOpen: openDock,
   };

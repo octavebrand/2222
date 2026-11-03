@@ -1,12 +1,13 @@
-import { scene, H, BOUND, setWireframe, setCurrentAtmosphere, clearStairColliders, seedRandom } from './world.js';
+import { scene, H, BOUND, setWireframe, setCurrentAtmosphere, clearStairColliders, seedRandom, setSpawnClear } from './world.js';
 import { npcs, setLevelCallbacks, closeDialogue } from './npc.js';
+import { clearColliders } from './collision.js';
 import { upgrades } from './idle.js';
 import { getPlayer, snapCamera, gameStarted } from './player.js';
 import { setActiveLevel, setPortalsVisible, setPortalsBlocked } from './portals.js';
 import { save } from './saveManager.js';
 import { skipCinematic } from './cinematics/index.js';
 import { audioManager } from './audio/AudioManager.js';
-import { getCircuit } from './minigames/runner/circuits.js';
+import { getCircuit, isRail } from './minigames/runner/circuits.js';
 import { cueManager }   from './audio/CueManager.js';
 import { LV, STORY_ORDER } from './levelIds.js';
 import * as forest  from './levels/forest.js';
@@ -21,12 +22,15 @@ import * as levelAntenna   from './levels/levelAntenna.js';
 import * as levelRestaurant from './levels/levelRestaurant.js';
 import * as arena           from './levels/arena.js';
 import * as glacier         from './levels/glacier.js';
+import * as dungeon         from './levels/dungeon.js';
+import * as station         from './levels/station.js';
 
 // Glob plutôt qu'un import() à chemin variable : Vite n'embarque pas un import
 // marqué @vite-ignore, les cues manquaient donc en prod (404 → HTML → plus de musique).
 // Slug absent du glob → TypeError, avalée par les catch des sites d'appel.
 export const CUE_MODULES = import.meta.glob('./audio/cues/*.js');
 import * as runner        from './minigames/runner/index.js';
+import * as rail          from './minigames/rail/index.js';
 import { exitPhotoMode } from './minigames/photo.js';
 
 export let activeHeightFn = H;
@@ -47,7 +51,7 @@ export let activeBoundShape = 'square';
 // chaîne principale (cf portals.js). Le "minijeu" vue de haut n'est pas un niveau
 // à part : l'Hôte du restaurant recharge juste city.js avec la caméra basculée
 // en mode GTA (cf city.js/enterGtaView).
-const LEVELS = [forest, ocean, mountains, space, desert, city, island, runner, cave, levelAntenna, levelRestaurant, arena, glacier];
+const LEVELS = [forest, ocean, mountains, space, desert, city, island, runner, cave, levelAntenna, levelRestaurant, arena, glacier, dungeon, station];
 
 setLevelCallbacks(
   () => loadLevel((currentLevel + 1) % LEVELS.length),
@@ -72,8 +76,59 @@ export function getAudioSlug(index) {
     null,            // RESTAURANT (pas de musique pour l'instant)
     null,            // ARENA (le mode de tir lance sa propre musique)
     null,            // GLACIER (idem)
+    null,            // DUNGEON (idem)
+    null,            // STATION (idem)
   ];
   return AUDIO_SLUG[index];
+}
+
+// Musique choisie au Dock (jukebox.js), par level : { mode: 'club' | slug d'inédit,
+// slug }. Pour la session seulement — chaque démarrage depuis le menu principal
+// (main.js/_startGame) remet toutes les musiques par défaut. Pas dans la save.
+let _musicChoice = {};
+export function getMusicChoice(index)          { return _musicChoice[index] ?? null; }
+export function setMusicChoice(index, choice)  { if (choice) _musicChoice[index] = choice; else delete _musicChoice[index]; }
+export function clearMusicChoices()            { _musicChoice = {}; _walkman = null; }
+
+// Walkman (walkman.js, menu Tab) : un morceau qui remplace la musique des niveaux de
+// l'histoire, Dock compris, jusqu'à ce qu'on l'arrête. Pour la session, comme le Dock.
+let _walkman = null;
+export const walkmanPlaysHere = index => STORY_ORDER.includes(index);
+export function getWalkman()      { return _walkman; }
+export function setWalkman(slug)  { _walkman = slug; }
+
+// Musique d'un level : celle du Walkman, sinon celle choisie au Dock, sinon la sienne.
+// Les cues chargés restent ceux du level (le Dock ne touche pas à cueManager).
+// Piste choisie introuvable → choix oublié, retour à la musique par défaut.
+// Appelé par loadLevel et au retour d'une danse (minigames/dance.js).
+export async function playLevelMusic(index) {
+  const slug = getAudioSlug(index);
+  if (!slug) return;
+  try {
+    const { track } = await CUE_MODULES[`./audio/cues/${slug}.js`]();
+    cueManager.loadTrack(track);
+    let music = track;
+    const walk = _walkman && walkmanPlaysHere(index);
+    const forget = () => { if (walk) _walkman = null; else delete _musicChoice[index]; };
+    const choice = walk ? { slug: _walkman } : _musicChoice[index];
+    if (choice) {
+      try { music = (await CUE_MODULES[`./audio/cues/${choice.slug}.js`]()).track; }
+      catch (e) { forget(); }
+    }
+    // Plafond de patience : load() avale ses propres erreurs, mais une
+    // promesse qui ne se résout jamais (fetch suspendu, decode bloqué)
+    // laisserait _loading à true et figerait le jeu dans ce niveau.
+    let ok = await Promise.race([audioManager.load(music.playlist ?? music.file), wait(AUDIO_LOAD_TIMEOUT)]);
+    if (!ok && music !== track) {
+      forget();
+      music = track;
+      await Promise.race([audioManager.load(track.playlist ?? track.file), wait(AUDIO_LOAD_TIMEOUT)]);
+    }
+    audioManager.setVolume(music.volume ?? 1);
+    audioManager.play();
+  } catch (e) {
+    // Fichier audio ou cues manquants — le jeu continue sans son
+  }
 }
 
 export let currentLevel = 0;
@@ -81,6 +136,7 @@ let currentModule       = null;
 let _loading            = false;
 let _lastMainLevel      = LV.FOREST;  // dernier niveau principal (FOREST..ISLAND) visité — pour le portail runner lobby
 export function getLastMainLevel() { return _lastMainLevel; }
+export function getPortalAllowed() { return currentModule?.portalAllowed; }
 export function isLevelLoading()   { return _loading; }
 
 const fadeEl = document.getElementById('fade-overlay');
@@ -128,45 +184,34 @@ export async function loadLevel(index) {
       currentModule.unload(scene);
       npcs.length = 0;
       clearStairColliders();
+      clearColliders();
     }
     setPortalsBlocked(false); // un mini-jeu quitté sans sa propre fin (course, pacte…) les laisserait bloqués
 
     currentLevel  = index;
-    currentModule = LEVELS[index];
+    // Un circuit en mode 'rail' passe par le rail shooter, les autres restent sur le runner.
+    currentModule = index === LV.RUNNER && isRail(window._runnerCircuit ?? 0) ? rail : LEVELS[index];
 
     setHeightFn(currentModule.heightFn);
     activeBoundCX    = currentModule.boundCenter?.x ?? 0;
     activeBoundCZ    = currentModule.boundCenter?.z ?? 0;
     activeBoundR     = currentModule.bound ?? BOUND;
     activeBoundShape = currentModule.boundShape ?? 'square';
+    const sp = currentModule.spawnPoint ?? { x: 0, z: 0 };
+    setSpawnClear(sp.x, sp.z, currentModule.spawnClearRadius ?? 0);
     seedRandom(getLevelSeed(index));
     try { currentModule.load(scene); } finally { seedRandom(null); }
     applyAtmosphere(currentModule.atmosphere);
     if (upgrades.wireframe === 2) setWireframe(true);
-    setPortalsVisible(index !== LV.RUNNER && index !== LV.CAVE && index !== LV.ANTENNA && index !== LV.RESTAURANT && index !== LV.ARENA && index !== LV.GLACIER);
-    setActiveLevel(currentLevel, _lastMainLevel);
+    setPortalsVisible(index !== LV.RUNNER && index !== LV.CAVE && index !== LV.ANTENNA && index !== LV.RESTAURANT && index !== LV.ARENA && index !== LV.GLACIER && index !== LV.DUNGEON && index !== LV.STATION);
+    setActiveLevel(currentLevel, _lastMainLevel, currentModule.portalAllowed);
 
     const player = getPlayer();
-    const sp = currentModule.spawnPoint ?? { x: 0, z: 0 };
     player.position.set(sp.x, activeHeightFn(sp.x, sp.z), sp.z);
     snapCamera(currentModule.spawnFacing ?? 0);
 
     audioManager.stop();
-    const slug = getAudioSlug(index);
-    if (slug) {
-      try {
-        const { track } = await CUE_MODULES[`./audio/cues/${slug}.js`]();
-        cueManager.loadTrack(track);
-        // Plafond de patience : load() avale ses propres erreurs, mais une
-        // promesse qui ne se résout jamais (fetch suspendu, decode bloqué)
-        // laisserait _loading à true et figerait le jeu dans ce niveau.
-        await Promise.race([audioManager.load(track.playlist ?? track.file), wait(AUDIO_LOAD_TIMEOUT)]);
-        audioManager.setVolume(track.volume ?? 1);
-        audioManager.play();
-      } catch (e) {
-        // Fichier audio ou cues manquants — le jeu continue sans son
-      }
-    }
+    await playLevelMusic(index);
 
     if (gameStarted) save(currentLevel);
   } catch (e) {

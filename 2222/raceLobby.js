@@ -41,6 +41,7 @@ function _trackPath(id) {
 function _format(c) {
   const drones = c.drones ? ' · DRONES' : '';
   if (c.mode === 'shoot')  return 'TIR · 4 AS À ABATTRE';
+  if (c.mode === 'rail')   return 'RAIL SHOOTER';
   if (c.mode === 'spores') return `SPORES · ${c.endLaps} TOURS`;
   return (c.endLaps ? `${c.endLaps} TOURS · CONTRE LA MONTRE` : 'TOURS') + drones;
 }
@@ -203,7 +204,7 @@ function _onKey(e) {
   e.stopPropagation();
 }
 
-// opts : { circuits, unlocked (Set d'ids), first (id à présélectionner), buildPortrait, onLaunch(c), onShop() }
+// opts : { circuits, unlocked (Set d'ids), first (id à présélectionner), buildPortrait, onLaunch(c) }
 export function openRaceLobby(opts) {
   if (_el) return;
   _opts = opts;
@@ -246,7 +247,6 @@ export function openRaceLobby(opts) {
         <div id="rl-info" style="color:${DIM}"></div>
         <div style="display:flex;flex-direction:column;gap:9px;margin-top:22px">
           <button id="rl-go"   class="rl-btn rl-nav go">LANCER</button>
-          <button id="rl-shop" class="rl-btn rl-nav">AMÉLIORATIONS</button>
           <button id="rl-back" class="rl-btn rl-nav" style="opacity:.6">RETOUR</button>
         </div>
         <div style="margin-top:16px;font-size:9px;letter-spacing:.25em;color:rgba(255,240,200,.25);text-align:center">
@@ -262,7 +262,6 @@ export function openRaceLobby(opts) {
   }));
   _el.querySelector('#rl-go').addEventListener('click', _launch);
   _el.querySelector('#rl-back').addEventListener('click', closeRaceLobby);
-  _el.querySelector('#rl-shop').addEventListener('click', () => { const s = _opts.onShop; closeRaceLobby(); s(); });
   window.addEventListener('keydown', _onKey, true);
   setPlayerFrozen(true);
 

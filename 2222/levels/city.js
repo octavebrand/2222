@@ -9,6 +9,7 @@ import { initSonar, disposeSonar, addSonarTextNodes } from '../minigames/sonar.j
 import { makeMonolith, removeVestige } from '../vestiges.js';
 import { makeDirector } from '../director.js';
 import { makeJukebox } from '../jukebox.js';
+import { makeMecano } from '../mecano.js';
 import { addBoxCollider, clearColliders } from '../collision.js';
 import { lockDayTime, unlockDayTime, CYCLE } from '../sky.js';
 import { setPortalsVisible, setPortalsBlocked, refreshPortalLocks } from '../portals.js';
@@ -75,6 +76,7 @@ let _petalMesh  = null;
 const _petalData = [];
 let _droidNPC        = null;
 let _director        = null;
+let _mecano = null;
 let _jukebox         = null;
 let _droidBrotherNPC = null;
 let _monolithNPC2    = null;
@@ -512,7 +514,7 @@ function makeDroid(x, z) {
     mesh: g, visorMesh,
     name: "Frère droide 1",
     lines: DIALOGUES.l5_frere_droide_1,
-    lineIndex: 0, type: 'immobile', visible: true, gameModule: null,
+    lineIndex: 0, type: 'immobile', visible: true, hitR: 0.5, gameModule: null,
   };
 
   // onDialogueEnd vide — le comportement post-frère est géré via customOpen (set par makeDroidBrother)
@@ -530,7 +532,7 @@ function makeDroidBrother(x, y, z) {
     mesh: g, visorMesh,
     name: "Frère droide 2",
     lines: DIALOGUES.l5_frere_droide_2,
-    lineIndex: 0, type: 'immobile', visible: true, gameModule: null,
+    lineIndex: 0, type: 'immobile', visible: true, hitR: 0.5, gameModule: null,
   };
 
   npcs.push(npc); return npc;
@@ -778,6 +780,7 @@ export function load(_scene) {
   }
   _director = makeDirector(0, { near: true });
   _jukebox  = makeJukebox(5, { far: true });
+  _mecano   = makeMecano();
   _restaurantDoorNPC = makeRestaurantBuilding(RESTAURANT_POS.x, RESTAURANT_POS.z);
 
   let rbx, rbz, rbTries = 0;
@@ -818,6 +821,7 @@ export function unload(_scene) {
   removeVestige(_monolithNPC2); _monolithNPC2 = null;
   if (_director) { _director.dispose(); _director = null; }
   if (_jukebox)  { _jukebox.dispose();  _jukebox  = null; }
+  if (_mecano)   { _mecano.dispose();   _mecano   = null; }
   if (_restaurantDoorNPC) {
     disposeGroup(_restaurantDoorNPC.buildingGroup);
     scene.remove(_restaurantDoorNPC.mesh); // anchor d'interaction, pas de géométrie à disposer

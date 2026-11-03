@@ -4,9 +4,11 @@ import { activeHeightFn } from './levelManager.js';
 import { getPlayer } from './player.js';
 import * as race  from './minigames/race.js';
 import * as pacte from './minigames/pacte.js';
-import { isShopOpen, markSphereLoreSeen } from './idle.js';
+import { isShopOpen, markSphereLoreSeen, isSphereLoreSeen, showFlash } from './idle.js';
+import { SPHERE_GIFT } from './mecano.js';
+import { giveGift } from './inventory.js';
 import { closeShop }  from './shop.js';
-import { DIALOGUES, SPHERE_ROUGE_LINES } from './dialogues.js';
+import { DIALOGUES, SPHERE_ROUGE_LINES, INVENTORY } from './dialogues.js';
 import { playHoverClick, playValidateClick } from './audio/sfx.js';
 import { LV } from './levelIds.js';
 import { isCinematicPlaying } from './cinematics/index.js';
@@ -125,19 +127,57 @@ window.addEventListener('keydown', e => {
 export function updateNPCProximity() {
   const player    = getPlayer();
   const TALK_DIST = 4.5;
+  // Le plus proche, pas le premier de la liste : la machine à capsules est à 3,2 u de la radio.
   nearbyNPC = null;
+  let best = TALK_DIST;
   for (const npc of npcs) {
     if (!npc.visible) continue;
     if (npc.raceState  === 'racing')   continue;
     if (npc.pacteState === 'active')   continue;
     const dx = player.position.x - npc.mesh.position.x;
     const dz = player.position.z - npc.mesh.position.z;
-    if (Math.sqrt(dx*dx + dz*dz) < TALK_DIST) { nearbyNPC = npc; break; }
+    const d = Math.sqrt(dx*dx + dz*dz);
+    if (d < best) { best = d; nearbyNPC = npc; }
   }
   if (!dialogueOpen) {
     if (nearbyNPC) proximityHint.classList.add('visible');
     else           proximityHint.classList.remove('visible');
   }
+}
+
+// ── HITBOX ────────────────────────────────────────────────────────────────────
+// Relue à chaque pas de la sonde (player.js) autour de mesh.position, donc elle suit les PNJ
+// qui errent ou pivotent vers le joueur. hitR = cercle ; hitBox = [demi-largeur, demi-profondeur]
+// orientée par mesh.rotation.y. Sans l'un ni l'autre, traversable (capteurs invisibles, portes,
+// essaim). Garder hitR + 0,62 (rayon de la sonde) sous TALK_DIST, sinon on ne peut plus lui parler.
+// Le mécano a sa propre boîte (collision.js).
+export function resolveNPCs(px, pz, radius) {
+  for (const npc of npcs) {
+    if (!npc.visible || npc.raceState === 'racing' || npc.pacteState === 'active') continue;
+    const p = npc.mesh.position, dx = px - p.x, dz = pz - p.z;
+    if (npc.hitR) {
+      const min = npc.hitR + radius, d2 = dx * dx + dz * dz;
+      if (d2 >= min * min) continue;
+      if (d2 === 0) { px = p.x + min; continue; }
+      const d = Math.sqrt(d2);
+      px = p.x + dx / d * min; pz = p.z + dz / d * min;
+    } else if (npc.hitBox) {
+      const [hw, hd] = npc.hitBox, c = Math.cos(npc.mesh.rotation.y), s = Math.sin(npc.mesh.rotation.y);
+      let lx = dx * c - dz * s, lz = dx * s + dz * c;
+      const qx = Math.max(-hw, Math.min(hw, lx)), qz = Math.max(-hd, Math.min(hd, lz));
+      const ex = lx - qx, ez = lz - qz, e2 = ex * ex + ez * ez;
+      if (e2 >= radius * radius) continue;
+      if (e2 === 0) {
+        if (hw - Math.abs(lx) < hd - Math.abs(lz)) lx = (lx < 0 ? -1 : 1) * (hw + radius);
+        else lz = (lz < 0 ? -1 : 1) * (hd + radius);
+      } else {
+        const e = Math.sqrt(e2);
+        lx = qx + ex / e * radius; lz = qz + ez / e * radius;
+      }
+      px = p.x + lx * c + lz * s; pz = p.z - lx * s + lz * c;
+    }
+  }
+  return { x: px, z: pz };
 }
 
 
@@ -167,7 +207,7 @@ export function makeRedBall(x, z, levelIndex) {
     name: 'Sphère Rouge',
     lines: SPHERE_ROUGE_LINES[levelIndex] ?? ['...'],
     lineIndex: 0,
-    type: 'wanderer',
+    type: 'wanderer', hitR: 0.7,
     visible: true,
     targetX: rr(-60, 60),
     targetZ: rr(-60, 60),
@@ -180,7 +220,12 @@ export function makeRedBall(x, z, levelIndex) {
   npc.gameModule    = race;
   // Rencontre comptée dès l'ouverture : onDialogueEnd ne part qu'à la fermeture
   // automatique, pas quand on ferme avec E (la forêt en dépend : cf. interception).
-  npc.customOpen    = () => { openDialogue(npc); markSphereLoreSeen(levelIndex); };
+  // Première rencontre dans ce niveau : quelques spores pour le mécano (ECONOMIE.md).
+  npc.customOpen    = () => {
+    openDialogue(npc);
+    if (!isSphereLoreSeen(levelIndex)) showFlash(INVENTORY.sphereGift(giveGift(SPHERE_GIFT)), true);
+    markSphereLoreSeen(levelIndex);
+  };
   npc.onDialogueEnd = () => {
     markSphereLoreSeen(levelIndex);
     if (RACE_ENABLED_LEVELS.includes(levelIndex)) race.start(npc);
@@ -283,7 +328,7 @@ export function makeGoddess(x, z, portalNpcRef) {
     name: 'La Déesse',
     lines: DIALOGUES.deesse,
     lineIndex: 0,
-    type: 'immobile',
+    type: 'immobile', hitR: 0.9,
     visible: true,
     gameModule: null,
     raceState: null, pacteState: null,
@@ -376,7 +421,7 @@ export function makeSeaCreature(x, z) {
     lineIndex: 0,
     type: 'immobile',
     visible: true,
-    baseScale: 3.5,
+    baseScale: 3.5, hitR: 2.6,
     gameModule: null,
     raceState: null, fogState: null, pacteState: null,
   };
@@ -450,7 +495,7 @@ export function makeMollusk(x, z, wanderBandFn = null) {
     name: 'Mollusque',
     lines: DIALOGUES.mollusque,
     lineIndex: 0,
-    type: 'wanderer',
+    type: 'wanderer', hitR: 1.5,
     visible: true,
     targetX: x, targetZ: z,
     speed: 0.5,
@@ -524,7 +569,7 @@ export function makeSporeWisp(x, z) {
     name: 'Essaim',
     lines: DIALOGUES.essaim,
     lineIndex: 0,
-    type: 'wanderer',
+    type: 'wanderer', hitR: 0.45,
     visible: true,
     orbData,
     targetX: rr(-40, 40),

@@ -407,7 +407,7 @@ function makeBarman(x, z) {
   const npc = {
     mesh: g, name: 'Barman',
     lines: DIALOGUES.lr_barman,
-    lineIndex: 0, type: 'immobile', visible: true, gameModule: null,
+    lineIndex: 0, type: 'immobile', visible: true, hitR: 0.5, gameModule: null,
     raceState: null, pacteState: null,
   };
   npcs.push(npc);
@@ -424,7 +424,7 @@ function makeChef(x, z, rotY, name) {
   const npc = {
     mesh: g, name,
     lines: DIALOGUES.lr_chef,
-    lineIndex: 0, type: 'immobile', visible: true, gameModule: null,
+    lineIndex: 0, type: 'immobile', visible: true, hitR: 0.5, gameModule: null,
     raceState: null, pacteState: null,
   };
   npcs.push(npc);
@@ -497,7 +497,7 @@ function makeWaiter(x, z) {
   const npc = {
     mesh: g, name: 'Serveur',
     lines: DIALOGUES.lr_serveur,
-    lineIndex: 0, type: 'wanderer', visible: true, gameModule: waiterModule,
+    lineIndex: 0, type: 'wanderer', visible: true, hitR: 0.5, gameModule: waiterModule,
     targetX: x, targetZ: z, speed: rr(1.2, 2.0), nextDirChange: rr(2, 4),
     scolding: false, hasShouted: false, scoldCooldown: 0,
     raceState: null, pacteState: null,
@@ -532,7 +532,7 @@ function makeHost(x, z) {
 
   const npc = {
     mesh: g, name: 'Hôte',
-    lines: [], lineIndex: 0, type: 'immobile', visible: true, gameModule: null,
+    lines: [], lineIndex: 0, type: 'immobile', visible: true, hitR: 0.5, gameModule: null,
     raceState: null, pacteState: null,
     customOpen: openMain,
   };

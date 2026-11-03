@@ -12,6 +12,7 @@
 import { dayTime, CYCLE } from './sky.js';
 import { getWorldDay } from './worldClock.js';
 import { LV } from './levelIds.js';
+import { isSonarCollected } from './idle.js';
 
 function _phase() { return (dayTime % CYCLE) / CYCLE; }
 
@@ -64,7 +65,11 @@ const WEATHER_DUSK_LEVELS = new Set([LV.CITY]); // soleil figé, cf weatherRainD
 // Quel événement pluie s'applique à ce niveau, ou null si aucun. Point d'entrée
 // unique pour main.js (déclenchement) ET shop.js (le parapluie ne fait rien
 // hors d'un niveau à météo) — éviter que les deux dupliquent ces listes.
-export function getRainEventForLevel(levelIndex) {
+// customMusic : le joueur a choisi une autre musique au Dock. Un level dont la
+// pluie suit sa musique (MUSIC_RAIN) retombe alors sur le calendrier normal —
+// sans ça il ne pleuvrait plus jamais pendant la session.
+export function getRainEventForLevel(levelIndex, customMusic = false) {
+  if (customMusic && MUSIC_RAIN[levelIndex])  return 'weatherRain';
   if (WEATHER_DUSK_LEVELS.has(levelIndex)) return 'weatherRainDusk';
   if (WEATHER_LEVELS.has(levelIndex))      return 'weatherRain';
   return null;
@@ -77,18 +82,19 @@ export function getRainEventForLevel(levelIndex) {
 const MUSIC_RAIN = { [LV.FOREST]: '/audio/forest-2.mp3' };
 export function getMusicRainTrack(levelIndex) { return MUSIC_RAIN[levelIndex] ?? null; }
 
-// Madère (mountains.js) — pluie PERMANENTE, démarrée/arrêtée par son
-// propre load()/unload(), jamais par le calendrier. Le parapluie peut quand
-// même y agir (un de ses intérêts : c'est le seul endroit où l'arrêter) —
-// exposé séparément de getRainEventForLevel() puisque ce n'est pas un
-// événement calendaire.
-export function hasPermanentRain(levelIndex) { return levelIndex === LV.MOUNTAINS; }
+// Madère (mountains.js) — pluie PERMANENTE, jamais pilotée par le calendrier, jusqu'à
+// ce que la mission Pluie infinie arrête la station météo (RAIN_STOPPED, posé par la
+// cinématique de la première victoire). Exposé séparément de getRainEventForLevel()
+// puisque ce n'est pas un événement calendaire.
+export const RAIN_STOPPED = 'station:pluie';
+export function hasPermanentRain(levelIndex) { return levelIndex === LV.MOUNTAINS && !isSonarCollected(RAIN_STOPPED); }
 
 // Le parapluie n'a d'effet que là où il y a une pluie à inverser — un
-// événement calendaire, la pluie musicale de la forêt, ou la pluie permanente de Madère.
+// événement calendaire, la pluie musicale de la forêt, ou Madère : il n'est en vente
+// qu'une fois la station arrêtée (mecano.js), et il y fait revenir la pluie.
 export function isUmbrellaEligible(levelIndex) {
   return getRainEventForLevel(levelIndex) !== null || getMusicRainTrack(levelIndex) !== null
-      || hasPermanentRain(levelIndex);
+      || levelIndex === LV.MOUNTAINS;
 }
 
 export function isEventActive(id) {

@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { scene, renderer, camera, rr, occupiedPositions, terrainMesh_, _dummy, setGroupWireframe } from '../world.js';
 import { sun, ambLight, hemiLight, skyMat, sunDisc, sunHalo, clouds, starsMat } from '../sky.js';
-import { makeAntenna, removeAntenna, animateAntenna, setAntennaWireframe } from '../antenna.js';
-import { getTransmissionCount } from '../idle.js';
+import { makeAntenna, removeAntenna, animateAntenna, setAntennaWireframe, setAntennaAim } from '../antenna.js';
+import { getTransmissionCount, upgrades } from '../idle.js';
+import { observatoryAim } from '../observatory.js';
 import { buildBoard, disposeBoard } from '../minigames/veillee/board.js';
 import { buildEnemyPool, disposeEnemyPool } from '../minigames/veillee/enemies.js';
 import { update as updateVeillee, exitVeillee } from '../minigames/veillee/index.js';
@@ -58,7 +59,7 @@ export function setPlazaSeamColor(hex) {
   if (_seamMat) _seamMat.color.setHex(hex);
 }
 
-// Teinte la pierre elle-même — utilisé par les zones de l'Observatoire (une
+// Teinte la pierre elle-même — utilisé par les zones de la Veillée (une
 // zone change le sol, pas seulement les lignes) : cf minigames/veillee/defs.js
 // ZONES et index.js/enterVeillee. Retinte aussi la grande plateforme (_floor)
 // : les anneaux de la plaza n'en couvrent qu'une fraction, la majorité de ce
@@ -76,7 +77,7 @@ export function setPlazaGroundColor(hex, sideHex = hex) {
 // (modelMatrix) : la spirale reste cohérente qu'on l'applique à un plan ou,
 // ici, au dessus d'un cylindre.
 // uCenter recentre la spirale sur le hub (HUB_X, HUB_Z) plutôt que l'origine
-// monde (0,0) : contrairement à city.js, la plaza de l'Observatoire n'est
+// monde (0,0) : contrairement à city.js, la plaza de la Veillée n'est
 // pas posée à l'origine, donc sans ce décalage le cœur de la spirale tombait
 // hors de la plateforme.
 function _makeVortexMaterial() {
@@ -539,7 +540,8 @@ export function load(_scene) {
   // Planètes — même ciel que space, en orbite autour du hub
   _planets = _buildPlanets(HUB_X, HUB_Z);
   _blackHole = _buildBlackHole(HUB_X, HUB_Z);
-  _blackHole.group.visible = false; // affiché seulement en zone Éclipse
+  // Affiché en zone Éclipse de la Veillée, et pour de bon avec la Parabole III : l'Abîme de l'Observatoire.
+  _blackHole.group.visible = upgrades.parabole >= 3;
 
   // Plaza centrale
   _plaza = _buildPlaza(HUB_X, HUB_Z);
@@ -622,8 +624,17 @@ export function unload(_scene) {
   removeAntenna();
 }
 
+// Astre visé par l'Observatoire (observatory.js SOURCES.body).
+function _skyBody(body) {
+  if (body === 'moon') return _moon?.position;
+  if (body === 'hole') return _blackHole?.group.position;
+  return _planets[body]?.group.position;
+}
+
 export function animate(dt) {
   _clock += dt;
+  const aim = observatoryAim();
+  setAntennaAim(aim ? _skyBody(aim.body) ?? null : null);
   animateAntenna(dt);
 
   if (_vigil) {

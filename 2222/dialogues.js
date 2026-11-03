@@ -1,7 +1,7 @@
 // Point d'entrée de tous les textes narratifs du jeu. Les textes eux-mêmes
 // vivent dans 2222/dialogues/, un fichier par niveau (dans l'ordre de l'histoire :
 // forest, ocean, island, mountains, space, desert, city), plus antenna.js
-// (transmissions, Observatoire) et common.js (interface, monologues génériques).
+// (transmissions, Veillée) et common.js (interface, monologues génériques).
 // Pour réécrire un texte : ouvrir le fichier du niveau, rien d'autre à toucher.
 // Ce fichier ne fait que rassembler les morceaux sous les noms que le reste du
 // jeu importe (DIALOGUES, MONOLOGUES, SONAR_FIXED…).
@@ -56,8 +56,12 @@ export const RELEVE = { ...mountains.RELEVE, ...island.RELEVE, ui: common.RELEVE
 export const TUTORIAL = { ...forest.TUTORIAL, ...island.TUTORIAL };
 export const MISC     = { ...common.MISC, ...city.MISC };
 
-export { CINEMATICS, RACE_LOBBY } from './dialogues/common.js';
+export { CINEMATICS, RACE_LOBBY, RAIL, INVENTORY, MECANO, LOOKS, WALKMAN } from './dialogues/common.js';
 export { DANCE } from './dialogues/forest.js';
-export { ISLAND_SHOOTER } from './dialogues/island.js';
+export { GARDEN } from './dialogues/ocean.js';
+export { CAPSULES } from './dialogues/island.js';
+// Mode de tir : textes de l'île, plus Pluie infinie (mission 7), propre à Madère.
+export const ISLAND_SHOOTER = { ...island.ISLAND_SHOOTER, missions: { ...island.ISLAND_SHOOTER.missions, 7: mountains.STATION.mission } };
+export const STATION = mountains.STATION;
 export { ARIA } from './dialogues/space.js';
-export { ANTENNA_TRANSMISSIONS, TRANSMISSION_UI, TRANSMISSION_SCENES, VEILLEE } from './dialogues/antenna.js';
+export { ANTENNA_TRANSMISSIONS, TRANSMISSION_UI, TRANSMISSION_SCENES, VEILLEE, OBSERVATOIRE } from './dialogues/antenna.js';

@@ -66,9 +66,20 @@ export function setZone(z, html) {
   _zones[z].innerHTML = html;
 }
 
+// Radar masqué en vue de haut (le donjon) : on y voit déjà toute la salle.
+export function showRadar(on) { if (_canvas) _canvas.style.display = on ? 'block' : 'none'; }
+
+// Secousse d'une zone (cœurs perdus) : Web Animations, rien à nettoyer.
+export function joltZone(z) {
+  _zones[z]?.animate([
+    { transform: 'scale(1.25)', filter: 'drop-shadow(0 0 10px #FF2244)' },
+    { transform: 'translate(-7px,2px) scale(1.1)' }, { transform: 'translate(6px,-2px)' },
+    { transform: 'translate(-3px,1px)' }, { transform: 'none', filter: 'none' }], { duration: 500, easing: 'ease-out' });
+}
+
 // ── RADAR ────────────────────────────────────────────────────────────────────
 // entries : { x, z, col (css), shape, hot, dim } ; shape : 'dot' | 'fly' | 'boss' | 'boat' | 'drone'
-// | 'bolt' | 'item' | 'vial' | 'offer' | 'pad' | 'tele'. hot : il s'apprête à tirer ou fonce (clignote).
+// | 'bolt' | 'item' | 'vial' | 'pad' | 'tele'. hot : il s'apprête à tirer ou fonce (clignote).
 // p : joueur ; fx, fz : direction du regard à plat.
 export function drawRadar(entries, p, fx, fz, t) {
   if (!_ctx) return;
@@ -110,10 +121,6 @@ export function drawRadar(entries, p, fx, fz, t) {
       case 'vial': c.beginPath(); c.arc(px, py, 3, 0, Math.PI * 2); c.stroke(); break;
       case 'tele': c.lineWidth = 2; c.strokeRect(px - 4, py - 4, 8, 8); c.lineWidth = 1; break;
       case 'pad': c.lineWidth = 1.5; c.beginPath(); c.arc(px, py, 4.5, 0, Math.PI * 2); c.stroke(); c.lineWidth = 1; break;
-      case 'offer':
-        c.beginPath();
-        for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? 2.2 : 5.5; c.lineTo(px + Math.cos(a) * r, py + Math.sin(a) * r); }
-        c.closePath(); c.fill(); break;
       default: c.beginPath(); c.arc(px, py, 3.2, 0, Math.PI * 2); c.fill();
     }
     if (e.hot && blink) { c.globalAlpha = 1; c.strokeStyle = '#FFFFFF'; c.beginPath(); c.arc(px, py, 6.5, 0, Math.PI * 2); c.stroke(); }
@@ -143,6 +150,17 @@ export function itemIcon(icon, col, size = 22) {
     case 'magnet':  return s(`<path d="M5 3v9a7 7 0 0 0 14 0V3" fill="none" stroke-width="4"/><rect x="3" y="2" width="4" height="4" fill="#FF3355"/><rect x="17" y="2" width="4" height="4" fill="#FF3355"/>`);
     case 'pearl':   return s(`<circle cx="12" cy="12" r="8"/><circle cx="9" cy="9" r="2.5" fill="#fff" opacity=".7"/>`);
     case 'vial':    return s(`<rect x="10" y="2" width="4" height="7"/><circle cx="12" cy="15" r="7"/>`);
+    case 'orb':     return s(`<circle cx="12" cy="12" r="6"/><ellipse cx="12" cy="12" rx="10" ry="4" fill="none" stroke="#fff" stroke-width="1.5" transform="rotate(-25 12 12)"/>`);
+    case 'arrow':   return s(`<rect x="2" y="11" width="14" height="2"/><polygon points="22,12 14,7 14,17"/><polygon points="2,8 6,12 2,16" fill="#fff"/>`);
+    case 'arc':     return s(`<path d="M4 18A10 10 0 0 1 20 8" fill="none" stroke-width="4"/>`);
+    case 'flake':   return s(`<polygon points="12,2 22,12 12,22 2,12" fill="none" stroke-width="2"/><polygon points="12,8 16,12 12,16 8,12" fill="#fff"/>`);
+    case 'star':    return s(`<polygon points="12,1 15,9 23,12 15,15 12,23 9,15 1,12 9,9"/>`);
+    case 'fist':    return s(`<rect x="4" y="6" width="16" height="13" rx="3"/><rect x="8" y="3" width="4" height="4" fill="#fff"/>`);
+    case 'spiral':  return s(`<path d="M12 12m-2 0a2 2 0 1 1 4 0a4 4 0 1 1 -8 0a6 6 0 1 1 12 0a8 8 0 1 1 -16 0" fill="none" stroke-width="2"/>`);
+    case 'flower':  return s(`<circle cx="12" cy="5" r="4"/><circle cx="19" cy="11" r="4"/><circle cx="16" cy="19" r="4"/><circle cx="8" cy="19" r="4"/><circle cx="5" cy="11" r="4"/><circle cx="12" cy="12" r="3" fill="#FFE14D"/>`);
+    case 'spring':  return s(`<path d="M5 6h14M5 12h14M5 18h14" fill="none" stroke-width="3"/>`);
+    case 'drum':    return s(`<ellipse cx="12" cy="8" rx="9" ry="3.5"/><rect x="3" y="8" width="18" height="9"/><ellipse cx="12" cy="17" rx="9" ry="3.5"/>`);
+    case 'stone':   return s(`<polygon points="12,3 20,8 19,18 9,21 4,13"/>`);
     default:        return s(`<polygon points="12,2 21,9 17,21 7,21 3,9"/>`);
   }
 }

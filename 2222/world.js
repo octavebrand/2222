@@ -66,10 +66,20 @@ export function registerExclusionZone(x, z, radius) {
   return () => { const i = _exclusionZones.indexOf(zone); if (i >= 0) _exclusionZones.splice(i, 1); };
 }
 
+// Zone dégagée autour du point d'apparition : posée par levelManager à chaque chargement
+// (export spawnClearRadius du niveau), rien d'aléatoire n'y est semé. Distincte des
+// exclusionZones : les scatter* (vegetation.js) la testent directement via inSpawnClear.
+let _spawnClear = null;
+export function setSpawnClear(x, z, r) { _spawnClear = r > 0 ? { x, z, r } : null; }
+export function inSpawnClear(x, z) {
+  return _spawnClear !== null && Math.hypot(x - _spawnClear.x, z - _spawnClear.z) < _spawnClear.r;
+}
+
 // Vérifie qu'un point (x,z) est libre : distance > minDist de tout occupiedPosition,
 // et hors de toute exclusionZone (+ minDist de marge).
 // minDist par défaut = 4u, convenable pour la plupart des NPC et décorations.
 export function isFreeSpot(x, z, minDist = 4) {
+  if (_spawnClear && Math.hypot(x - _spawnClear.x, z - _spawnClear.z) < _spawnClear.r + minDist) return false;
   for (const z_ of _exclusionZones) {
     const dx = x - z_.x, dz = z - z_.z;
     if (Math.sqrt(dx*dx + dz*dz) < z_.r + minDist) return false;
@@ -90,9 +100,10 @@ export function put(obj, x, z, dy) {
 // Colliders d'escaliers — permettent au joueur de monter marche par marche.
 // Reset en bloc à chaque changement de niveau (comme occupiedPositions/npcs),
 // pas de cycle add/remove individuel car les escaliers vivent le temps du niveau.
+// obj caché ou retiré de la scène (flash du passé) : plus de marche sous les pieds.
 const _stairColliders = [];
-export function registerStairway(x, z, rotY, sw, sd, sh, steps, baseY) {
-  _stairColliders.push({ x, z, rotY, sw, sd, sh, steps, baseY });
+export function registerStairway(x, z, rotY, sw, sd, sh, steps, baseY, obj = null) {
+  _stairColliders.push({ x, z, rotY, sw, sd, sh, steps, baseY, obj });
 }
 export function clearStairColliders() { _stairColliders.length = 0; }
 
@@ -100,6 +111,7 @@ export function clearStairColliders() { _stairColliders.length = 0; }
 export function stairHeightAt(x, z) {
   let best = null;
   for (const s of _stairColliders) {
+    if (s.obj && (!s.obj.visible || !s.obj.parent)) continue;
     const dx = x - s.x, dz = z - s.z;
     const c  = Math.cos(s.rotY), sn = Math.sin(s.rotY);
     const lx =  dx * c - dz * sn;
@@ -184,7 +196,7 @@ export function setWireframe(enabled, restoreFogColor) {
 // Wireframe teinté d'un sous-arbre précis (contrairement à setWireframe
 // ci-dessus, qui est volontairement global) — couleur d'origine mémorisée par
 // matériau (userData, écrite une seule fois) pour repasser en mode normal
-// sans rien reconstruire. Utilisé par les zones de l'Observatoire (antenne,
+// sans rien reconstruire. Utilisé par les zones de la Veillée (antenne,
 // planètes) : cf antenna.js/setAntennaWireframe, levels/levelAntenna.js/setPlanetsWireframe.
 export function setGroupWireframe(group, on, hex) {
   if (!group) return;

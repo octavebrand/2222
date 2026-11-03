@@ -2,10 +2,12 @@
 import * as THREE from 'three';
 import { scene, rr } from '../world.js';
 import { npcs }       from '../npc.js';
-import { getData, addData, showFlash, setShopOpen,
-         activateDataMult, activateSpeedBuff, activateJumpBuff } from '../idle.js';
-import { fmtNumber } from './index.js';
+import { showFlash, setShopOpen, activateSpeedBuff, activateJumpBuff, activateGardenFx, hasGardenFx } from '../idle.js';
+import { giveGift } from '../inventory.js';
+import { setGardenFogTint } from '../gardenFx.js';
+import { GARDEN, INVENTORY } from '../dialogues.js';
 import { playHoverClick, playValidateClick, playSfxVariant } from '../audio/sfx.js';
+import { makeWorldHint } from '../worldHint.js';
 
 // Hover sur les boutons de la table de ferme — panel.innerHTML est réécrit à
 // chaque _renderTable(), mais le conteneur #farm-table survit, donc un seul
@@ -38,138 +40,149 @@ export const SPORE_TYPES = [
   { id: 11, name: 'Abîme',   color: 0xFF0044, emissive: 0xFF0044, weight:  0.5 },
 ];
 const RARITY = [1,1,1,1, 2,2, 3,3, 4,4, 5,5]; // score rareté par id
+// Matières (ECONOMIE.md) : chaque spore du combo donne la matière de sa rareté, deux unités
+// jusqu'aux rares, une pour les très rares et légendaires (la Megabactérie est la plus chère).
+const MATTER_BY_RARITY = [null, 'macrospore', 'bacterie', 'bacterieComplexe', 'megabacterie', 'megabacterie'];
+// mult : récolte doublée sur quelques combos (ex-vitesse et saut, retour du 29/10).
+function _matterFor(combo, mult = 1) {
+  const mats = {};
+  for (const id of combo) { const r = RARITY[id], m = MATTER_BY_RARITY[r]; mats[m] = (mats[m] ?? 0) + (r <= 3 ? 2 : 1) * mult; }
+  return mats;
+}
+// Spores ×2/×3/×5 : effet du jardin, plus de spores flottantes et plus vite.
+const _sporeMult = () => hasGardenFx('spores5') ? 5 : hasGardenFx('spores3') ? 3 : hasGardenFx('spores2') ? 2 : 1;
 
 // ── COMBINAISONS SPÉCIALES ────────────────────────────────────────────────────
 // key = typeIds triés, séparés par ','  — grow en secondes
 // Toute combo non listée → _fallbackDef() (aucun raté)
 const COMBOS = {
   // ── Même type ───────────────────────────────────────────────────────────────
-  '0,0':   { grow: 120,  reward: { type: 'tokensMult', multi: 2,     duration: 120  } },
+  '0,0':   { grow: 120,  reward: { type: 'accel', pct: 0.25 } },
   '1,1':   { grow: 180,  reward: { type: 'worldFx',    fogColor: 0x220044, duration: 180 } },
   '2,2':   { grow: 90,   reward: { type: 'speedBuff',  multi: 1.5,   duration: 300  } },
   '3,3':   { grow: 120,  reward: { type: 'jumpBuff',   duration: 300 } },
-  '4,4':   { grow: 900,  reward: { type: 'tokensGain', pct: 0.30 } },
+  '4,4':   { grow: 900,  reward: { type: 'matter' } },
   '5,5':   { grow: 1200, reward: { type: 'sporeRare',  typeId: 6 } },
-  '6,6':   { grow: 2400, reward: { type: 'tokensMult', multi: 50,    duration: 120  } },
-  '7,7':   { grow: 3600, reward: { type: 'tokensGain', pct: 2.0 } },
-  '8,8':   { grow: 3600, reward: { type: 'tokensMult', multi: 500,   duration: 300  } },
+  '6,6':   { grow: 2400, reward: { type: 'matter' } },
+  '7,7':   { grow: 3600, reward: { type: 'matter' } },
+  '8,8':   { grow: 3600, reward: { type: 'matter' } },
   '9,9':   { grow: 3600, reward: { type: 'worldFx',    fogColor: 0x000011, duration: 900 } },
-  '10,10': { grow: 3600, reward: { type: 'tokensGain', pct: 5.0 } },
-  '11,11': { grow: 3600, reward: { type: 'tokensMult', multi: 10,    duration: 3600 } },
+  '10,10': { grow: 3600, reward: { type: 'matter' } },
+  '11,11': { grow: 3600, reward: { type: 'matter' } },
   // ── Commun × commun ─────────────────────────────────────────────────────────
-  '0,1':   { grow: 300,  reward: { type: 'tokensGain', pct: 0.10 } },
-  '0,2':   { grow: 300,  reward: { type: 'speedBuff',  multi: 1.3,   duration: 480  } },
-  '0,3':   { grow: 240,  reward: { type: 'jumpBuff',   duration: 360 } },
-  '1,2':   { grow: 300,  reward: { type: 'tokensGain', pct: 0.12 } },
+  '0,1':   { grow: 300,  reward: { type: 'matter' } },
+  '0,2':   { grow: 300,  reward: { type: 'matter', mult: 2 } },
+  '0,3':   { grow: 240,  reward: { type: 'matter', mult: 2 } },
+  '1,2':   { grow: 300,  reward: { type: 'matter' } },
   '1,3':   { grow: 300,  reward: { type: 'worldFx',    fogColor: 0x330022, duration: 300 } },
-  '2,3':   { grow: 240,  reward: { type: 'speedBuff',  multi: 1.4,   duration: 360  } },
+  '2,3':   { grow: 240,  reward: { type: 'matter', mult: 2 } },
   // ── Commun × peu commun ─────────────────────────────────────────────────────
-  '0,4':   { grow: 480,  reward: { type: 'tokensMult', multi: 3,     duration: 180  } },
-  '0,5':   { grow: 480,  reward: { type: 'tokensGain', pct: 0.25 } },
+  '0,4':   { grow: 480,  reward: { type: 'matter' } },
+  '0,5':   { grow: 480,  reward: { type: 'matter' } },
   '1,4':   { grow: 480,  reward: { type: 'worldFx',    fogColor: 0x330033, duration: 300 } },
-  '1,5':   { grow: 480,  reward: { type: 'tokensGain', pct: 0.15 } },
+  '1,5':   { grow: 480,  reward: { type: 'matter' } },
   '2,4':   { grow: 480,  reward: { type: 'speedBuff',  multi: 2.0,   duration: 180  } },
-  '2,5':   { grow: 480,  reward: { type: 'jumpBuff',   duration: 300 } },
-  '3,4':   { grow: 480,  reward: { type: 'tokensMult', multi: 3,     duration: 240  } },
-  '3,5':   { grow: 480,  reward: { type: 'tokensGain', pct: 0.20 } },
-  '4,5':   { grow: 1200, reward: { type: 'tokensMult', multi: 5,     duration: 300  } },
+  '2,5':   { grow: 480,  reward: { type: 'matter', mult: 2 } },
+  '3,4':   { grow: 480,  reward: { type: 'matter' } },
+  '3,5':   { grow: 480,  reward: { type: 'matter' } },
+  '4,5':   { grow: 1200, reward: { type: 'matter' } },
   // ── Avec rare ───────────────────────────────────────────────────────────────
-  '0,6':   { grow: 1200, reward: { type: 'tokensGain', pct: 0.50 } },
-  '1,6':   { grow: 1200, reward: { type: 'tokensMult', multi: 10,    duration: 300  } },
+  '0,6':   { grow: 1200, reward: { type: 'matter' } },
+  '1,6':   { grow: 1200, reward: { type: 'matter' } },
   '2,6':   { grow: 1200, reward: { type: 'speedBuff',  multi: 3.0,   duration: 120  } },
   '3,6':   { grow: 1200, reward: { type: 'jumpBuff',   duration: 1800 } },
-  '4,6':   { grow: 1800, reward: { type: 'tokensGain', pct: 0.75 } },
+  '4,6':   { grow: 1800, reward: { type: 'matter' } },
   '5,6':   { grow: 1800, reward: { type: 'sporeRare',  typeId: 7 } },
-  '0,7':   { grow: 1800, reward: { type: 'tokensGain', pct: 1.0 } },
+  '0,7':   { grow: 1800, reward: { type: 'matter' } },
   '1,7':   { grow: 1800, reward: { type: 'worldFx',    fogColor: 0x000022, duration: 600 } },
-  '2,7':   { grow: 1800, reward: { type: 'speedBuff',  multi: 4.0,   duration: 300  } },
-  '3,7':   { grow: 1800, reward: { type: 'jumpBuff',   duration: 3600 } },
-  '4,7':   { grow: 2400, reward: { type: 'tokensGain', pct: 1.50 } },
+  '2,7':   { grow: 1800, reward: { type: 'fx', id: 'rainbow',   duration: 600 } },
+  '3,7':   { grow: 1800, reward: { type: 'fx', id: 'petals',    duration: 600 } },
+  '4,7':   { grow: 2400, reward: { type: 'matter' } },
   '5,7':   { grow: 2700, reward: { type: 'unlockSlot'  } },
   '6,7':   { grow: 2700, reward: { type: 'unlockSlot'  } },
   // ── Avec très rare ──────────────────────────────────────────────────────────
-  '0,8':   { grow: 2700, reward: { type: 'tokensGain', pct: 1.0 } },
+  '0,8':   { grow: 2700, reward: { type: 'matter' } },
   '1,8':   { grow: 2700, reward: { type: 'worldFx',    fogColor: 0x221100, duration: 900 } },
-  '2,8':   { grow: 2700, reward: { type: 'speedBuff',  multi: 5.0,   duration: 300  } },
-  '3,8':   { grow: 2700, reward: { type: 'jumpBuff',   duration: 7200 } },
-  '4,8':   { grow: 3600, reward: { type: 'tokensGain', pct: 2.0 } },
+  '2,8':   { grow: 2700, reward: { type: 'fx', id: 'giant',     duration: 600 } },
+  '3,8':   { grow: 2700, reward: { type: 'fx', id: 'mini',      duration: 600 } },
+  '4,8':   { grow: 3600, reward: { type: 'matter' } },
   '5,8':   { grow: 3600, reward: { type: 'sporeRare',  typeId: 8 } },
-  '6,8':   { grow: 3600, reward: { type: 'tokensMult', multi: 100,   duration: 300  } },
+  '6,8':   { grow: 3600, reward: { type: 'matter' } },
   '7,8':   { grow: 3600, reward: { type: 'unlockSlot'  } },
-  '0,9':   { grow: 3600, reward: { type: 'tokensGain', pct: 1.2 } },
-  '6,9':   { grow: 3600, reward: { type: 'tokensGain', pct: 1.75 } },
-  '7,9':   { grow: 3600, reward: { type: 'tokensMult', multi: 50,    duration: 600  } },
-  '8,9':   { grow: 3600, reward: { type: 'tokensMult', multi: 10,    duration: 3600 } },
+  '0,9':   { grow: 3600, reward: { type: 'matter' } },
+  '6,9':   { grow: 3600, reward: { type: 'matter' } },
+  '7,9':   { grow: 3600, reward: { type: 'matter' } },
+  '8,9':   { grow: 3600, reward: { type: 'fx', id: 'spores5',   duration: 600 } },
   // ── Avec légendaire ─────────────────────────────────────────────────────────
-  '0,10':  { grow: 3600, reward: { type: 'tokensGain', pct: 3.0 } },
-  '0,11':  { grow: 3600, reward: { type: 'tokensMult', multi: 200,   duration: 300  } },
-  '8,10':  { grow: 3600, reward: { type: 'tokensMult', multi: 1000,  duration: 300  } },
-  '9,11':  { grow: 3600, reward: { type: 'tokensGain', pct: 10.0 } },
-  '10,11': { grow: 3600, reward: { type: 'tokensMult', multi: 10,    duration: 7200 } },
+  '0,10':  { grow: 3600, reward: { type: 'matter' } },
+  '0,11':  { grow: 3600, reward: { type: 'matter' } },
+  '8,10':  { grow: 3600, reward: { type: 'matter' } },
+  '9,11':  { grow: 3600, reward: { type: 'matter' } },
+  '10,11': { grow: 3600, reward: { type: 'matter' } },
   // ── 2-spores manquantes (très rares / légendaires) ──────────────────────────
   '1,9':   { grow: 3600, reward: { type: 'worldFx',    fogColor: 0x110022, duration: 600 } },
-  '1,10':  { grow: 3600, reward: { type: 'tokensGain', pct: 2.0 } },
-  '1,11':  { grow: 3600, reward: { type: 'tokensMult', multi: 150,   duration: 300  } },
-  '2,9':   { grow: 3600, reward: { type: 'speedBuff',  multi: 6.0,   duration: 180  } },
-  '2,10':  { grow: 3600, reward: { type: 'tokensGain', pct: 2.5 } },
-  '2,11':  { grow: 3600, reward: { type: 'tokensMult', multi: 300,   duration: 120  } },
-  '3,9':   { grow: 3600, reward: { type: 'jumpBuff',   duration: 14400 } },
-  '3,10':  { grow: 3600, reward: { type: 'tokensGain', pct: 2.0 } },
-  '3,11':  { grow: 3600, reward: { type: 'speedBuff',  multi: 5.0,   duration: 300  } },
-  '4,9':   { grow: 3600, reward: { type: 'tokensGain', pct: 1.75 } },
-  '4,10':  { grow: 3600, reward: { type: 'tokensMult', multi: 50,    duration: 600  } },
-  '4,11':  { grow: 3600, reward: { type: 'tokensGain', pct: 3.0 } },
-  '5,9':   { grow: 3600, reward: { type: 'tokensGain', pct: 1.5 } },
-  '5,10':  { grow: 3600, reward: { type: 'tokensMult', multi: 30,    duration: 600  } },
+  '1,10':  { grow: 3600, reward: { type: 'matter' } },
+  '1,11':  { grow: 3600, reward: { type: 'matter' } },
+  '2,9':   { grow: 3600, reward: { type: 'accel', pct: 0.75 } },
+  '2,10':  { grow: 3600, reward: { type: 'matter' } },
+  '2,11':  { grow: 3600, reward: { type: 'matter' } },
+  '3,9':   { grow: 3600, reward: { type: 'accel', pct: 1 } },
+  '3,10':  { grow: 3600, reward: { type: 'matter' } },
+  '3,11':  { grow: 3600, reward: { type: 'fx', id: 'rainbow',   duration: 900 } },
+  '4,9':   { grow: 3600, reward: { type: 'matter' } },
+  '4,10':  { grow: 3600, reward: { type: 'fx', id: 'moon',      duration: 900 } },
+  '4,11':  { grow: 3600, reward: { type: 'matter' } },
+  '5,9':   { grow: 3600, reward: { type: 'matter' } },
+  '5,10':  { grow: 3600, reward: { type: 'matter' } },
   '5,11':  { grow: 3600, reward: { type: 'sporeRare',  typeId: 9 } },
-  '6,10':  { grow: 3600, reward: { type: 'tokensGain', pct: 2.5 } },
-  '6,11':  { grow: 3600, reward: { type: 'tokensMult', multi: 500,   duration: 120  } },
-  '7,10':  { grow: 3600, reward: { type: 'tokensGain', pct: 3.0 } },
+  '6,10':  { grow: 3600, reward: { type: 'matter' } },
+  '6,11':  { grow: 3600, reward: { type: 'matter' } },
+  '7,10':  { grow: 3600, reward: { type: 'matter' } },
   '7,11':  { grow: 3600, reward: { type: 'unlockSlot'  } },
-  '8,11':  { grow: 3600, reward: { type: 'tokensMult', multi: 2000,  duration: 120  } },
-  '9,10':  { grow: 3600, reward: { type: 'tokensGain', pct: 4.0 } },
+  '8,11':  { grow: 3600, reward: { type: 'matter' } },
+  '9,10':  { grow: 3600, reward: { type: 'matter' } },
   // ── 3-spores ────────────────────────────────────────────────────────────────
-  '0,1,2':   { grow: 900,  reward: { type: 'tokensMult', multi: 20,   duration: 300  } },
-  '0,1,3':   { grow: 900,  reward: { type: 'jumpBuff',   duration: 3600 } },
-  '0,2,5':   { grow: 900,  reward: { type: 'speedBuff',  multi: 3.0,  duration: 600  } },
-  '1,2,3':   { grow: 1200, reward: { type: 'tokensMult', multi: 15,   duration: 480  } },
-  '0,1,6':   { grow: 1800, reward: { type: 'tokensGain', pct: 1.25 } },
+  '0,1,2':   { grow: 900,  reward: { type: 'matter' } },
+  '0,1,3':   { grow: 900,  reward: { type: 'matter', mult: 2 } },
+  '0,2,5':   { grow: 900,  reward: { type: 'matter', mult: 2 } },
+  '1,2,3':   { grow: 1200, reward: { type: 'accel', pct: 0.4 } },
+  '0,1,6':   { grow: 1800, reward: { type: 'matter' } },
   '0,6,7':   { grow: 3600, reward: { type: 'unlockSlot'  } },
-  '0,1,8':   { grow: 3600, reward: { type: 'tokensGain', pct: 1.50 } },
+  '0,1,8':   { grow: 3600, reward: { type: 'matter' } },
   '6,7,8':   { grow: 3600, reward: { type: 'sporeRare',  typeId: 10 } },
-  '0,7,8':   { grow: 3600, reward: { type: 'tokensMult', multi: 100,  duration: 300  } },
-  '7,8,9':   { grow: 3600, reward: { type: 'tokensMult', multi: 10,   duration: 3600 } },
-  '8,9,10':  { grow: 3600, reward: { type: 'tokensGain', pct: 5.0 } },
-  '9,10,11': { grow: 3600, reward: { type: 'tokensMult', multi: 10000, duration: 30  } },
+  '0,7,8':   { grow: 3600, reward: { type: 'accel', pct: 1 } },
+  '7,8,9':   { grow: 3600, reward: { type: 'matter' } },
+  '8,9,10':  { grow: 3600, reward: { type: 'matter' } },
+  '9,10,11': { grow: 3600, reward: { type: 'matter' } },
   // ── 3-spores supplémentaires (communs+uncommons) ─────────────────────────────
-  '0,2,3':   { grow: 720,  reward: { type: 'speedBuff',  multi: 2.0,  duration: 480  } },
-  '0,1,4':   { grow: 720,  reward: { type: 'tokensMult', multi: 8,    duration: 300  } },
-  '0,1,5':   { grow: 720,  reward: { type: 'tokensGain', pct: 0.35 } },
-  '0,2,4':   { grow: 720,  reward: { type: 'speedBuff',  multi: 2.5,  duration: 360  } },
-  '0,3,4':   { grow: 720,  reward: { type: 'tokensMult', multi: 6,    duration: 300  } },
+  '0,2,3':   { grow: 720,  reward: { type: 'matter', mult: 2 } },
+  '0,1,4':   { grow: 720,  reward: { type: 'fx', id: 'moon',      duration: 300 } },
+  '0,1,5':   { grow: 720,  reward: { type: 'matter' } },
+  '0,2,4':   { grow: 720,  reward: { type: 'matter', mult: 2 } },
+  '0,3,4':   { grow: 720,  reward: { type: 'fx', id: 'fireflies', duration: 600 } },
   '0,3,5':   { grow: 720,  reward: { type: 'jumpBuff',   duration: 900 } },
-  '1,2,4':   { grow: 720,  reward: { type: 'tokensGain', pct: 0.30 } },
-  '1,2,5':   { grow: 720,  reward: { type: 'tokensMult', multi: 8,    duration: 360  } },
+  '1,2,4':   { grow: 720,  reward: { type: 'matter' } },
+  '1,2,5':   { grow: 720,  reward: { type: 'fx', id: 'mini',      duration: 300 } },
   '1,3,4':   { grow: 720,  reward: { type: 'worldFx',    fogColor: 0x220033, duration: 480 } },
-  '1,3,5':   { grow: 720,  reward: { type: 'tokensGain', pct: 0.25 } },
-  '2,3,4':   { grow: 720,  reward: { type: 'speedBuff',  multi: 2.0,  duration: 420  } },
-  '2,3,5':   { grow: 720,  reward: { type: 'jumpBuff',   duration: 600 } },
-  '0,4,5':   { grow: 900,  reward: { type: 'tokensMult', multi: 10,   duration: 300  } },
-  '1,4,5':   { grow: 900,  reward: { type: 'tokensGain', pct: 0.50 } },
-  '2,4,5':   { grow: 900,  reward: { type: 'speedBuff',  multi: 2.5,  duration: 480  } },
-  '3,4,5':   { grow: 900,  reward: { type: 'tokensMult', multi: 8,    duration: 480  } },
+  '1,3,5':   { grow: 720,  reward: { type: 'matter' } },
+  '2,3,4':   { grow: 720,  reward: { type: 'matter', mult: 2 } },
+  '2,3,5':   { grow: 720,  reward: { type: 'matter', mult: 2 } },
+  '0,4,5':   { grow: 900,  reward: { type: 'fx', id: 'rainbow',   duration: 600 } },
+  '1,4,5':   { grow: 900,  reward: { type: 'matter' } },
+  '2,4,5':   { grow: 900,  reward: { type: 'matter', mult: 2 } },
+  '3,4,5':   { grow: 900,  reward: { type: 'fx', id: 'giant',     duration: 300 } },
   // ── 3-spores avec rares ─────────────────────────────────────────────────────
-  '0,2,6':   { grow: 1800, reward: { type: 'tokensMult', multi: 25,   duration: 300  } },
-  '0,3,6':   { grow: 1800, reward: { type: 'tokensGain', pct: 1.0 } },
+  '0,2,6':   { grow: 1800, reward: { type: 'fx', id: 'spores2',   duration: 600 } },
+  '0,3,6':   { grow: 1800, reward: { type: 'matter' } },
   '1,3,6':   { grow: 1800, reward: { type: 'worldFx',    fogColor: 0x110033, duration: 600 } },
-  '2,3,6':   { grow: 1800, reward: { type: 'speedBuff',  multi: 4.0,  duration: 300  } },
-  '4,5,6':   { grow: 2400, reward: { type: 'tokensMult', multi: 30,   duration: 300  } },
-  '0,4,6':   { grow: 2400, reward: { type: 'tokensGain', pct: 1.0 } },
-  '1,5,6':   { grow: 2400, reward: { type: 'tokensMult', multi: 20,   duration: 480  } },
-  '0,2,7':   { grow: 2400, reward: { type: 'speedBuff',  multi: 5.0,  duration: 300  } },
-  '1,4,7':   { grow: 2700, reward: { type: 'tokensGain', pct: 1.5 } },
-  '3,5,7':   { grow: 2700, reward: { type: 'jumpBuff',   duration: 7200 } },
-  '4,6,7':   { grow: 3600, reward: { type: 'tokensGain', pct: 2.0 } },
+  '2,3,6':   { grow: 1800, reward: { type: 'fx', id: 'fireflies', duration: 600 } },
+  '4,5,6':   { grow: 2400, reward: { type: 'fx', id: 'spores3',   duration: 600 } },
+  '0,4,6':   { grow: 2400, reward: { type: 'matter' } },
+  '1,5,6':   { grow: 2400, reward: { type: 'fx', id: 'petals',    duration: 600 } },
+  '0,2,7':   { grow: 2400, reward: { type: 'accel', pct: 0.5 } },
+  '1,4,7':   { grow: 2700, reward: { type: 'matter' } },
+  '3,5,7':   { grow: 2700, reward: { type: 'accel', pct: 0.5 } },
+  '4,6,7':   { grow: 3600, reward: { type: 'matter' } },
   '5,6,7':   { grow: 3600, reward: { type: 'unlockSlot'  } },
 };
 
@@ -284,16 +297,17 @@ const _creatures  = [];
 let _tableOpen    = false;
 let _tableCi      = -1;
 let _building     = {};   // `${ci}_${si}` → typeId[] (réservation, pas encore déduit)
-let _fogFxTimer    = 0;
-let _fogOrigColor  = null;
 let _lastPlayerPos = null;
 const _catalogue   = {};
 let _fieldMesh     = null;
 let _fieldUniforms = null;
+let _hint          = null;
+const _hintPos     = new THREE.Vector3();
 
 const COLLECT_R = 1.5;
 const HARVEST_R = 2.5;
-const MAX_FLOAT  = 6;
+const HINT_R    = 1.5;
+const MAX_FLOAT  = 9;
 const ACCEL_COST = 5;
 const ACCEL_PCT  = 0.20;
 const ACCEL_MAX  = 5;
@@ -320,6 +334,8 @@ function _loadSlots() {
     if (!data) return;
     data.forEach((slots, ci) => {
       if (!_creatures[ci]) return;
+      // Les slots gagnés par unlockSlot ne sont pas dans FARM_DEFS : sans ça, ils (et ce qui y pousse) disparaissaient au retour.
+      while (_creatures[ci].slots.length < Math.min(slots.length, 3)) _creatures[ci].slots.push(_emptySlot());
       slots.forEach((sd, si) => {
         if (!sd || si >= _creatures[ci].slots.length) return;
         const slot = _creatures[ci].slots[si];
@@ -477,6 +493,8 @@ function _makeAbyssa(x, z) {                           // raie abyssale — disq
   g.scale.setScalar(4); g.position.set(x, _heightFn ? _heightFn(x, z) : 0, z); scene.add(g); return g;
 }
 const _BUILDERS = [_makeMélusyne, _makeVorax, _makeThalassa, _makeAbyssa];
+// Corps, pas les tentacules ni les épines (fines) ; Abyssa sous 3,9 pour rester à portée de dialogue.
+const _HIT_R = [2.2, 2.8, 1.2, 3.3];
 
 // ── EXCROISSANCE ──────────────────────────────────────────────────────────────
 function _excColor(combo) {
@@ -589,11 +607,12 @@ function _fmtDur(s) {
 export function rewardDesc(reward) {
   if (!reward) return '';
   switch (reward.type) {
-    case 'tokensMult': return `×${reward.multi} DATA · ${_fmtDur(reward.duration)}`;
-    case 'tokensGain': return `+${Math.round(reward.pct * 100)}% DATA actuels`;
+    case 'matter':     return reward.mats ? GARDEN.matter(Object.entries(reward.mats).map(([m, n]) => `${n} ${INVENTORY.materials[m].name}`).join(' · ')) : '';
+    case 'accel':      return GARDEN.accel(reward.pct);
+    case 'fx':         return GARDEN.fxDesc(GARDEN.fx[reward.id], _fmtDur(reward.duration));
     case 'speedBuff':  return `vitesse ×${reward.multi} · ${_fmtDur(reward.duration)}`;
     case 'jumpBuff':   return `double saut · ${_fmtDur(reward.duration)}`;
-    case 'worldFx':    return `effet monde · ${_fmtDur(reward.duration)}`;
+    case 'worldFx':    return GARDEN.fxDesc(GARDEN.fx.fog, _fmtDur(reward.duration));
     case 'unlockSlot': return 'slot permanent';
     case 'sporeRare':  return `spore ${SPORE_TYPES[reward.typeId]?.name ?? '?'}`;
     default: return '';
@@ -602,20 +621,31 @@ export function rewardDesc(reward) {
 function _fallbackDef(combo) {
   const avg  = combo.reduce((s, id) => s + (RARITY[id] || 1), 0) / combo.length;
   const grow = Math.round(Math.min(3600, 120 * avg * (0.8 + combo.length * 0.3)));
-  return { grow, reward: { type: 'tokensGain', pct: avg * 0.04 } };
+  return { grow, reward: { type: 'matter' } };
 }
 
 // ── RÉCOMPENSES ───────────────────────────────────────────────────────────────
 function _applyReward(reward) {
   switch (reward.type) {
-    case 'tokensMult':
-      activateDataMult(reward.multi, reward.duration);
-      showFlash(`×${reward.multi} DATA · ${_fmtDur(reward.duration)}`, true);
+    case 'matter':
+      if (reward.mats) showFlash(giveGift(reward.mats), true);
       break;
-    case 'tokensGain': {
-      const gain = Math.floor(getData() * reward.pct);
-      addData(gain); showFlash(`+${fmtNumber(gain)} DATA`, true); break;
+    case 'accel': {
+      // Les autres cultures en cours gagnent pct de ce qu'il leur reste à pousser.
+      const now = Date.now();
+      for (const c of _creatures) for (const sl of c.slots) {
+        if (!sl.combo || sl.mature) continue;
+        const left = sl.growStart + sl.growDuration * 1000 - now;
+        if (left > 0) sl.growStart -= left * reward.pct;
+      }
+      _saveSlots();
+      showFlash(GARDEN.accelDone, true);
+      break;
     }
+    case 'fx':
+      activateGardenFx(reward.id, reward.duration);
+      showFlash(GARDEN.fxDesc(GARDEN.fx[reward.id], _fmtDur(reward.duration)), true);
+      break;
     case 'speedBuff':
       activateSpeedBuff(reward.multi, reward.duration);
       showFlash(`vitesse ×${reward.multi} · ${_fmtDur(reward.duration)}`, true); break;
@@ -623,13 +653,12 @@ function _applyReward(reward) {
       activateJumpBuff(reward.duration);
       showFlash(`double saut · ${_fmtDur(reward.duration)}`, true); break;
     case 'worldFx':
-      if (!_fogOrigColor) _fogOrigColor = scene.fog.color.getHex();
-      scene.fog.color.setHex(reward.fogColor); _fogFxTimer = reward.duration;
-      showFlash('effet monde', true); break;
+      setGardenFogTint(reward.fogColor);
+      activateGardenFx('fog', reward.duration);
+      showFlash(GARDEN.fxDesc(GARDEN.fx.fog, _fmtDur(reward.duration)), true); break;
     case 'unlockSlot': {
       const tgt = _creatures.find(c => c.slots.length < 3);
-      if (tgt) { tgt.slots.push({ combo: null, growStart: null, growDuration: null, reward: null, excMesh: null, mature: false, excX: 0, excY: 0, excZ: 0, accelCount: 0 }); showFlash(`${tgt.npc.name} + slot`, true); }
-      else { addData(Math.floor(getData() * 0.5)); showFlash('+50% DATA', true); }
+      if (tgt) { tgt.slots.push(_emptySlot()); _saveSlots(); showFlash(`${tgt.npc.name} + slot`, true); }
       break;
     }
     case 'sporeRare':
@@ -654,8 +683,9 @@ function _plant(ci, si) {
   if (combo.length < 2) return;
   if (!_spendCombo(combo)) return;
   const def  = COMBOS[[...combo].sort((a, b) => a - b).join(',')] || _fallbackDef(combo);
+  const reward = def.reward.type === 'matter' ? { type: 'matter', mats: _matterFor(combo, def.reward.mult) } : def.reward;
   const slot = _creatures[ci].slots[si];
-  Object.assign(slot, { combo, growStart: Date.now(), growDuration: def.grow, reward: def.reward, mature: false, accelCount: 0 });
+  Object.assign(slot, { combo, growStart: Date.now(), growDuration: def.grow, reward, mature: false, accelCount: 0 });
   _building[key] = [];
   _spawnExc(ci, si);
   _saveSlots();
@@ -897,6 +927,10 @@ function _onKey(e) {
 }
 
 // ── INIT / DISPOSE ────────────────────────────────────────────────────────────
+function _emptySlot() {
+  return { combo: null, growStart: null, growDuration: null, reward: null, excMesh: null, mature: false, excX: 0, excY: 0, excZ: 0, accelCount: 0 };
+}
+
 export function initSpores(heightFn) {
   if (_creatures.length > 0) return;
   _heightFn = heightFn;
@@ -908,11 +942,8 @@ export function initSpores(heightFn) {
   FARM_DEFS.forEach((def, i) => {
     const [x, z] = FARM_POS[i];
     const mesh   = _BUILDERS[i](x, z);
-    const slots  = Array.from({ length: def.slots }, () => ({
-      combo: null, growStart: null, growDuration: null, reward: null,
-      excMesh: null, mature: false, excX: 0, excY: 0, excZ: 0, accelCount: 0,
-    }));
-    const npc = { mesh, name: def.name, lines: [], lineIndex: 0, type: 'immobile', visible: true, baseScale: 1 };
+    const slots  = Array.from({ length: def.slots }, _emptySlot);
+    const npc = { mesh, name: def.name, lines: [], lineIndex: 0, type: 'immobile', visible: true, baseScale: 1, hitR: _HIT_R[i] };
     npc.customOpen = () => openFarmTable(i);
     npcs.push(npc);
     _creatures.push({ mesh, npc, slots, x, z });
@@ -920,12 +951,21 @@ export function initSpores(heightFn) {
 
   _loadCatalogue();
   _loadSlots();
+  _hint = makeWorldHint(() => _hintPos);
   window.addEventListener('keydown', _onKey, true);
+}
+
+// Flash du passé (monolithe de l'océan) : ni champ ni spores flottantes. Les créatures-hôtes sont des PNJ,
+// masqués avec les autres par le niveau.
+export function setSporesHidden(on) {
+  if (_fieldMesh) _fieldMesh.visible = !on;
+  for (const s of _floating) s.mesh.visible = !on;
 }
 
 export function disposeSpores() {
   window.removeEventListener('keydown', _onKey, true);
   if (_tableOpen) closeFarmTable();
+  if (_hint) { _hint.dispose(); _hint = null; }
   if (_fieldMesh) { _fieldMesh.geometry.dispose(); _fieldMesh.material.dispose(); scene.remove(_fieldMesh); _fieldMesh = null; _fieldUniforms = null; }
   for (const s of _floating) { s.mesh.geometry.dispose(); s.mesh.material.dispose(); scene.remove(s.mesh); }
   _floating.length = 0;
@@ -938,19 +978,15 @@ export function disposeSpores() {
   }
   _saveSlots();
   _creatures.length = 0;
-  if (_fogOrigColor) { scene.fog.color.setHex(_fogOrigColor); _fogOrigColor = null; _fogFxTimer = 0; }
 }
 
 // ── UPDATE ────────────────────────────────────────────────────────────────────
 export function updateSpores(dt, playerPos) {
   _lastPlayerPos = playerPos;
-  if (_fogFxTimer > 0) {
-    _fogFxTimer -= dt;
-    if (_fogFxTimer <= 0 && _fogOrigColor) { scene.fog.color.setHex(_fogOrigColor); _fogOrigColor = null; }
-  }
 
   _spawnTimer -= dt;
-  if (_spawnTimer <= 0 && _floating.length < MAX_FLOAT) { _spawnSpore(_randomType()); _spawnTimer = rr(30, 40); }
+  const mult = _sporeMult();
+  if (_spawnTimer <= 0 && _floating.length < MAX_FLOAT * mult) { _spawnSpore(_randomType()); _spawnTimer = rr(30, 40) / mult; }
 
   const t = performance.now() / 1000;
   if (_fieldUniforms) _fieldUniforms.uTime.value = t;
@@ -967,6 +1003,7 @@ export function updateSpores(dt, playerPos) {
     }
   }
 
+  let near = null, nearD = HINT_R;
   for (let ci = 0; ci < _creatures.length; ci++) {
     const c = _creatures[ci];
     for (let si = 0; si < c.slots.length; si++) {
@@ -975,6 +1012,8 @@ export function updateSpores(dt, playerPos) {
       const pct = Math.min(1, (Date.now() - slot.growStart) / 1000 / slot.growDuration);
       if (pct >= 1 && !slot.mature) { slot.mature = true; _saveSlots(); }
       if (slot.mature) {
+        const d = Math.hypot(playerPos.x - slot.excX, playerPos.z - slot.excZ);
+        if (d < nearD) { nearD = d; near = slot; }
         // Respiration douce + éclat pulsé pour signaler la maturité
         slot.excMesh.scale.setScalar(1.0 + Math.sin(t * 2.5) * 0.06);
         const glow = 3.0 + Math.sin(t * 2.5) * 1.5;
@@ -984,6 +1023,11 @@ export function updateSpores(dt, playerPos) {
         slot.excMesh.traverse(ch => { if (ch.isMesh) ch.material.emissiveIntensity = 1.2 * pct + 0.3; });
       }
     }
+  }
+
+  if (_hint) {
+    if (near) { _hintPos.set(near.excX, near.excY + 2.4, near.excZ); _hint.setText(GARDEN.harvestHint(rewardDesc(near.reward))); _hint.show(); }
+    else _hint.hide();
   }
 
   if (_tableOpen && Math.floor(t) !== Math.floor(t - dt)) _renderTable(_tableCi);

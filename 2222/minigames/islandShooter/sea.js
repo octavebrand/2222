@@ -10,7 +10,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { scene } from '../../world.js';
 import { fireBolt, burst } from '../railshooter/shots.js';
 import { playTone } from '../../audio/sfx.js';
-import { G, rr, seaSpot } from './state.js';
+import { G, rr, seaSpot, tally } from './state.js';
 
 const SUB_N = 6, MED_N = 6;
 const SUB = { col: 0xFF6A00, hull: 4, value: 50 };
@@ -111,7 +111,7 @@ export function spawnSea(kind, p) {
     pulse: 0, yaw: Math.atan2(p.x - spot.x, p.z - spot.z), bob: Math.random() * 6, flash: 0 });
   e.pos.set(spot.x, G.waterY - 3, spot.z);
   e.onHit  = () => { e.flash = 0.1; };
-  e.onKill = () => { G.killed++; burst(e.pos, e.col, 40, 16); };
+  e.onKill = () => { tally(e.kind); burst(e.pos, e.col, 40, 16); G.dropLoot?.(e.pos); };
   G.spawned++;
   burst(_v.set(spot.x, G.waterY + 0.3, spot.z), 0xBFEFFF, 20, 8);
   return true;

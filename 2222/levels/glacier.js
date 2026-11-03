@@ -407,7 +407,10 @@ const _mix = ([a, b], k) => a + (b - a) * k;
 function _updateWeather(dt) {
   _wK += Math.sign(_wTarget - _wK) * Math.min(Math.abs(_wTarget - _wK), dt / BLEND);
   const k = _wK;
-  scene.fog.near = _mix(WX.fogNear, k); scene.fog.far = _mix(WX.fogFar, k);
+  // Vue de haut (boucles inversées) : la caméra est à ~30 u, le blizzard (34 u) aurait tout noyé ;
+  // le brouillard se compte alors à partir de la sonde.
+  const off = G.top ? camera.position.distanceTo(getPlayer().position) : 0;
+  scene.fog.near = _mix(WX.fogNear, k) + off; scene.fog.far = _mix(WX.fogFar, k) + off;
   scene.fog.color.copy(FOG_CALM).lerp(FOG_STORM, k);
   renderer.setClearColor(scene.fog.color, 1);
   const u = skyMat.uniforms;

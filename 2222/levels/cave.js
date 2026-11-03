@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { scene, rr, renderer } from '../world.js';
 import { skyMesh, sun, ambLight, hemiLight, sunDisc, sunHalo } from '../sky.js';
-import { upgrades, addDataFlat, getMultiplicateur, getTransmissionCount } from '../idle.js';
+import { addDataFlat } from '../idle.js';
 import { triggerMonologue } from '../monologue.js';
 import { MONOLOGUES } from '../dialogues.js';
 import { LV } from '../levelIds.js';
@@ -24,12 +24,11 @@ const CEILING  = 4.5;
 
 // ── Mini-jeu ─────────────────────────────────────────────────────────────────
 const MG_DURATION = 60;
-// Même règle que les courses : gain = perf × taux de progression, jamais indexé sur la
+// Même règle que les courses : gain = perf × taux de base, jamais indexé sur la
 // fortune, versé en data (la jauge plafonnée écrêtait tout). CAVE_PAR provisoire.
 const CAVE_PAR       = 40;
 const PERF_CAP       = 2.0;
 const BASE_DATA_RATE = 3000;
-const RATE_PER_TX    = 0.35;
 const GEM_COUNT   = 9;
 
 const GEM_TYPES = [
@@ -101,8 +100,7 @@ function _endMinigame() {
   _clearGems();
 
   const perf   = Math.min(PERF_CAP, _mgScore / CAVE_PAR);
-  const rate   = BASE_DATA_RATE * Math.pow(1.5, upgrades.dataRateLevel) * (1 + RATE_PER_TX * getTransmissionCount());
-  const earned = Math.round(perf * rate * getMultiplicateur());
+  const earned = Math.round(perf * BASE_DATA_RATE);
   addDataFlat(earned);
   triggerMonologue(MONOLOGUES.l8_cave_win(_mgCount), 'cave_win_1');
 

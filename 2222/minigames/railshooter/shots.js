@@ -18,7 +18,9 @@ const MIN_FLIGHT = 0.28;  // le 1er missile ne peut pas arriver avant ça
 // Missiles plus rapides (vol ÷ speed) et plus gros (× size) : l'hôte et ses objets les règlent
 // (mode de tir de l'île). 1 / 1 par défaut, runner et sortie inchangés.
 let _mSpeed = 1, _mSize = 1;
-export function setMissileMods({ speed = 1, size = 1 } = {}) { _mSpeed = speed; _mSize = size; }
+export function setMissileMods({ speed = 1, size = 1, tint = 0xFFFFFF } = {}) { _mSpeed = speed; _mSize = size; _mTint = tint; }
+let _mTint = 0xFFFFFF;   // couleur des missiles du joueur : les objets du mode de tir de l'île la changent
+const LOB_DELAY = 0.3;   // un missile en cloche arrive un peu plus tard
 const BOLT_N     = 24;
 const BOLT_SPEED = 34;
 const BOLT_LIFE  = 3.5;
@@ -35,6 +37,11 @@ export const enemyBolts = [];   // { kind: 'bolt', pos, alive } : même interfac
 let _missileMesh = null, _trailMesh = null, _boltMesh = null, _boltGlow = null, _markMesh = null, _sparkMesh = null;
 let _sparkHead = 0;
 let _ceasefire = 0;
+// Solides qui arrêtent les tirs ennemis, fournis par le niveau (blocs de l'arène
+// du grand show) : fn(x, y, z) → vrai dans un solide. Pas remis à zéro par
+// initShots/disposeShots : il appartient au niveau, pas à la partie.
+let _boltWall = null;
+export function setBoltWalls(fn) { _boltWall = fn; }
 const _impacts = [];
 const _dummy  = new THREE.Object3D();
 const _v      = new THREE.Vector3();
@@ -63,7 +70,7 @@ export function initShots() {
   disposeShots();
   _mSpeed = 1; _mSize = 1;
   _missiles = Array.from({ length: MISSILE_N }, () => ({ active: false, tgt: null, last: new THREE.Vector3(),
-    t0: 0, t1: 0, side: 0, lift: 0, k: 0, n: 1, trail: new Float32Array(TRAIL_N * 3), th: 0, tc: 0 }));
+    t0: 0, t1: 0, side: 0, lift: 0, k: 0, n: 1, mul: 1, gen: 0, lob: false, trail: new Float32Array(TRAIL_N * 3), th: 0, tc: 0 }));
   enemyBolts.length = 0;
   for (let i = 0; i < BOLT_N; i++) enemyBolts.push({ kind: 'bolt', alive: false, col: 0xFF3355, pos: new THREE.Vector3(),
     vx: 0, vy: 0, vz: 0, life: 0, tx: 0, ty: 0, tz: 0, eta: 0, age: 0, mark: false });
@@ -71,6 +78,7 @@ export function initShots() {
   _sparkHead = 0;
 
   _missileMesh = _im(new THREE.OctahedronGeometry(0.42), new THREE.MeshBasicMaterial({ color: 0xFFFFFF }), MISSILE_N);
+  for (let k = 0; k < MISSILE_N; k++) _missileMesh.setColorAt(k, _col.setHex(0xFFFFFF));   // l'attribut doit exister dès le départ (sinon recompilation en pleine partie)
   _trailMesh   = _im(new THREE.SphereGeometry(0.3, 6, 4), _additive({ color: 0x66EEFF, opacity: 0.55 }), MISSILE_N * TRAIL_N);
   // Matériaux blancs : la couleur vient de l'instance, celle du tireur.
   _boltMesh    = _im(new THREE.CapsuleGeometry(0.45, 2.2, 4, 8), new THREE.MeshBasicMaterial(), BOLT_N);
@@ -93,18 +101,26 @@ export function initShots() {
 // s16 / origin : durée d'une double-croche et 1er temps du morceau, pour caler
 // chaque impact sur la grille rythmique. origin null : pas de grille (morceau à
 // tempo changeant), les impacts s'égrènent tous les s16 à partir du vol minimal.
-export function fireVolley(targets, now, s16, origin) {
-  const flight = MIN_FLIGHT / _mSpeed;
+// opts (mode de tir de l'île) : muls — dégâts × de chaque missile (verrou chargé) ; gen — 0 pour une
+// salve du joueur, 1 pour un missile dérivé (ricochet, hydre, hérisson…, qui n'en déclenche pas
+// d'autres) ; lob — missiles en cloche (Noix de coco).
+export function fireVolley(targets, now, s16, origin, opts = {}) {
+  const flight = MIN_FLIGHT / _mSpeed + (opts.lob ? LOB_DELAY : 0);
   const first = origin == null ? now + flight : origin + Math.ceil((now + flight - origin) / s16) * s16;
   const n = targets.length;
   targets.forEach((tgt, k) => {
-    const m = _missiles.find(v => !v.active);
-    if (!m) return;
+    const i = _missiles.findIndex(v => !v.active);
+    if (i < 0) return;
+    const m = _missiles[i];
     m.active = true; m.tgt = tgt; m.last.copy(tgt.pos);
+    tgt.inbound = (tgt.inbound ?? 0) + 1;   // missiles en vol vers elle (lockon.js : waitImpact)
     m.t0 = now; m.t1 = first + k * s16;
-    m.side = (k % 2 ? 1 : -1) * (3 + (k >> 1) * 1.6);
-    m.lift = 4 + (k % 3) * 1.5;
+    m.side = (k % 2 ? 1 : -1) * (3 + (k >> 1) * 1.6) * (opts.lob ? 0.4 : 1);
+    m.lift = opts.lob ? 14 + (k % 3) * 1.5 : 4 + (k % 3) * 1.5;
     m.k = k; m.n = n; m.th = 0; m.tc = 0;
+    m.mul = opts.muls?.[k] ?? 1; m.gen = opts.gen ?? 0; m.lob = !!opts.lob;
+    _missileMesh.setColorAt(i, _col.setHex(m.gen ? 0xFFFFFF : _mTint));
+    _missileMesh.instanceColor.needsUpdate = true;
   });
 }
 
@@ -128,7 +144,7 @@ export function updateMissiles(now, from, yaw, raise = 0.8) {
       m.th = (m.th + 1) % TRAIL_N; m.tc = Math.min(TRAIL_N, m.tc + 1);
       _dummy.position.copy(_v); _dummy.rotation.set(now * 9, now * 7, 0); _dummy.scale.setScalar(_mSize);
       _dummy.updateMatrix(); _missileMesh.setMatrixAt(i, _dummy.matrix);
-      if (u >= 1) { m.active = false; _impacts.push({ tgt: m.tgt, k: m.k, n: m.n }); }
+      if (u >= 1) { m.active = false; m.tgt.inbound--; _impacts.push({ tgt: m.tgt, k: m.k, n: m.n, mul: m.mul, gen: m.gen }); }
     }
     if (!m.active) { _hide(_missileMesh, i); m.tc = Math.max(0, m.tc - 2); }
     // Traînée : j = 0 est le point le plus récent ; elle se résorbe par la queue.
@@ -157,6 +173,7 @@ function _takeBolt(col) {
   _boltMesh.setColorAt(k, _col.setHex(col)); _boltGlow.setColorAt(k, _col); _markMesh.setColorAt(k, _col);
   _boltMesh.instanceColor.needsUpdate = true; _boltGlow.instanceColor.needsUpdate = true; _markMesh.instanceColor.needsUpdate = true;
   s.age = 0;
+  s.fx = 0; s.fy = 0; s.fz = 0;
   return s;
 }
 
@@ -176,6 +193,7 @@ export function fireBolt(from, playerPos, playerVel, col = 0xFF3355, carrier = n
   const s = _takeBolt(col);
   if (!s) return;
   s.mark = mark;
+  s.fx = from.x; s.fy = from.y; s.fz = from.z;   // d'où il part (Renvoi : il repart frapper son tireur)
   const cx = carrier?.x ?? 0, cz = carrier?.z ?? 0;
   // Visée dans le repère du tireur : le joueur s'y déplace à sa vitesse relative.
   const rx = playerVel.x - cx, rz = playerVel.z - cz;
@@ -207,6 +225,9 @@ export function dropMine(pos, col) {
 
 // Répit après un coup : sans lui, les tirs déjà en route arrivaient juste après
 // l'invulnérabilité, et un coup en appelait un autre.
+// Les ennemis se taisent pendant sec secondes (Éclipse, mode de tir de l'île).
+export function holdFire(sec) { _ceasefire = Math.max(_ceasefire, sec); }
+
 export function blastBolts(center) {
   _ceasefire = CEASEFIRE;
   for (const b of enemyBolts) if (b.alive && b.pos.distanceTo(center) < BLAST_R) killBolt(b);
@@ -215,6 +236,16 @@ export function blastBolts(center) {
 function killBolt(b) {
   b.alive = false;
   burst(b.pos, b.col, 12, 10);
+}
+
+// Frôlement (Renvoi, mode de tir de l'île) : fn(tir) quand un tir arrive près du joueur sur une
+// trajectoire qui le manque ; si fn renvoie true, le tir est renvoyé (il disparaît ici).
+let _onGraze = null;
+export function setBoltGraze(fn) { _onGraze = fn; }
+// Distance à laquelle la trajectoire du tir passera du joueur (supposé immobile) ; w : du tir au joueur.
+function _missDist(s, wx, wy, wz) {
+  const v2 = s.vx * s.vx + s.vy * s.vy + s.vz * s.vz, u = (wx * s.vx + wy * s.vy + wz * s.vz) / (v2 || 1);
+  return u <= 0 ? Math.hypot(wx, wy, wz) : Math.hypot(wx - s.vx * u, wy - s.vy * u, wz - s.vz * u);
 }
 
 // 'hit' si le joueur est touché cette frame, 'near' s'il est frôlé, sinon null.
@@ -230,11 +261,20 @@ export function updateBolts(dt, playerPos) {
       s.life -= dt; s.age += dt;
       const dx = playerPos.x - p.x, dy = py - p.y, dz = playerPos.z - p.z;
       const d2 = dx * dx + dy * dy + dz * dz;
-      if (d2 < BOLT_HIT_R * BOLT_HIT_R) {
+      const moving = s.vx || s.vy || s.vz;
+      // Point d'arrivée et mi-parcours : à 20 u/s et faible fps, un pas franchissait un bloc de 2,4 u.
+      if (_boltWall && moving && (_boltWall(p.x, p.y, p.z)
+          || _boltWall(p.x - s.vx * dt * 0.5, p.y - s.vy * dt * 0.5, p.z - s.vz * dt * 0.5))) {
+        s.alive = false;
+        burst(p, s.col, 10, 8);
+        playTone(160, { dur: 0.08, vol: 0.05, type: 'square', to: 80, cutoff: 900 });
+      } else if (d2 < BOLT_HIT_R * BOLT_HIT_R) {
         s.alive = false; hit = 'hit';
         burst(p, s.col, 14, 10);
       } else if (!s.near && d2 < BOLT_NEAR_R * BOLT_NEAR_R) {
-        s.near = true; hit ??= 'near';
+        s.near = true;
+        if (_onGraze && moving && _missDist(s, dx, dy, dz) > BOLT_HIT_R && _onGraze(s)) s.alive = false;
+        else hit ??= 'near';
       } else if (s.life <= 0) s.alive = false;
     }
     if (s.alive) {

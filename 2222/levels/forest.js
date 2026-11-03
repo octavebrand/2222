@@ -1,9 +1,10 @@
-import { rand, randStream, rr, isFreeSpot, occupiedPositions, registerExclusionZone, scene, H } from '../world.js';
+import * as THREE from 'three';
+import { rand, randStream, rr, rp, isFreeSpot, occupiedPositions, registerExclusionZone, scene, terrainMesh_, H as worldH } from '../world.js';
 export { H as heightFn };
-import { makeTree, makeColumn, makeTemple,
+import { makeTree, TREE_GREEN, makeColumn, makeTemple,
          makeSpiralPlant, makeMirror, makeStairway, makeScreen, makeColorBall } from '../objects.js';
-import { scatterGrass, scatterFerns, scatterFlowers, scatterRocks } from '../vegetation.js';
-import { makeGoddess, makeRedBall, closeDialogue, npcs } from '../npc.js';
+import { scatterGrass, scatterFerns, scatterFlowers, scatterGiantFlowers, scatterRocks, FLOWERS_MEADOW, FLOWERS_SUNFLOWER } from '../vegetation.js';
+import { makeGoddess, makeRedBall, closeDialogue, npcs, setDanceMode } from '../npc.js';
 import { setPlayerFrozen } from '../player.js';
 import * as race from '../minigames/race.js';
 import { triggerMonologue, clearAmbientPool } from '../monologue.js';
@@ -17,7 +18,7 @@ import { queuePortalGuide } from '../cinematics/portalGuide.js';
 import { queueSphereIntercept } from '../cinematics/sphereIntercept.js';
 import { queueMonolithFlashback } from '../cinematics/monolithFlashback.js';
 import { isCinematicQueued } from '../cinematics/index.js';
-import { unlockLevel, isSonarCollected } from '../idle.js';
+import { unlockLevel } from '../idle.js';
 import { refreshPortalLocks, stashPortals } from '../portals.js';
 import { getLastMainLevel, currentLevel, getLevelSeed } from '../levelManager.js';
 import { save } from '../saveManager.js';
@@ -118,7 +119,7 @@ function _inClearing(x, z, margin = 0) {
 function _setPast(on) {
   _treeObjects.forEach(o => { o.visible = !on; });
   _decorObjects.forEach(({ obj }) => { obj.visible = !on; });
-  for (const m of [_rocksMesh, _grassMesh, ..._fernsMeshes, ..._flowerMeshes]) if (m) m.visible = !on;
+  for (const m of [_rocksMesh, _grassMesh, ..._fernsMeshes, ..._flowerMeshes, _craterClods]) if (m) m.visible = !on;
   // PNJ (Déesse, Directeur, Danseur, Sphère rouge…) et portails : n'existaient pas.
   // Maillages masqués, lumières mises à 0 sans être retirées : en changer le nombre
   // recompilerait tous les shaders en pleine scène.
@@ -136,16 +137,151 @@ function _setPast(on) {
 }
 
 
+// Paysage tiré de la graine : dosages et feuillage. La graine par défaut garde les valeurs
+// d'origine (cinématique d'arrivée calée dessus). Plafonds : un tirage dense s'arrête au coût
+// de la forêt par défaut, qui ne rame pas. Comptés en meshes, pas en objets : d'un arbre à
+// l'autre, de 7 à 14 meshes à ombre ; un plafond en nombre d'arbres laissait passer +18 %.
+const TREE_MESHES_MAX = 1430, DECOR_MESHES_MAX = 1414; // ceux de la graine par défaut
+const _meshCount = o => { let n = 0; o.traverse(c => { if (c.isMesh) n++; }); return n; };
+let _treeMeshes = 0, _decorMeshes = 0;
+const BIOME_DEFAULT = { treeClusters: 8, treeScatter: 40, temples: 4, columnClusters: 5, decor: 1,
+                        rocks: 50, ferns: 400, flowers: 1600, leaves: TREE_GREEN, relief: null,
+                        meadow: FLOWERS_MEADOW, sunflowers: 0, giants: 0 };
+// Feuillages : arbres (blob, leaf), fougères, herbe, et teinte du sol (multiplie ses couleurs).
+const GREEN = { ...TREE_GREEN, fern: null, grass: null, ground: null };
+const LEAVES = [
+  GREEN, GREEN,
+  { blob: [0xB5541E, 0xC9762A, 0x9C3A18, 0xD9A23A, 0x7A2E12, 0xBF8A2A, 0xA84A1C], leaf: [0xE0B040, 0xD07A28, 0xC05020, 0xE8C860, 0xB84018], // automne
+    fern: [0xC8742A, 0xA84A1C, 0xD9A23A, 0x8A3A16], grass: [0x8A7A30, 0x9A8A3A, 0x7A6A28, 0xA8964A], ground: [1.12, .92, .8] },
+  { blob: [0xE89AB8, 0xF2B5CC, 0xD77FA3, 0xF5C8D8, 0xC96A92, 0xEFA8C2, 0xDB8CB0], leaf: [0xFFD0E0, 0xF4A8C4, 0xFFE0EC, 0xE890B0, 0xFFC0D8], // cerisiers
+    fern: [0x3A8A30, 0x4A9A38, 0xE8A0C0, 0x2E7A28], grass: null, ground: [1.04, 1.02, 1] },
+  { blob: [0x4A3A8A, 0x5A4AA0, 0x3A2E70, 0x6A58B0, 0x2E2A60, 0x5048A0, 0x40387A], leaf: [0x7A68D0, 0x6A80E0, 0x8A70E0, 0x5A90D0, 0x9A80F0], // crépuscule
+    fern: [0x4A5AB0, 0x3A4A90, 0x6A5AC0, 0x2E8A9A], grass: [0x3A5A60, 0x4A6A70, 0x2E4A58, 0x5A7A80], ground: [.82, .9, 1.12] },
+  { blob: [0x6A6A60, 0x7A7468, 0x5A5850, 0x86806E, 0x4E4C46, 0x726C5E, 0x625E54], leaf: [0x8A8678, 0x9A9484, 0x7A766A, 0xA49E8C, 0x6E6A5E], // bois mort
+    fern: [0x6A6450, 0x5A5444, 0x7A7258, 0x4E4A3C], grass: [0x7A7450, 0x6A6444, 0x8A8458, 0x5E5A40], ground: [1.02, .9, .82] },
+];
+const MEADOWS = [
+  FLOWERS_MEADOW, FLOWERS_MEADOW,
+  { ...FLOWERS_MEADOW, cols: [0xFFFFFF, 0xF4F0E4, 0xFFF4D0, 0xEDE8FF] },           // blanches
+  { ...FLOWERS_MEADOW, cols: [0x4466FF, 0x77AAFF, 0x9988FF, 0x55CCFF, 0xB0C8FF] }, // bleues
+  { ...FLOWERS_MEADOW, cols: [0xFF2211, 0xE01A10, 0xFF4422, 0xC81008] },            // coquelicots
+];
+let _biome = BIOME_DEFAULT;
+function _rollBiome() {
+  if (getLevelSeed(LV.FOREST) === defaultSeed) return BIOME_DEFAULT;
+  randStream('paysage');
+  const n = (a, b) => Math.round(rr(a, b));
+  const leaves = rp(LEAVES);
+  return { treeClusters: n(2, 12), treeScatter: n(5, 60), temples: n(1, 6), columnClusters: n(0, 9), decor: rr(0.3, 1.6),
+           rocks: n(10, 90), flowers: n(400, 2600), leaves,
+           // Une fois sur quatre, pas de fougères du tout : partout, elles faisaient « même forêt ».
+           ferns: rand() < .25 ? 0 : n(80, 650),
+           fernStyle: { cols: leaves.fern ?? undefined, sides: n(3, 7), size: rr(.6, 1.6) },
+           relief: { a: [rr(1, 9), rr(.5, 3.5), rr(.2, .9)], f: [rr(.035, .09), rr(.03, .08), rr(.12, .22), rr(.1, .2)],
+                     p: Array.from({ length: 6 }, () => rr(0, Math.PI * 2)) },
+           meadow: rp(MEADOWS),
+           // Champs de tournesols (1 à 3) et fleurs géantes : pas à chaque fois.
+           sunflowers: rand() < .4 ? n(60, 220) : 0,
+           fields: Array.from({ length: n(1, 3) }, () => ({ x: rr(-55, 55), z: rr(-55, 55), r: rr(8, 15) })),
+           giants: rand() < .3 ? n(12, 45) : 0 };
+}
+
+// Cratère de la sonde, au point d'apparition (cinématique d'arrivée) : il reste, quelle que soit
+// la graine. Sans lui, on retrouvait la sonde intacte dans l'herbe et on cherchait « le truc
+// tombé du ciel ». Cuvette, bourrelet, sol calciné (_reshapeGround), mottes projetées.
+export const CRATER = { x: 0, z: 0, r: 5.5, depth: 1.1, rim: .35 };
+const _craterDist = (x, z) => Math.hypot(x - CRATER.x, z - CRATER.z);
+let _craterOn = false, _craterClods = null;
+function _crater(x, z) {
+  const r = _craterDist(x, z);
+  if (r > CRATER.r + 5) return 0;
+  return (r < CRATER.r ? -CRATER.depth * (1 - (r / CRATER.r) ** 2) : 0) + CRATER.rim * Math.exp(-(((r - CRATER.r) / 1.4) ** 2));
+}
+
+// Relief : celui de world.js pour la graine par défaut, tiré de la graine sinon (même forme,
+// amplitudes, fréquences et phases différentes), plus le cratère. Le sol visible (terrainMesh_)
+// est remodelé.
+function H(x, z) {
+  const R = _biome.relief;
+  const base = !R ? worldH(x, z)
+    : Math.sin(x * R.f[0] + R.p[0]) * Math.cos(z * R.f[1] + R.p[1]) * R.a[0]
+    + Math.sin(x * R.f[2] + R.p[2]) * Math.cos(z * R.f[3] + R.p[3]) * R.a[1]
+    + Math.sin(x * .38 + R.p[4]) * Math.cos(z * .32 + R.p[5]) * R.a[2];
+  return base + (_craterOn ? _crater(x, z) : 0);
+}
+
+let _groundBackup = null;
+function _reshapeGround(tint) {
+  const geo = terrainMesh_.geometry, pos = geo.attributes.position, col = geo.attributes.color;
+  _groundBackup ??= { pos: pos.array.slice(), col: col.array.slice() };
+  const t = tint ?? [1, 1, 1], SCORCH = [.2, .15, .11];
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), z = pos.getZ(i);
+    pos.setY(i, H(x, z));
+    const burn = _craterOn ? Math.max(0, Math.min(1, (CRATER.r + 2.5 - _craterDist(x, z)) / 3.5)) * .8 : 0;
+    for (let k = 0; k < 3; k++) col.array[i * 3 + k] = Math.min(1, _groundBackup.col[i * 3 + k] * t[k] * (1 - burn) + SCORCH[k] * burn);
+  }
+  pos.needsUpdate = col.needsUpdate = true;
+  geo.computeVertexNormals(); geo.computeBoundingSphere();
+}
+// Creuse le cratère. La cinématique d'arrivée l'appelle à l'impact (il ne doit pas se voir
+// avant, dans le premier plan) ; sinon load() dès le chargement. L'herbe et les fleurs du fond
+// et du bourrelet sont écrasées après coup : les éviter au tirage décalerait toute la végétation
+// de la graine par défaut.
+export function formCrater() {
+  _craterOn = true;
+  _reshapeGround(_biome.leaves.ground);
+  const m4 = new THREE.Matrix4(), v = new THREE.Vector3(), none = new THREE.Matrix4().makeScale(0, 0, 0);
+  for (const mesh of [_grassMesh, ..._flowerMeshes]) {
+    if (!mesh?.isInstancedMesh) continue;
+    for (let i = 0; i < mesh.count; i++) {
+      mesh.getMatrixAt(i, m4); v.setFromMatrixPosition(m4);
+      if (_craterDist(v.x, v.z) < CRATER.r + 1.8) mesh.setMatrixAt(i, none);
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+  }
+  // Mottes projetées par l'impact.
+  randStream('cratere');
+  const N = 28, cols = [0x4A3A2A, 0x5A4632, 0x3A3028, 0x6A5A48];
+  _craterClods = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1, 0), new THREE.MeshPhongMaterial({ flatShading: true }), N);
+  const d = new THREE.Object3D(), c = new THREE.Color();
+  for (let i = 0; i < N; i++) {
+    const a = rand() * Math.PI * 2, r = CRATER.r * rr(.75, 1.9), sc = rr(.14, .45);
+    const x = CRATER.x + Math.cos(a) * r, z = CRATER.z + Math.sin(a) * r;
+    d.position.set(x, H(x, z) - sc * .3, z);
+    d.rotation.set(rand() * 6.3, rand() * 6.3, rand() * 6.3);
+    d.scale.set(sc, sc * rr(.6, 1), sc * rr(.8, 1.2));
+    d.updateMatrix();
+    _craterClods.setMatrixAt(i, d.matrix);
+    _craterClods.setColorAt(i, c.setHex(rp(cols)));
+  }
+  _craterClods.castShadow = _craterClods.receiveShadow = true;
+  scene.add(_craterClods);
+}
+
+function _restoreGround() {
+  if (!_groundBackup) return;
+  const geo = terrainMesh_.geometry;
+  geo.attributes.position.array.set(_groundBackup.pos);
+  geo.attributes.color.array.set(_groundBackup.col);
+  geo.attributes.position.needsUpdate = geo.attributes.color.needsUpdate = true;
+  geo.computeVertexNormals(); geo.computeBoundingSphere();
+  _groundBackup = null;
+}
+
 function spawnTree(x, z) {
-  if (_inClearing(x, z, 2)) return;
-  const obj = makeTree(x, z, H);
+  if (_inClearing(x, z, 2) || _treeMeshes >= TREE_MESHES_MAX) return;
+  const obj = makeTree(x, z, H, _biome.leaves);
+  _treeMeshes += _meshCount(obj);
   treePositions.push({ x, z });
   _treeObjects.push(obj);
 }
 
 function track(obj, x, z) {
   _decorObjects.push({ obj, x, z });
+  _decorMeshes += _meshCount(obj);
 }
+const _decorFull = () => _decorMeshes >= DECOR_MESHES_MAX;
 
 function findFreeSpot(min, max, minDist) {
   let x, z;
@@ -189,6 +325,9 @@ export function load(_scene) {
   // Nouvelle partie : le monologue suit la cinématique d'arrivée (cinematics/arrival.js).
   if (!isCinematicQueued('arrivee')) triggerMonologue(MONOLOGUES.l1_arrival, 'l1_arrival');
 
+  _biome = _rollBiome();
+  _reshapeGround(_biome.leaves.ground);
+  _treeMeshes = _decorMeshes = 0;
   occupiedPositions.push({ x: 0, z: 0 }); // temples, déesse : pas sur le point d'impact
   randStream('clairieres');
   _pickClearings();
@@ -197,7 +336,7 @@ export function load(_scene) {
 
   randStream('temples');
 
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < _biome.temples; i++) {
     let tx, tz;
     do { tx = rr(-60, 60); tz = rr(-60, 60); } while (!isFreeSpot(tx, tz, 8));
     occupiedPositions.push({ x: tx, z: tz });
@@ -208,28 +347,28 @@ export function load(_scene) {
   _redBallNPC = makeRedBall(rr(-40, 40), rr(-40, 40), 0);
 
   randStream('arbres');
-  for (let c = 0; c < 8; c++) {
+  for (let c = 0; c < _biome.treeClusters; c++) {
     const cx = rr(-58, 58), cz = rr(-58, 58);
     for (let i = 0; i < 14 + Math.floor(rand() * 14); i++) {
       const r = rand() * 16, a = rand() * Math.PI * 2;
       spawnTree(cx + Math.cos(a) * r, cz + Math.sin(a) * r);
     }
   }
-  for (let i = 0; i < 40; i++) spawnTree(rr(-68, 68), rr(-68, 68));
+  for (let i = 0; i < _biome.treeScatter; i++) spawnTree(rr(-68, 68), rr(-68, 68));
 
   randStream('decor');
-  for (let c = 0; c < 5; c++) {
+  for (let c = 0; c < _biome.columnClusters; c++) {
     const cx = rr(-55, 55), cz = rr(-55, 55);
     for (let i = 0; i < 5 + Math.floor(rand() * 6); i++) {
       const px = cx + rr(-12, 12), pz = cz + rr(-12, 12);
-      if (_inClearing(px, pz, 1.5)) continue;
+      if (_inClearing(px, pz, 1.5) || _decorFull()) continue;
       track(makeColumn(px, pz, H), px, pz);
     }
   }
   const scatterDecor = (n, range, make) => {
-    for (let i = 0; i < n; i++) {
+    for (let i = 0; i < Math.round(n * _biome.decor); i++) {
       const px = rr(-range, range), pz = rr(-range, range);
-      if (_inClearing(px, pz, 1.5)) continue;
+      if (_inClearing(px, pz, 1.5) || _decorFull()) continue;
       track(make(px, pz, H), px, pz);
     }
   };
@@ -261,17 +400,26 @@ export function load(_scene) {
 
   randStream('vegetation');
   const outsideClearing = (x, z) => !_inClearing(x, z, 1);
-  _rocksMesh    = scatterRocks(50, H, outsideClearing);
-  _grassMesh    = scatterGrass(750, H);
-  _fernsMeshes  = scatterFerns(400, H, outsideClearing);
+  _rocksMesh    = scatterRocks(_biome.rocks, H, outsideClearing);
+  _grassMesh    = scatterGrass(750, H, null, _biome.leaves.grass ?? undefined);
+
+  _fernsMeshes  = scatterFerns(_biome.ferns, H, outsideClearing, _biome.fernStyle);
   // Toujours acceptées en clairière, 1 sur 4 ailleurs : même densité qu'avant
   // en sous-bois (~370), tapis de fleurs ~3× plus dense dans les clairières.
-  _flowerMeshes = scatterFlowers(1600, H, (x, z) => _inClearing(x, z) || rand() < 0.25);
+  _flowerMeshes = scatterFlowers(_biome.flowers, H, (x, z) => _inClearing(x, z) || rand() < 0.25, _biome.meadow);
+  if (_biome.sunflowers) {
+    const inField = () => { const f = rp(_biome.fields), a = rand() * Math.PI * 2, r = Math.sqrt(rand()) * f.r;
+                            return [f.x + Math.cos(a) * r, f.z + Math.sin(a) * r]; };
+    _flowerMeshes.push(...scatterFlowers(_biome.sunflowers, H, outsideClearing, FLOWERS_SUNFLOWER, inField));
+  }
+  if (_biome.giants) _flowerMeshes.push(...scatterGiantFlowers(_biome.giants, H, outsideClearing));
+  if (!isCinematicQueued('arrivee')) formCrater();
 
   initSonar({
     heightFn: H,
     color: 0x44FFAA,
     hardcore: 'sonar-hardcore-forest',
+    onHardcore: setDanceMode,
     nodes: [
       { x: 28, z: -26,  text: SONAR_FIXED.forest[0], reward: 600 },
       { x: -34, z: 18,  text: SONAR_FIXED.forest[1], reward: 600 },
@@ -284,17 +432,16 @@ export function load(_scene) {
   });
   // Chacun son flux : leur présence ou leur nombre de tirages peut dépendre de la progression.
   randStream('directeur'); _director = makeDirector(1, { near: true }); // circuit Forêt
-  // Dock près de l'entrée, dans sa clairière (il porte la boutique), Danseur plus loin : échangés le 20/10.
+  // Dock près de l'entrée, dans sa clairière, Danseur plus loin : échangés le 20/10.
   randStream('jukebox');   _jukebox  = makeJukebox(LV.FOREST, _dockSpot ?? { far: true, minR: 14, boundR: 26 });
   randStream('danseur');   _dancer   = makeDancer(H, { minR: 25, maxR: 52 });
 
   randStream('vestiges');
   addSonarTextNodes(SONAR_NODES.forest);
   _monolithNPC = makeMonolith(22, 15, H, VESTIGES.l1_monolith);
-  // Première lecture : flash du passé, une fois la stèle refermée.
+  // Chaque lecture : flash du passé, une fois la stèle refermée.
   _monolithNPC.customOpen = () => {
     readStele(_monolithNPC);
-    if (isSonarCollected('cine:monolithe-foret')) return;
     // Sonde figée dès la lecture jusqu'à la fin du flash ; la stèle se referme 1,2 s
     // après l'inscription (au lieu des 3 s habituelles), ou dès qu'on la ferme avec E.
     setPlayerFrozen(true);
@@ -357,6 +504,9 @@ export function unload(_scene) {
   if (_dancer)   { _dancer.dispose();   _dancer   = null; }
   _clearingZones.forEach(unregister => unregister());
   _clearingZones.length = 0;
+  _restoreGround();
+  _craterOn = false;
+  if (_craterClods) { disposeObject(_craterClods); scene.remove(_craterClods); _craterClods = null; }
   _dockSpot             = null;
   _clearings.length     = 0;
   occupiedPositions.length = 0;
