@@ -31,6 +31,8 @@ let _obs = null;
 // Cosmétiques (cosmetics.js) : ceux fabriqués par le mécano et ceux portés, par sorte.
 const LOOK_BASE = { paint: 'ivoire', trail: 'aucune', core: 'blanc' };
 let _looks = { owned: [], ...LOOK_BASE };
+// Temps de Madère choisi au pupitre de la station (mountains.js), une fois le Cœur arrêté.
+let _meteo = 'soleil';
 
 export function getMaterial(id)    { return _inv[id] ?? 0; }
 export function addMaterial(id, n) { _inv[id] = getMaterial(id) + n; }
@@ -66,10 +68,14 @@ export function ownsLook(kind, id)    { return id === LOOK_BASE[kind] || _looks.
 export function addLook(kind, id)     { if (!ownsLook(kind, id)) _looks.owned.push(`${kind}:${id}`); }
 export function setLook(kind, id)     { if (ownsLook(kind, id)) _looks[kind] = id; }
 
-export function getInventorySave()    { return { mats: { ..._inv }, met: _met, drawn: [..._drawn], obs: _obs && { ..._obs }, looks: { ..._looks, owned: [..._looks.owned] } }; }
+export function getMeteo()  { return _meteo; }
+export function setMeteo(w) { _meteo = w; }
+
+export function getInventorySave()    { return { mats: { ..._inv }, met: _met, drawn: [..._drawn], obs: _obs && { ..._obs }, looks: { ..._looks, owned: [..._looks.owned] }, meteo: _meteo }; }
 export function restoreInventory(obj) {
   _inv = { ...(obj?.mats ?? {}) }; _met = !!obj?.met; _drawn = [...(obj?.drawn ?? [])];
   _obs = obj?.obs ? { ...obj.obs } : null;
+  _meteo = obj?.meteo ?? 'soleil';
   _looks = { ...LOOK_BASE, ...(obj?.looks ?? {}), owned: [...(obj?.looks?.owned ?? [])] };
 }
 

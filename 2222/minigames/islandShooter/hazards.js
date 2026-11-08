@@ -6,6 +6,9 @@
 //   brouillard — nuage qui suit le souffleur : les ennemis dedans ne se verrouillent pas, lui si
 //   éclair     — ligne au sol qui clignote 0,7 s, puis la foudre tombe dessus (retour du 30/10 :
 //                à peine une seconde, sinon trop facile à esquiver) ; sauter ne protège pas
+//   anneaux    — l'attaque du Cœur (03/11) : cercles pointillés qui s'élargissent depuis lui ; on passe
+//                par un trou entre deux tirets. Les anneaux d'une même salve ont leurs trous décalés :
+//                il faut se déplacer entre deux passages. Sauter ne protège pas non plus.
 // Tout est instancié : un appel de rendu par sorte de pièce, quel que soit le nombre de dangers.
 import * as THREE from 'three';
 import { scene, camera } from '../../world.js';
@@ -22,12 +25,13 @@ const FLIGHT = { feu: 0.75, glace: 1.15 };
 const SPLASH = 1.4;          // l'obus qui tombe sur le joueur le touche
 const GROUNDED = 0.35;
 const FOG_N = 6, FOG_R = 7.5, PUFFS = 22, FOG_IN = 1.5, FOG_OUT = 2;
-const ZAP_N = 8, ZAP_W = 2.2, ZAP_STRIKE = 0.3, BOLTS = 3, SEGS = 5, SKY = 16;
+const ZAP_N = 18, ZAP_W = 2.2, ZAP_STRIKE = 0.3, BOLTS = 3, SEGS = 5, SKY = 16;
 
 let _on = false, _meshes = [], _tex = [];
-let _globIM, _globMark, _scorch, _fireGlow, _flameO, _flameI, _iceIM, _fogIM, _zapIM, _boltIM;
-const _globs = [], _fires = [], _ices = [], _fogs = [], _zaps = [];
-const _d = new THREE.Object3D(), _c = new THREE.Color(), _v = new THREE.Vector3(), _a = new THREE.Vector3(), _b = new THREE.Vector3();
+const RING_N = 8, DASHES = 10, DASH_K = 0.55, RING_H = 1.3, RING_W = 0.45, RING_V = 6.5, RING_MAX = 30;
+let _globIM, _globMark, _scorch, _fireGlow, _flameO, _flameI, _iceIM, _fogIM, _zapIM, _boltIM, _dashIM, _dashGlow;
+const _globs = [], _fires = [], _ices = [], _fogs = [], _zaps = [], _rings = [];
+const _d = new THREE.Object3D(), _c = new THREE.Color(), _c2 = new THREE.Color(), _v = new THREE.Vector3(), _a = new THREE.Vector3(), _b = new THREE.Vector3();
 const _up = new THREE.Vector3(0, 1, 0);
 
 function _canvasTex(size, draw) {
@@ -92,13 +96,17 @@ export function initHazards() {
   _zapIM.renderOrder = 5;
   const seg = new THREE.BoxGeometry(0.16, 1, 0.16); seg.translate(0, 0.5, 0);
   _boltIM = _im(seg, new THREE.MeshBasicMaterial({ color: 0xFFFBD0 }), ZAP_N * BOLTS * SEGS);
-  for (const [arr, n] of [[_globs, GLOB_N], [_fires, FIRE_N], [_ices, ICE_N], [_fogs, FOG_N], [_zaps, ZAP_N]])
+  const dash = new THREE.BoxGeometry(1, 1, 1); dash.translate(0, 0.5, 0);
+  _dashIM = _im(dash, new THREE.MeshBasicMaterial(), RING_N * DASHES);
+  const dashGlow = new THREE.PlaneGeometry(1, 1); dashGlow.rotateX(-Math.PI / 2);
+  _dashGlow = _im(dashGlow, _basic({ blending: _add, opacity: 0.7, map: _radial([[0, 'rgba(255,255,255,1)'], [1, 'rgba(255,255,255,0)']]) }), RING_N * DASHES);
+  for (const [arr, n] of [[_globs, GLOB_N], [_fires, FIRE_N], [_ices, ICE_N], [_fogs, FOG_N], [_zaps, ZAP_N], [_rings, RING_N]])
     for (let i = 0; i < n; i++) arr.push({ on: false, i });
 }
 
 export function clearHazards() {
   if (!_on) return;
-  for (const arr of [_globs, _fires, _ices, _fogs, _zaps]) for (const h of arr) h.on = false;
+  for (const arr of [_globs, _fires, _ices, _fogs, _zaps, _rings]) for (const h of arr) h.on = false;
   _draw(0);
 }
 
@@ -106,7 +114,7 @@ export function disposeHazards() {
   for (const m of _meshes) { scene.remove(m); m.geometry.dispose(); m.material.dispose(); }
   for (const t of _tex) t.dispose();
   _meshes = []; _tex = [];
-  _globs.length = _fires.length = _ices.length = _fogs.length = _zaps.length = 0;
+  _globs.length = _fires.length = _ices.length = _fogs.length = _zaps.length = _rings.length = 0;
   _on = false;
 }
 
@@ -139,12 +147,21 @@ function _land(g, p) {
   }
 }
 
-// Ligne au sol de (x, z) vers yaw, sur len ; la foudre tombe après tele secondes.
-export function zap(x, z, yaw, len, tele = 0.7) {
+// Ligne au sol de (x, z) vers yaw, sur len ; la foudre tombe après tele secondes. quiet : une ligne
+// d'un éventail, le son est porté par celle du milieu.
+export function zap(x, z, yaw, len, tele = 0.7, quiet = false) {
   const l = _on && _free(_zaps);
   if (!l) return;
-  Object.assign(l, { on: true, x, z, yaw, len, tele, t: 0, struck: false });
-  playTone(1800, { dur: tele, vol: 0.05, type: 'square', to: 2600 });
+  Object.assign(l, { on: true, x, z, yaw, len, tele, t: 0, struck: false, quiet });
+  if (!quiet) playTone(1800, { dur: tele, vol: 0.05, type: 'square', to: 2600 });
+}
+
+// Anneau pointillé qui part de (x, z) au rayon r0 et s'élargit ; rot : décalage des tirets (radians).
+export function ring(x, z, r0, rot, col = 0xFF4D7A) {
+  const g = _on && _free(_rings);
+  if (!g) return;
+  Object.assign(g, { on: true, x, z, r: r0, rot, col, hit: false });
+  playTone(330, { dur: 0.35, vol: 0.1, type: 'triangle', to: 160, cutoff: 1200 });
 }
 
 // Nuage qui suit src (un ennemi : tant qu'il vit) ou posé en (x, z) pour life secondes (le Cœur).
@@ -200,11 +217,23 @@ export function updateHazards(dt, p) {
       const along = dx * sx + dz * sz, side = Math.abs(dx * sz - dz * sx);
       if (play && along > -0.5 && along < l.len + 0.5 && side < ZAP_W / 2 + 0.3) G.hurt();
       for (let k = 0; k <= 6; k++) burst(_v.set(l.x + sx * l.len * k / 6, G.H(l.x, l.z) + 0.3, l.z + sz * l.len * k / 6), k % 2 ? 0xFFE14A : 0xFFFFFF, 8, 9);
-      playNoise(3200, { dur: 0.35, vol: 0.22, to: 300, q: 0.6 });
-      playTone(70, { dur: 0.4, vol: 0.2, type: 'sawtooth', to: 40, cutoff: 500 });
-      if (Math.hypot(dx, dz) < 20) addCameraShake(0.25);
+      if (!l.quiet) {
+        playNoise(3200, { dur: 0.35, vol: 0.22, to: 300, q: 0.6 });
+        playTone(70, { dur: 0.4, vol: 0.2, type: 'sawtooth', to: 40, cutoff: 500 });
+        if (Math.hypot(dx, dz) < 20) addCameraShake(0.25);
+      }
     }
     if (l.t > l.tele + ZAP_STRIKE) l.on = false;
+  }
+  for (const g of _rings) {
+    if (!g.on) continue;
+    g.r += RING_V * dt;
+    if (g.r > RING_MAX) { g.on = false; continue; }
+    // Touché si le bord passe sur la sonde ailleurs que dans un trou (une fois par anneau).
+    const dx = p.x - g.x, dz = p.z - g.z;
+    if (!play || g.hit || Math.abs(Math.hypot(dx, dz) - g.r) > RING_W / 2 + 0.45) continue;
+    const slot = Math.PI * 2 / DASHES, u = ((Math.atan2(dx, dz) - g.rot) / slot % 1 + 1) % 1;
+    if (Math.abs(u - 0.5) < DASH_K / 2 + 0.3 / g.r / slot) { g.hit = true; G.hurt(); }
   }
   _draw(G.t);
 }
@@ -288,5 +317,19 @@ function _draw(t) {
     }
     _d.rotation.set(0, 0, 0);
   }
+  // Tirets : chacun centré sur le milieu de sa part d'anneau, tangent au cercle ; une lueur au sol dessous.
+  const slot = Math.PI * 2 / DASHES;
+  for (const g of _rings) for (let k = 0; k < DASHES; k++) {
+    const idx = g.i * DASHES + k;
+    if (!g.on) { _hide(_dashIM, idx); _hide(_dashGlow, idx); continue; }
+    const a = g.rot + (k + 0.5) * slot, len = g.r * slot * DASH_K, fade = Math.min(1, (RING_MAX - g.r) / 4);
+    _d.position.set(g.x + Math.sin(a) * g.r, G.H(g.x, g.z), g.z + Math.cos(a) * g.r);
+    _d.rotation.set(0, a, 0);   // l'axe x local devient la tangente au cercle
+    _d.scale.set(len, RING_H * fade, RING_W); _d.updateMatrix();
+    _dashIM.setMatrixAt(idx, _d.matrix); _dashIM.setColorAt(idx, _c.setHex(g.col).lerp(_c2.setHex(0xFFFFFF), 0.25 + 0.2 * Math.sin(t * 20 + k)));
+    _d.position.y += 0.05; _d.scale.set(len * 1.3, 1, 2.4); _d.updateMatrix();
+    _dashGlow.setMatrixAt(idx, _d.matrix); _dashGlow.setColorAt(idx, _c.setHex(g.col).multiplyScalar(fade));
+  }
+  _d.rotation.set(0, 0, 0);
   for (const m of _meshes) { m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
 }

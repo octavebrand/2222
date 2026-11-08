@@ -499,6 +499,16 @@ export function updateTrack2Beat() {
   _sunLight2.intensity = _SUN_BASE * (1 + beat * 0.35);
 }
 
+// Rail (minigames/rail/) : les lumières du circuit suivent la palette du décor — la nuit de
+// Forêt les éteint presque, le ciel et le soleil suivent l'heure du jour (sky.js).
+let _light = 1;
+export function paletteTrack2({ light }) { _light = light; }
+export function updateTrack2(dt, playerPos, beat) {
+  if (!_ambLight2) return;
+  _ambLight2.intensity = _AMB_BASE * _light * (1 + beat * 0.35);
+  _sunLight2.intensity = _SUN_BASE * _light * (1 + beat * 0.35);
+}
+
 export function disposeTrack2() {
   for (const o of _objs)   scene.remove(o);
   for (const g of _groups) scene.remove(g);

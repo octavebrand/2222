@@ -83,14 +83,38 @@ export const MISC = {
 export const RACE_LOBBY = {
   lines: {
     0: 'Le Neon, c\'est un ovale et de la vitesse pure. Frôle les blocs, enchaîne les combos.',
-    1: 'La Forêt monte en puissance. Passé la première minute, les drones arrivent.',
-    2: 'Sous l\'eau, on ne court pas pour le temps : on court pour les spores. Méfie-toi de la créature.',
+    1: 'Plus de volant : la piste te porte à travers la jungle, jusqu\'à la fleur. Verrouille, relâche, suis le morceau.',
+    2: 'On plonge : la piste t\'emmène du noir jusqu\'au fond de la fosse. Verrouille, relâche, suis le morceau.',
     3: 'Le vent te poussera, les dunes te lanceront. Au premier drop, le ciel se remplit.',
     4: 'Deux tours de col sous la pluie. La montée coûte, la descente rend.',
     5: 'Pas de volant ici : la piste te porte. Verrouille, relâche, laisse le morceau faire le reste.',
     6: 'Les plages, le ponton, puis on plonge sous le lagon. La descente lance, la remontée se mérite.',
   },
   locked: 'Pas encore. Ce circuit t\'attend ailleurs.',
+  // Première rencontre (director.js) : le lobby s'ouvre sur l'explication (tuto), le Directeur dit ça.
+  welcome:  'Hey, c\'est ta première fois ?! Je vais t\'expliquer deux trois trucs.',
+  // Explication des circuits en rail (raceLobby.js, railTutoHtml) : à la première rencontre et dans
+  // la tuile TUTO du lobby. steps : [touche, texte] ; la touche est lue dans keys ou pad selon qu'une
+  // manette est branchée (null = pas de touche) ; keys.move est lu sur la disposition du clavier.
+  tuto: {
+    tile:  'TUTO',
+    title: 'comment ça marche',
+    say:   'Tu l\'as ratée ? Je te la refais.',
+    btnOk: 'COMPRIS',   // à la place de LANCER sur la tuile : passe au circuit du lieu
+    intro: 'Pas de volant : la piste te porte, au rythme du morceau. Toi, tu vises et tu tires.',
+    steps: [
+      ['aim',   'viser'],
+      ['lock',  'maintiens et passe le réticule sur les cibles : chacune se verrouille, 8 au plus'],
+      ['fire',  'relâche : chaque verrou part en missile'],
+      [null,    '8 verrous d\'un coup : salve pleine, la chaîne de points monte. Elle retombe quand tu es touché'],
+      ['move',  'te décaler'],
+      ['roll',  'tonneau : rien ne te touche pendant'],
+      ['pause', 'pause'],
+    ],
+    outro: 'Un ennemi que tu n\'abats pas fonce sur toi. Tous les 20 abattus, un bouclier ; tous les 30, une surcharge : ton relâché suivant frappe tout ce qui est en vue.',
+    keys:  { aim: 'SOURIS', lock: 'CLIC', fire: 'RELÂCHE', roll: 'MAJ', pause: 'ÉCHAP' },
+    pad:   { aim: 'STICK D.', lock: 'RT', fire: 'RELÂCHE', move: 'STICK G.', roll: 'L1', pause: 'START' },
+  },
 };
 
 // ── RAIL SHOOTER — circuits en mode 'rail' (minigames/rail/) ─────────────────
@@ -103,6 +127,11 @@ export const RAIL = {
   shield:      '◈ BOUCLIER',
   shieldNext:  (n, max) => `◇ BOUCLIER ${n}/${max}`,
   dodge:       'ESQUIVE',
+  rings:       'ANNEAUX · PASSE PAR LES TROUS',   // attaque de la fleur géante (rail/fleur.js)
+  filaments:   'FILAMENTS · PASSE PAR LES TROUS', // rideaux de la Méduse (rail/meduse.js)
+  pauseTitle:  'pause',
+  btnResume:   'reprendre',
+  btnQuit:     'quitter la course',
   result: {
     done:      'F I N   D U   M O R C E A U',
     defeat:    'D É T R U I T',

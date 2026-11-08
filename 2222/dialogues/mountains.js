@@ -84,7 +84,8 @@ export const RELEVE = {
 // remplace les textes de la radio sur le panneau de la porte (lobby.js) ; mission : mêmes clés que
 // ISLAND_SHOOTER.missions (dialogues/island.js), assemblée sous ISLAND_SHOOTER.missions[7]. floorTips :
 // dit en arrivant à chaque étage (levels/station.js) ; antennaDown : bandeau quand une antenne du
-// Cœur tombe ; coreOpen : les quatre à terre ; liftTip : premier étage vidé.
+// Cœur tombe ; coreOpen : les quatre à terre ; antennasBack : elles se relèvent (moitié de sa vie) ;
+// liftTip : premier étage vidé.
 export const STATION = {
   doorName:   'Station météo',
   doorLocked: ['Une porte blindée. Plaque rouillée : STATION D\'ENSEMENCEMENT — ACCÈS TECHNICIENS.'],
@@ -106,6 +107,7 @@ export const STATION = {
     bossTip: 'Ses antennes le protègent. Abats-les, dans l\'ordre que tu veux.',
     antennaDown: 'ANTENNE À TERRE',
     coreOpen: 'Plus une antenne debout. Vise le Cœur !',
+    antennasBack: 'Les antennes se relèvent ! Encore une fois.',
     liftTip: 'Étage vidé. Monte sur le monte-charge.',
     patternTips: {
       feu:        'L\'antenne du feu crache des boules. Ne reste pas dans les flammes.',
@@ -113,6 +115,7 @@ export const STATION = {
       brouillard: 'Du brouillard, et des techniciens dedans. Tant qu\'ils y sont, tu ne les verrouilles pas.',
       eclair:     'Les lignes au sol, c\'est la foudre. Sors-en tout de suite.',
       naked:      'Il crache tout ce qui lui reste. Tiens bon.',
+      rings:      'Des anneaux ! Passe par les trous.',
     },
     floorTips: {
       chaufferie:      'Étage 1 · la chaufferie.',
@@ -127,6 +130,22 @@ export const STATION = {
       '…protocole : protéger le Cœur…',
       '…il monte.',
     ],
+  },
+  // Pupitre météo au pied de la tour (mountains.js) : verrouillé tant que le Cœur tourne, puis on
+  // y choisit le temps de Madère. weathers : libellé des boutons ; done : dit au choix.
+  pupitre: {
+    name:   'Pupitre météo',
+    locked: ['Un pupitre sous une vitre rayée. L\'écran affiche : ENSEMENCEMENT CONTINU. ORDRE PERMANENT. NE PAS MODIFIER.'],
+    intro:  'L\'écran s\'allume. COMMANDE MANUELLE RÉTABLIE. Quel temps sur Madère ?',
+    current: w => `Temps actuel : ${w}`,
+    weathers: { soleil: 'Soleil', pluie: 'Pluie', brume: 'Brume', orage: 'Orage' },
+    done: {
+      soleil: 'Turbine à l\'arrêt. Ciel dégagé.',
+      pluie:  'Ensemencement relancé. Pluie sur Madère.',
+      brume:  'Humidificateurs ouverts. La brume monte.',
+      orage:  'Bobines sous tension. Orage sur Madère.',
+    },
+    close: 'Fermer',
   },
 };
 

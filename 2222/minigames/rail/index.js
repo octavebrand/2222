@@ -11,12 +11,14 @@
 // clic maintenu = verrouiller, relâché = tirer (Espace aussi, pour le trackpad) ;
 // ZQSD décale la sonde dans une petite zone autour du rail, dans le sens de
 // l'écran quelle que soit la vue (de côté, droite = vers l'avant), Maj = tonneau
-// dans la direction tenue. Manette : stick gauche = décalage, stick droit = réticule,
-// RT = verrouiller, X = tonneau, Start = abandon. Échap = abandon.
+// dans la direction tenue. Manette, comme le mode de tir de l'île : stick gauche = décalage, stick droit =
+// réticule, RT ou RB maintenu = verrouiller, L1 (ou Carré) = tonneau. Start ou Échap = pause (reprendre / quitter) :
+// le contexte audio est suspendu, donc le temps du morceau, et avec lui tout le rail, s'arrête.
 //
 // Combat et tirs ennemis : railshooter/ ; ennemis écrits sur le morceau : foes.js
-// (liste `foes` du fichier de cues). Décor et tracé : ceux du circuit
-// (runner/trackN.js, runner/path.js), le temps de convertir les autres.
+// (liste `foes` du fichier de cues). Tracé : un aller simple qui dure le morceau (RULES.md),
+// propre au rail pour Forêt (forestRoute.js) et l'Océan (oceanRoute.js) ; Espace roule encore
+// sur la boucle de son ancienne course (runner/track7.js), le temps de la refaire.
 import * as THREE from 'three';
 import { scene, camera, renderer, terrainMesh_ } from '../../world.js';
 import { getPlayer } from '../../player.js';
@@ -31,17 +33,26 @@ import { playSfx, playTone } from '../../audio/sfx.js';
 import { RAIL as T } from '../../dialogues.js';
 import { initCombat, disposeCombat, combatStats, pressFire, releaseFire, updateCombat, absorbShield,
          combatPlayerHit, chargeSuper, killTarget, enemyBolts, SHIELD_KILLS } from '../railshooter/combat.js';
-import { flashJudge, padMoveReticle } from '../railshooter/lockon.js';
+import { flashJudge, padMoveReticle, hideReticle } from '../railshooter/lockon.js';
 import { getCircuit, submitRecord } from '../runner/circuits.js';
 import { initTrack7, disposeTrack7, circuitPath7, ROAD_HALF7, updateTrack7, paletteTrack7, roadTrack7, hideCoreTrack7 } from '../runner/track7.js';
 import { initStreaks, updateStreaks, disposeStreaks, setStreakColors } from './streaks.js';
 import { initDecor, decorAt, decor } from './decor.js';
 import { initSetpieces, updateSetpieces, disposeSetpieces } from './setpieces.js';
 import { initNoyau, updateNoyau, resetNoyau, disposeNoyau, noyauTargets } from './noyau.js';
-import { initRailCam, railCamAt } from './camera.js';
+import { initFleur, updateFleur, resetFleur, disposeFleur, fleurTargets, fleurDodgeView } from './fleur.js';
+import { setFloraGlow } from './flora.js';
+import { initForestRoute, disposeForestRoute, forestPath, ROAD_HALF_F, updateForestRoute, paletteForestRoute, forestSite } from './forestRoute.js';
+import { initOceanRoute, disposeOceanRoute, oceanPath, ROAD_HALF_O, updateOceanRoute, paletteOceanRoute, atmosphereOceanRoute, oceanSite } from './oceanRoute.js';
+import { reefTargets, reefSteer } from './reef.js';
+import { migTargets } from './migration.js';
+import { initMeduse, updateMeduse, resetMeduse, disposeMeduse, meduseTargets, meduseDodgeView, meduseChasing } from './meduse.js';
+import { initRailCam, railCamAt, POSES } from './camera.js';
 import { initFoes, disposeFoes, spawnFoes, clearFoes, updateFoes, threatAngle, setFoeColors, foes } from './foes.js';
 import { track as SPACE_CUES } from '../../audio/cues/space-circuit.js';
-import { initRailHUD, updateRailHUD, disposeRailHUD, flashRailHit, flashRailNear, flashRailBoost, hideRailHint, showRailResult } from './hud.js';
+import { track as FOREST_CUES } from '../../audio/cues/forest-circuit.js';
+import { track as OCEAN_CUES } from '../../audio/cues/ocean-circuit.js';
+import { initRailHUD, updateRailHUD, disposeRailHUD, showRailPause, flashRailHit, flashRailNear, flashRailBoost, hideRailHint, showRailResult } from './hud.js';
 
 export const atmosphere = { fogColor: 0x07041A, fogNear: 40, fogFar: 150 };
 export function heightFn() { return 0; }
@@ -77,22 +88,45 @@ const ROLL_CD     = 1.0;
 const ROLL_FRIC   = 9;
 const DODGE_SUPER = 0.1;
 const HINT_T      = 8;
+const DANCE_FADE  = 30;
+const DODGE_KEYS  = ['yaw', 'pitch', 'dist', 'look', 'lookUp', 'roll', 'fov', 'shift'];    // s : la sonde et le réticule cessent de danser sur la fin du morceau
 const PAD_DEAD    = 0.15;
+const PAD_AIM_MUL = 0.8;    // réticule un peu moins vif qu'ailleurs (retour manette du 04/11)
+const PAD_CURVE   = 1.5;    // décalage : courbe du stick gauche, précis au centre
 
-// Circuits convertis. root : tonique des notes d'impact (space-circuit en mi mineur) ;
-// cues : le fichier de cues du morceau (railSpeed, grille) ; streaks : couleurs des traits de vitesse.
+// Circuits convertis. root : tonique des notes d'impact (space-circuit en mi mineur, forest-circuit
+// en sol mineur) ; cues : le fichier de cues du morceau (railSpeed, grille) ; streaks : couleurs des
+// traits de vitesse ; skin : dessin des ennemis (foes.js) ; cycle : le ciel suit l'heure du jour des
+// palettes (decor.js) au lieu de prendre la couleur du brouillard ; boss : son module et sa liste de cues ;
+// site : où le boss est planté dans le monde ; lockRange : portée du verrou (le boss de Forêt est loin) ;
+// far : portée de la caméra (Forêt : la fleur et le soleil couchant se voient de la crête, à 1,4 et 1,9 km) ;
+// atmosphere : retouche du ciel et des lumières après le brouillard (l'Océan s'enfonce dans le noir) ; glow : les
+// ennemis et le décor qui fleurissent luisent quand la lumière baisse (la nuit de Forêt, le fond de l'Océan) ;
+// targets : listes de cibles propres au tracé (les bancs du récif, la migration du tombant) ; update rend true si le
+// tracé a touché la sonde (la migration) ; steer : ce que suit la caméra à la place du groupe qui
+// arrive par un côté, { yaw, up } en rad (les bancs du récif, qu'elle suit aussi vers le haut).
+const NOYAU = { key: 'noyau', init: initNoyau, update: updateNoyau, reset: resetNoyau, dispose: disposeNoyau, targets: noyauTargets };
+const FLEUR = { key: 'fleur', init: initFleur, update: updateFleur, reset: resetFleur, dispose: disposeFleur, targets: fleurTargets, view: fleurDodgeView };
+const MEDUSE = { key: 'meduse', init: initMeduse, update: updateMeduse, reset: resetMeduse, dispose: disposeMeduse, targets: meduseTargets, view: meduseDodgeView, dodge: meduseChasing };
 const TRACKS = {
+  1: { init: initForestRoute, dispose: disposeForestRoute, path: () => forestPath, roadHalf: ROAD_HALF_F, update: updateForestRoute, palette: paletteForestRoute,
+       day: 0.97, fog: [0x110A22, 40, 150], root: 392.00, cues: FOREST_CUES, streaks: [0xFFF4C8, 0xFFFFFF, 0xB8FF8A],
+       skin: 'flora', cycle: true, glow: true, boss: FLEUR, site: () => ({ pos: forestSite, scale: 24 }), lockRange: [10, 280], far: 3000 },
+  // ré mineur
+  2: { init: initOceanRoute, dispose: disposeOceanRoute, path: () => oceanPath, roadHalf: ROAD_HALF_O, update: updateOceanRoute, palette: paletteOceanRoute,
+       day: 0.47, fog: [0x06071A, 4, 75], root: 293.66, cues: OCEAN_CUES, streaks: [0xFFFFFF, 0xDFFBFF, 0xC8B8FF],
+       atmosphere: atmosphereOceanRoute, skin: 'fauna', glow: true, boss: MEDUSE, targets: [reefTargets, migTargets], steer: reefSteer, site: () => ({ pos: oceanSite, scale: 36 }), lockRange: [10, 260], far: 1600 },
   5: { init: initTrack7, dispose: disposeTrack7, path: () => circuitPath7, roadHalf: ROAD_HALF7, update: updateTrack7, palette: paletteTrack7, road: roadTrack7, hideCore: hideCoreTrack7,
-       day: 0.92, fog: [0x07041A, 40, 150], root: 329.63, cues: SPACE_CUES, streaks: [0x22EEFF, 0xFF33CC, 0xFFFFFF] },
+       day: 0.92, fog: [0x07041A, 40, 150], root: 329.63, cues: SPACE_CUES, streaks: [0x22EEFF, 0xFF33CC, 0xFFFFFF], boss: NOYAU },
 };
 
 let _circuit = 0, _track = null, _path = null;
 let _dist = 0, _raceT = 0, _elapsed = 0, _raceDur = 0, _timeLeft = 0, _durResolved = false, _audioClock = false;
-let _hp = PLAYER_HP, _hitCd = 0, _shake = 0, _ended = false, _hintOff = false;
+let _hp = PLAYER_HP, _hitCd = 0, _shake = 0, _ended = false, _hintOff = false, _paused = false;
 let _rollT = 0, _rollCd = 0, _rollV = 0, _rollDir = 1, _lastDir = 1;
 let _hold = 0;   // sources qui verrouillent : 1 souris, 2 Espace, 4 manette
 let _gpRollWas = false, _gpStartWas = false, _gpDismissWas = false;
-let _savedFov = 75, _fov = FOV_LO, _speed = RAIL_SPEED, _targets = [];
+let _savedFar = 250, _savedFov = 75, _fov = FOV_LO, _speed = RAIL_SPEED, _targets = [];
 let _foeCues = [], _foeIdx = 0;
 let _danceT = 0;   // premier drop : la sonde et le réticule battent la mesure de plus en plus fort jusque-là   // groupes d'ennemis du morceau, triés par temps, et le prochain à lancer
 // Courbe de vitesse : points [t, u/s] et distance parcourue à chacun (vitesse linéaire entre deux).
@@ -116,17 +150,20 @@ const _view   = new THREE.Vector3();
 const _cR     = new THREE.Vector3();
 const _cU     = new THREE.Vector3();
 const _motion = new THREE.Vector3();
+const _vh     = new THREE.Vector3();
 const _a2     = new THREE.Vector2();
 const _invQ   = new THREE.Quaternion();
 const UP      = new THREE.Vector3(0, 1, 0);
 const _WHITE  = new THREE.Color(0xFFFFFF);
 let _inX = 0;
 const _steer = new THREE.Vector2(1, 0);   // regard tourné vers la menace : (cos, sin) de l'angle, lissé en vecteur
+let _steerUp = 0;                         // et levé vers elle (rad), quand le tracé le demande (steer)
+let _dodging = false;                     // esquive seule (boss.view ou boss.dodge) : pas de tir
 const _a      = new THREE.Vector3();
 
 const _clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const _pad   = () => [...(navigator.getGamepads?.() ?? [])].find(g => g?.connected) ?? null;
-const _dz    = v => Math.abs(v) > PAD_DEAD ? v : 0;
+const _dz    = v => Math.abs(v) > PAD_DEAD ? Math.sign(v) * ((Math.abs(v) - PAD_DEAD) / (1 - PAD_DEAD)) ** PAD_CURVE : 0;
 
 // ── VITESSE ──────────────────────────────────────────────────────────────────
 function _setCurve(track) {
@@ -172,7 +209,7 @@ function _seek(t) {
   cueManager.seek(t);
   if (!_audioClock) _elapsed = t;
   clearFoes();
-  if (noyauTargets.length) resetNoyau();
+  if (_track.boss?.targets.length) _track.boss.reset();
   for (const b of enemyBolts) b.alive = false;
   _foeIdx = 0;   // la boucle relance les groupes encore en vol à t (spawnFoes saute les membres passés)
   flashJudge(`m.${Math.floor(_barAt(t) + 1e-6)}`, '#FFE14D');
@@ -193,7 +230,7 @@ function _devKey(code) {
 function _setHold(bit, on) {
   const was = _hold;
   _hold = on ? _hold | bit : _hold & ~bit;
-  if (_ended) return;
+  if (_ended || _dodging) return;
   if (!was && _hold) pressFire();
   else if (was && !_hold) releaseFire(_raceT);
 }
@@ -205,18 +242,29 @@ function _onKey(e) {
   if (e.code === 'ArrowUp'    || e.code === 'KeyW') _keys.up    = down;
   if (e.code === 'ArrowDown'  || e.code === 'KeyS') _keys.down  = down;
   if (_ended || e.repeat) return;
+  if (e.code === 'Escape' && down) { _setPaused(!_paused); return; }
+  if (_paused) return;
   if (import.meta.env.DEV && down && ['KeyI', 'KeyJ', 'KeyK', 'KeyL'].includes(e.code)) _devKey(e.code);
   if ((e.code === 'ShiftLeft' || e.code === 'ShiftRight') && down) _tryRoll();
   if (e.code === 'Space') _setHold(2, down);
-  if (e.code === 'Escape' && down) _end(true);
 }
 
 function _onMouseMove(e) {
   _ret.x = _clamp(e.clientX / innerWidth * 2 - 1, -0.97, 0.97);
   _ret.y = _clamp(1 - e.clientY / innerHeight * 2, -0.95, 0.95);
 }
-function _onMouseDown(e) { if (e.button === 0) _setHold(1, true); }
+function _onMouseDown(e) { if (e.button === 0 && !_paused) _setHold(1, true); }
 function _onMouseUp(e)   { if (e.button === 0) _setHold(1, false); }
+function _setPaused(on) {
+  if (_ended || _paused === on) return;
+  _paused = on;
+  if (on) audioManager.pause(); else audioManager.resume();
+  for (const k in _keys) _keys[k] = false;
+  _setHold(7, false);
+  renderer.domElement.style.cursor = on ? '' : 'none';
+  showRailPause(on, () => _setPaused(false), () => { _setPaused(false); _end(true); });
+}
+
 function _onBlur() {
   for (const k in _keys) _keys[k] = false;
   _setHold(7, false);
@@ -234,14 +282,11 @@ function _tryRoll() {
 }
 
 function _readPad(gp, dt) {
-  padMoveReticle(_ret, gp.axes[2] ?? 0, gp.axes[3] ?? 0, dt);
-  _setHold(4, (gp.buttons[7]?.value ?? 0) > 0.5);
-  const roll = !!gp.buttons[2]?.pressed;
+  padMoveReticle(_ret, gp.axes[2] ?? 0, gp.axes[3] ?? 0, dt, PAD_AIM_MUL);
+  _setHold(4, !!(gp.buttons[7]?.pressed || gp.buttons[5]?.pressed));
+  const roll = !!(gp.buttons[4]?.pressed || gp.buttons[2]?.pressed);
   if (roll && !_gpRollWas) _tryRoll();
   _gpRollWas = roll;
-  const start = !!gp.buttons[9]?.pressed;
-  if (start && !_gpStartWas) _end(true);
-  _gpStartWas = start;
 }
 
 // ── PARTIE ───────────────────────────────────────────────────────────────────
@@ -299,37 +344,40 @@ export function load() {
   _loop = null; _god = false;
   lockDayTime(_track.day * CYCLE);
 
-  isRailOver = false; _ended = false; _hintOff = false;
+  isRailOver = false; _ended = false; _hintOff = false; _paused = false;
   _dist = 0; _raceT = 0; _elapsed = 0; _raceDur = getCircuit(_circuit).duration; _timeLeft = _raceDur;
   _durResolved = false; _audioClock = false;
   _hp = PLAYER_HP; _hitCd = 0; _shake = 0;
   _rollT = _rollCd = _rollV = 0; _rollDir = _lastDir = 1;
   _hold = 0; _gpRollWas = _gpStartWas = _gpDismissWas = false;
   for (const k in _keys) _keys[k] = false;
-  _off.set(0, 0, 0); _offV.set(0, 0, 0); _rollAx.set(1, 0, 0); _inX = 0; _steer.set(1, 0);
+  _off.set(0, 0, 0); _offV.set(0, 0, 0); _rollAx.set(1, 0, 0); _inX = 0; _steer.set(1, 0); _steerUp = 0; _dodging = false;
   _ret.x = 0; _ret.y = 0.1;
   _a.copy(_path.getAt(8).pos);
   _fwd.copy(_a).sub(_path.getAt(-4).pos).setY(0).normalize();
 
   if (terrainMesh_) terrainMesh_.visible = false;
   setPortalsBlocked(true); setPortalsVisible(false);
-  _savedFov = camera.fov;
+  _savedFov = camera.fov; _savedFar = camera.far;
+  camera.far = _track.far ?? camera.far;
   _speed = _speedAt(0);
   _fov = FOV_LO;
   initStreaks(_track.streaks);
 
   initCombat({
     root:     _track.root,
+    lockRange: _track.lockRange,
     onSuper:  () => { _shake = Math.max(_shake, 1.0); flashRailBoost(); },
     onImpact: () => { _shake = Math.max(_shake, 0.25); },
   });
-  initFoes(_path, _track.roadHalf, _beatLen(), _distAt);
-  initSetpieces(_path, _track.cues.decor, (bar, beat) => barToTime(_track.cues, bar, beat), _distAt);
-  if (_track.cues.noyau) {
-    _track.hideCore();
-    initNoyau(_path, _track.cues.noyau, (bar, beat) => barToTime(_track.cues, bar, beat), _beatLen());
+  initFoes(_path, _track.roadHalf, _beatLen(), _distAt, _track.skin);
+  initSetpieces(_path, _track.cues.decor, (bar, beat) => barToTime(_track.cues, bar, beat), _distAt, _beatLen());
+  const boss = _track.boss;
+  if (boss && _track.cues[boss.key]) {
+    _track.hideCore?.();
+    boss.init(_path, _track.cues[boss.key], (bar, beat) => barToTime(_track.cues, bar, beat), _beatLen(), _track.site?.());
   }
-  _targets = [...foes, ...enemyBolts, ...noyauTargets];
+  _targets = [...foes, ...enemyBolts, ...(boss?.targets ?? []), ...(_track.targets ?? []).flat()];
   // Lancés au temps du morceau par la boucle, pas par CueManager : il ne tourne qu'avec l'audio.
   _foeCues = (_track.cues.foes ?? []).map(g => ({ ...g, t: barToTime(_track.cues, g.bar, g.beat) })).sort((x, y) => x.t - y.t);
   _foeIdx  = 0;
@@ -355,6 +403,7 @@ export function unload() {
   window.removeEventListener('mouseup', _onMouseUp);
   window.removeEventListener('blur', _onBlur);
   renderer.domElement.style.cursor = '';
+  if (_paused) { audioManager.resume(); _paused = false; }
 
   getPlayer().rotation.set(0, 0, 0);
   if (terrainMesh_) terrainMesh_.visible = true;
@@ -364,13 +413,13 @@ export function unload() {
   disposeCombat();
   disposeFoes();
   disposeSetpieces();
-  disposeNoyau();
+  _track?.boss?.dispose();
   setBeatAmp(1);
   _targets = []; _foeCues = [];
   _track?.dispose();
   disposeRailHUD();
   disposeStreaks();
-  camera.fov = _savedFov;
+  camera.fov = _savedFov; camera.far = _savedFar;
   camera.up.set(0, 1, 0);
   camera.updateProjectionMatrix();
   _path = null; _track = null;
@@ -379,13 +428,27 @@ export function unload() {
 // Brouillard et ciel de la palette du décor : après updateDayNight (main.js), qui les réécrit à chaque image.
 export function applyRailAtmosphere() {
   if (!_path) return;
+  scene.fog.near = decor.near; scene.fog.far = decor.far;
+  if (_track.cycle) {
+    if (decor.tintK <= 0) return;
+    scene.fog.color.lerp(decor.tint, decor.tintK);
+    renderer.setClearColor(scene.fog.color);
+    for (const k of ['botColor', 'midColor', 'topColor']) skyMat.uniforms[k].value.lerp(decor.tint, decor.tintK);
+    return;
+  }
   scene.fog.color.copy(decor.fog);
   scene.fog.near = decor.near; scene.fog.far = decor.far;
   renderer.setClearColor(decor.fog);
   skyMat.uniforms.botColor.value.copy(decor.fog);
   skyMat.uniforms.midColor.value.copy(decor.fog).multiplyScalar(0.5);
   skyMat.uniforms.topColor.value.copy(decor.fog).multiplyScalar(0.2);
+  if (decor.skyK > 0) {
+    skyMat.uniforms.midColor.value.lerp(_skyMid.copy(decor.fog).lerp(decor.sky, 0.6), decor.skyK);
+    skyMat.uniforms.topColor.value.lerp(decor.sky, decor.skyK);
+  }
+  _track.atmosphere?.(decor);
 }
+const _skyMid = new THREE.Color();
 
 // ── BOUCLE ───────────────────────────────────────────────────────────────────
 export function animateRail(dt) {
@@ -400,6 +463,11 @@ export function animateRail(dt) {
 
   // L'audio se charge après load() : la durée vient du morceau dès qu'il tourne,
   // sinon du repli du circuit passé le délai (isPlaying : pas la durée du niveau précédent).
+  // Start : pause, lue avant tout le reste (en pause, rien d'autre ne tourne).
+  const gpS = !!_pad()?.buttons[9]?.pressed;
+  if (gpS && !_gpStartWas) _setPaused(!_paused);
+  _gpStartWas = gpS;
+  if (_paused) return;
   _elapsed += dt;
   if (!_durResolved) {
     if (audioManager.isPlaying() && audioManager.getDuration() > 0) {
@@ -427,6 +495,12 @@ export function animateRail(dt) {
   _cR.setFromMatrixColumn(camera.matrixWorld, 0);
   _cU.setFromMatrixColumn(camera.matrixWorld, 1);
   _a.copy(_cR).multiplyScalar(ix).addScaledVector(_cU, iy);
+  // Rien dans la profondeur de l'écran quand la caméra est presque à l'horizontale : en vue de côté, haut tenu
+  // (le haut de l'écran penche de la plongée) faisait glisser la sonde en travers du rail sans qu'on le voie.
+  // Les vues plongeantes (dessus) gardent haut = vers l'avant.
+  _vh.setFromMatrixColumn(camera.matrixWorld, 2).setY(0);
+  const hl = _vh.length(), kd = _clamp((hl - 0.8) / 0.15, 0, 1);
+  if (kd > 0) { _vh.divideScalar(hl); _a.addScaledVector(_vh, -_a.dot(_vh) * kd); }
   const k = Math.min(1, dt * OFF_ACCEL);
   _offV.x += (_a.dot(_right) * OFF_SPEED - _offV.x) * k;
   _offV.y += (_a.y * OFF_SPEED - _offV.y) * k;
@@ -458,12 +532,23 @@ export function animateRail(dt) {
   _vel.y = _offV.y + _rollV * _rollAx.y;
 
   // Caméra : pose écrite autour de la sonde ; elle suit une part du décalage et glisse vers le réticule.
-  const P = railCamAt(_raceT), pt = P.pitch * D2R;
+  const P = railCamAt(_raceT);
+  // Esquive du boss : la caméra revient derrière la sonde, face à ce qui arrive (boss.view : 0 → 1).
+  const dv = _track.boss?.view?.(_raceT) ?? 0;
+  if (dv > 0) for (const k of DODGE_KEYS) P[k] += ((POSES.behind[k] ?? 0) - P[k]) * dv;
+  // Rien à abattre pendant l'esquive : le réticule s'efface (retour du 08/11, plutôt qu'un message).
+  _dodging = dv > 0 || !!_track.boss?.dodge?.();
+  hideReticle(_dodging);
   // Vers la menace : lissé en vecteur, un groupe qui passe d'un côté à l'autre derrière
   // la sonde fait tourner le regard par l'arrière au lieu de lui faire faire le tour.
   // Seulement sur les poses de face : la vue arrière regarde déjà la meute.
-  const th = threatAngle(_raceT), st = th === null ? 0 : -th * STEER_K;
+  const sv = _track.steer?.() ?? null;
+  const th = sv ? sv.yaw : threatAngle(_raceT), st = th === null ? 0 : -th * (sv ? 1 : STEER_K);
   _steer.lerp(_a2.set(Math.cos(st), Math.sin(st)), Math.min(1, dt * STEER_RATE));
+  // Levé vers le haut : la caméra descend un peu et le point regardé monte d'autant.
+  _steerUp += ((sv?.up ?? 0) - _steerUp) * Math.min(1, dt * STEER_RATE);
+  if (_steerUp) { P.pitch -= _steerUp / D2R * 0.35; P.lookUp += Math.tan(_steerUp) * (P.look + P.dist); }
+  const pt = P.pitch * D2R;
   const yw = P.yaw * D2R + Math.atan2(_steer.y, _steer.x) * _clamp(1 - Math.abs(P.yaw) / 90, 0, 1);
   _anchor.copy(_center).addScaledVector(_right, _off.x * CAM_FOLLOW).addScaledVector(_fwd, _off.z * CAM_FOLLOW);
   _anchor.y += RIDE_H + _off.y * CAM_FOLLOW;
@@ -490,7 +575,7 @@ export function animateRail(dt) {
   camera.lookAt(_look);
   const ph   = Math.max(0, (_raceT - cueManager.getBeatOrigin()) * cueManager.getBPM() / 60);
   const beat = cueManager.isBeatCalibrated() ? Math.pow(1 - (ph - Math.floor(ph)), 3) : 0;
-  const dance = _danceT > 0 ? _clamp(_raceT / _danceT, 0, 1) : 1;
+  const dance = (_danceT > 0 ? _clamp(_raceT / _danceT, 0, 1) : 1) * _clamp((_raceDur - _raceT) / DANCE_FADE, 0, 1);
   setBeatAmp(dance);
   const sk = _clamp((_speed - SPEED_LO) / (SPEED_HI - SPEED_LO), 0, 1);
   _fov += (FOV_LO + (FOV_HI - FOV_LO) * sk - _fov) * Math.min(1, dt * 4);
@@ -501,10 +586,12 @@ export function animateRail(dt) {
   _motion.copy(_fwd).negate().applyQuaternion(_invQ.copy(camera.quaternion).invert());   // le décor défile, vu de la caméra
   updateStreaks(camera, dt, sk, _motion);
 
-  _track.update(dt, player.position, beat);
+  const routeHit = _track.update(dt, player.position, beat, _raceT, _dist);
   decorAt(_raceT);
-  _track.road(_dist, decor.lit, decor.solid, decor.dens, decor.bands);
-  updateSetpieces(_dist, _raceT, beat, decor.a, decor.b, ph);
+  _track.road?.(_dist, decor.lit, decor.solid, decor.dens, decor.bands);
+  if (_track.cycle) lockDayTime((((decor.day % 1) + 1) % 1) * CYCLE);
+  if (_track.glow) setFloraGlow(_clamp(1 - decor.light, 0, 1));
+  updateSetpieces(_dist, _raceT, beat, decor.a, decor.b, ph, _clamp(0.5 - _view.dot(_fwd), 0, 1));
   if (decor.changed) {
     _track.palette(decor);
     setStreakColors([decor.a, decor.b, _WHITE]);
@@ -515,15 +602,15 @@ export function animateRail(dt) {
     if (g.form !== 'clear') spawnFoes(g, g.t, _raceT);
     else if (_raceT - g.t < 0.5) for (const f of foes) { f.pend = false; killTarget(f); }   // pas au rattrapage d'un saut
   }
-  const foeHit = updateFoes(dt, _raceT, player.position, _vel, _dist, beat, camera.position);
-  if (noyauTargets.length) updateNoyau(dt, _raceT, _dist, player.position, _vel, beat);
+  const foeHit = updateFoes(dt, _raceT, player.position, _vel, _dist, beat, camera.position, ph, camera.quaternion);
+  const bossHit = _track.boss?.targets.length ? _track.boss.update(dt, _raceT, _dist, player.position, _vel, beat) : false;
   const shot = updateCombat(dt, { now: _raceT, camera, origin: player.position, yaw, targets: _targets, beat: beat * dance, reticle: _ret });
   if (shot === 'near') {
     _shake = Math.max(_shake, 0.35);
     flashRailNear();
     playTone(420, { dur: 0.25, vol: 0.12, type: 'sawtooth', to: 70, cutoff: 900 });
   }
-  if (_hitCd <= 0 && (shot === 'hit' || foeHit)) _hit();
+  if (_hitCd <= 0 && (shot === 'hit' || foeHit || bossHit || routeHit)) _hit();
   if (_ended) return;
 
   updateRailHUD(dt, { hp: _hp, hpMax: PLAYER_HP, timeLeft: _timeLeft, s: combatStats(), shieldKills: SHIELD_KILLS });

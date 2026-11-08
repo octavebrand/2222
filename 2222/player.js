@@ -810,6 +810,13 @@ const _GP_MENUS = [
     close:  () => document.getElementById('rl-back')?.click(),
   },
   {
+    // Pause du rail (minigames/rail/) : reprendre / quitter. Rond = reprendre.
+    id:     'rail-pause',
+    isOpen: () => document.getElementById('rail-pause')?.style.display === 'flex',
+    items:  () => [...document.querySelectorAll('#rail-pause .rp-nav')],
+    close:  () => document.getElementById('rp-resume')?.click(),
+  },
+  {
     // Pause du mode de tir de l'île : reprendre / quitter. Rond = reprendre.
     id:     'shooter-pause',
     isOpen: () => document.getElementById('shooter-pause')?.style.display === 'flex',
@@ -822,6 +829,13 @@ const _GP_MENUS = [
     isOpen: () => !!document.getElementById('offer-cards'),
     items:  () => [...document.querySelectorAll('#offer-cards .oc-card')],
     close:  () => {},
+  },
+  {
+    // Bilan du mode de tir (minigames/islandShooter/index.js) : Rond encaisse et ferme, comme E ou Échap.
+    id:     'shooter-end',
+    isOpen: () => !!document.getElementById('shooter-end'),
+    items:  () => [...document.querySelectorAll('#shooter-end button')],
+    close:  () => document.getElementById('is-end-btn')?.click(),
   },
   {
     // Lobby de la radio (minigames/islandShooter/lobby.js) : mêmes règles que celui des courses.

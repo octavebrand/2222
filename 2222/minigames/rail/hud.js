@@ -118,8 +118,30 @@ export function showRailResult(r, onDismiss) {
   setTimeout(() => { document.addEventListener('keydown', dismiss); document.addEventListener('mousedown', dismiss); }, 600);
 }
 
+// Menu pause (Start ou Échap) : reprendre ou quitter. Navigable à la manette par le registre de menus de player.js.
+export function showRailPause(on, onResume, onQuit) {
+  let el = document.getElementById('rail-pause');
+  if (!on) { if (el) el.style.display = 'none'; return; }
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'rail-pause';
+    Object.assign(el.style, { position: 'fixed', inset: '0', zIndex: '61', display: 'none', flexDirection: 'column',
+      alignItems: 'center', justifyContent: 'center', gap: '12px', background: 'rgba(0,0,0,.55)', color: '#9FF4FF',
+      font: '14px monospace', letterSpacing: '.25em' });
+    const btn = 'background:none;border:1px solid #9FF4FF;color:#9FF4FF;padding:10px 26px;min-width:240px;cursor:pointer;font:14px monospace;letter-spacing:.25em';
+    el.innerHTML = `<div style="font-size:26px;margin-bottom:14px">${T.pauseTitle}</div>
+      <button id="rp-resume" class="rp-nav" style="${btn}">${T.btnResume}</button>
+      <button id="rp-quit" class="rp-nav" style="${btn};opacity:.75">${T.btnQuit}</button>`;
+    document.body.appendChild(el);
+  }
+  el.querySelector('#rp-resume').onclick = onResume;
+  el.querySelector('#rp-quit').onclick = onQuit;
+  el.style.display = 'flex';
+}
+
 export function disposeRailHUD() {
   _veil = 0; _last = {}; _els = {};
   document.getElementById('rail-hud')?.remove();
+  document.getElementById('rail-pause')?.remove();
   _root = null;
 }

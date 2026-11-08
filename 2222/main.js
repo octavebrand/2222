@@ -17,7 +17,7 @@ import { playScanFx } from './minigames/islandShooter/waveFx.js';
 
 import { LV, STORY_ORDER }                               from './levelIds.js';
 import { updateLevel2 }                                  from './levels/space.js';
-import { animateBirds, animateMoutons, animateStation }  from './levels/mountains.js';
+import { animateBirds, animateMoutons, animateStation, applyMadeiraMist } from './levels/mountains.js';
 import { animateMedusas, animateFilaments,
          animateOceanFloor }                             from './levels/ocean.js';
 import { updateSpores, FARM_POS }                        from './minigames/spores.js';
@@ -47,6 +47,7 @@ import { animate as animateRestaurant }                  from './levels/levelRes
 import { triggerPulse, updateSonar, getHardcorePhase, hasSonar, devCompleteSonar } from './minigames/sonar.js';
 import { updateBeat, beatSin }                   from './beat.js';
 import { updateDance, applyDanceAtmosphere, isDanceActive } from './minigames/dance.js';
+import { updateScenery } from './levels/forestScenery.js';
 import { cueManager }                            from './audio/CueManager.js';
 import { playHoverClick, playValidateClick, playConfirmClick } from './audio/sfx.js';
 import { animateVegetation }                     from './vegetation.js';
@@ -68,9 +69,9 @@ import { MISC, MONOLOGUES, CINEMATICS, GARDEN } from './dialogues.js';
 import { tickWorldClock, resetWorldTime, setWatchActive } from './worldClock.js';
 import { startIntroVortex } from './introVortex.js';
 import { startTutorial, updateTutorial } from './tutorial.js';
-import { updateRain, updateRainAtmosphere, startRain, stopRain, isRaining, setDrizzle,
+import { updateRain, updateRainAtmosphere, startRain, stopRain, isRaining, setDrizzle, setStorm,
          getRainOverride, clearRainOverride } from './rain.js';
-import { isEventActive, getRainEventForLevel, getMusicRainTrack, hasPermanentRain } from './calendar.js';
+import { isEventActive, getRainEventForLevel, getMusicRainTrack, getMadeiraWeather, madeiraRains } from './calendar.js';
 import { audioManager } from './audio/AudioManager.js';
 import { getCircuit, isRail } from './minigames/runner/circuits.js';
 
@@ -522,14 +523,15 @@ function loop(t) {
     } else if (currentLevel === LV.RUNNER && getCircuit(window._runnerCircuit ?? 0).rain) {
       shouldRain = true; // circuit de course pluvieux (Madère)
     } else if (currentLevel === LV.MOUNTAINS) {
-      // Madère : pluie permanente tant que la station météo tourne (Pluie infinie), le
-      // calendrier n'y touche jamais. Le parapluie la suspend, ou la fait revenir une fois la station arrêtée.
-      shouldRain = override ? override === 'on' : hasPermanentRain(currentLevel);
+      // Madère : pluie permanente tant que la station météo tourne (Pluie infinie), puis le temps
+      // choisi au pupitre ; le calendrier n'y touche jamais. Le parapluie inverse, le temps d'une visite.
+      shouldRain = override ? override === 'on' : madeiraRains();
     } else {
       shouldRain = false; // aucun rapport à la pluie ici — jamais actif
     }
     if (isCinematicPlaying() && currentLevel !== LV.MOUNTAINS) shouldRain = false; // Madère : sa pluie fait partie du décor
     setDrizzle(drizzling);
+    setStorm(currentLevel === LV.MOUNTAINS && !override && getMadeiraWeather() === 'orage');
     if (shouldRain && !isRaining()) startRain();
     else if (!shouldRain && isRaining()) stopRain();
   }
@@ -548,7 +550,7 @@ function loop(t) {
   updateNPCs(dt, now, playerPos);
   updateNPCProximity();
 
-  if (currentLevel === LV.FOREST) { updateSonar(dt, playerPos.x, playerPos.z, playerPos.y); updateDance(dt); }
+  if (currentLevel === LV.FOREST) { updateSonar(dt, playerPos.x, playerPos.z, playerPos.y); updateDance(dt); updateScenery(dt, playerPos); }
   // Pas pendant le chargement : le décompte se jouait sous l'écran noir, avant la musique.
   if (currentLevel === LV.RUNNER && !isLevelLoading()) {
     if (isRail(window._runnerCircuit ?? 0)) { animateRail(dt); if (isRailOver) loadLevel(getLastMainLevel()); }
@@ -568,7 +570,8 @@ function loop(t) {
   if (currentLevel === LV.ISLAND) animateIsland();
   if (currentLevel === LV.RUNNER) isRail(window._runnerCircuit ?? 0) ? applyRailAtmosphere() : applyRaceAtmosphere();
   if (currentLevel === LV.FOREST) applyDanceAtmosphere(dt);
-  updateRainAtmosphere(dt);
+  updateRainAtmosphere(dt, playerPos);
+  if (currentLevel === LV.MOUNTAINS) applyMadeiraMist(dt);
   applyGardenAtmosphere();
   updateArrivalAftermath(dt); // brume et fumée qui retombent après la cinématique d'arrivée
 

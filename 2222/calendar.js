@@ -13,6 +13,7 @@ import { dayTime, CYCLE } from './sky.js';
 import { getWorldDay } from './worldClock.js';
 import { LV } from './levelIds.js';
 import { isSonarCollected } from './idle.js';
+import { getMeteo } from './inventory.js';
 
 function _phase() { return (dayTime % CYCLE) / CYCLE; }
 
@@ -82,12 +83,12 @@ export function getRainEventForLevel(levelIndex, customMusic = false) {
 const MUSIC_RAIN = { [LV.FOREST]: '/audio/forest-2.mp3' };
 export function getMusicRainTrack(levelIndex) { return MUSIC_RAIN[levelIndex] ?? null; }
 
-// Madère (mountains.js) — pluie PERMANENTE, jamais pilotée par le calendrier, jusqu'à
-// ce que la mission Pluie infinie arrête la station météo (RAIN_STOPPED, posé par la
-// cinématique de la première victoire). Exposé séparément de getRainEventForLevel()
-// puisque ce n'est pas un événement calendaire.
+// Madère (mountains.js) — jamais pilotée par le calendrier : pluie PERMANENTE jusqu'à ce que
+// la mission Pluie infinie arrête la station météo (RAIN_STOPPED, posé par la cinématique de
+// la première victoire), puis le temps choisi au pupitre de la tour (soleil, pluie, brume, orage).
 export const RAIN_STOPPED = 'station:pluie';
-export function hasPermanentRain(levelIndex) { return levelIndex === LV.MOUNTAINS && !isSonarCollected(RAIN_STOPPED); }
+export function getMadeiraWeather() { return isSonarCollected(RAIN_STOPPED) ? getMeteo() : 'pluie'; }
+export function madeiraRains() { const w = getMadeiraWeather(); return w === 'pluie' || w === 'orage'; }
 
 // Le parapluie n'a d'effet que là où il y a une pluie à inverser — un
 // événement calendaire, la pluie musicale de la forêt, ou Madère : il n'est en vente

@@ -4,7 +4,7 @@ import { activeHeightFn } from './levelManager.js';
 import { npcs, closeDialogue } from './npc.js';
 import { getVisitedLevels } from './idle.js';
 import { CIRCUITS } from './minigames/runner/circuits.js';
-import { openRaceLobby } from './raceLobby.js';
+import { openRaceLobby, hasMetDirector, markDirectorMet } from './raceLobby.js';
 import { LV } from './levelIds.js';
 
 // LEVELS[] index → circuit id  (-1 = pas encore de course pour ce level)
@@ -23,6 +23,18 @@ function _discoveredCircuits() {
 }
 
 // ── LOBBY ─────────────────────────────────────────────────────────────────────
+
+// Première rencontre : le lobby s'ouvre sur la tuile TUTO, l'explication des circuits en rail
+// (raceLobby.js, railTutoHtml ; 04/11 : un dialogue était trop étroit pour elle).
+function _makeMenu(circuitId) {
+  const lobby = _makeLobby(circuitId);
+  return () => {
+    const first = !hasMetDirector();
+    markDirectorMet();
+    lobby(first);
+  };
+}
+
 // Retourne l'ouverture du lobby des courses pour ce level (raceLobby.js) : tous
 // les circuits du catalogue, les non découverts verrouillés, celui du lieu
 // présélectionné. Un nouveau niveau apporte une course, on peut toujours refaire
@@ -30,8 +42,8 @@ function _discoveredCircuits() {
 // Records) le 15/10 : les records sont dans le lobby. Les améliorations de course
 // sont parties au mécano le 28/10 (ECONOMIE.md, en attente).
 // circuitId : id du circuit de ce level (-1 = aucun, levelAntenna)
-function _makeMenu(circuitId) {
-  return () => {
+function _makeLobby(circuitId) {
+  return (tuto = false) => {
     closeDialogue();
     const unlocked = new Set(_discoveredCircuits().map(c => c.id));
     if (circuitId >= 0) unlocked.add(circuitId);
@@ -39,6 +51,7 @@ function _makeMenu(circuitId) {
       circuits: CIRCUITS,
       unlocked,
       first: circuitId,
+      tuto,
       buildPortrait: _buildMesh,
       onLaunch: c => { window._runnerCircuit = c.id; window._loadLevel?.(LV.RUNNER); },
     });

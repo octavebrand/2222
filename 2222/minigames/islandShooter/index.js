@@ -196,8 +196,8 @@ let _boss = null, _won = false, _useAir = false, _useSea = false, _useHaz = fals
 let _sayText = '', _sayT = 0, _paused = false, _lockedOnce = false, _lakeSaid = false;
 // Boucle en cours (1 = la mission telle quelle), points au début de la boucle, data gagnée par la
 // partie et pas encore versée (elle l'est quand la partie s'arrête : _close).
-let _loop = 1, _loopPts0 = 0, _runGain = 0, _bright = false, _frenzyShown = false;
-let _mouseHeld = false, _gpFireWas = false, _padSeen = false, _gpEndWas = true;
+let _loop = 1, _loopPts0 = 0, _runGain = 0, _bright = false, _frenzyShown = false, _storyWin = false;
+let _mouseHeld = false, _gpFireWas = false, _padSeen = false;
 let _musicGen = 0, _ownMusic = false, _stemN = 0;
 let _flashEl = null, _pauseEl = null, _endEl = null;
 const _free = { merc: {}, boat: [], item: [] };
@@ -283,12 +283,15 @@ export function setIslandShooterSave(d) {
 // Donjon : topDown (vue de haut, sans radar ; topDist : hauteur de la caméra),
 // canOpenWave (i → la vague i peut-elle s'ouvrir : le joueur est entré dans sa salle), waveCleared
 // (n → une vague vient d'être franchie), banItems (objets jamais offerts ici).
+// storyWin : une victoire ferme sans bilan ni boucle suivante (première victoire d'une mission de
+// l'histoire : la cinématique enchaîne, onClose s'en charge).
 let _hidden = [];
 export function startIslandShooter({ heightFn, waterY, mission = 1, onClose, hide = [], away = false, bound = 112, gates = [], pads = [], react = () => {},
                                     floor = null, drift = null, impact = null, rocks = [], brightGround = false,
                                     surface = null, hole = null, extraTargets = null,
-                                    topDown = false, topDist = TOP_DIST, newLoop = null, canOpenWave = null, waveCleared: onWaveCleared = null, banItems = [] }) {
+                                    topDown = false, topDist = TOP_DIST, newLoop = null, canOpenWave = null, waveCleared: onWaveCleared = null, banItems = [], storyWin = false }) {
   if (_on) return;
+  _storyWin = storyWin;
   _on = true; _phase = 'play'; _mission = mission; _away = away;
   _loop = 1; _loopPts0 = 0; _runGain = 0; _bright = brightGround; _frenzyShown = false;
   setPlayerFrozen(false);   // l'enlèvement gèle le joueur jusqu'à l'arène
@@ -1106,8 +1109,12 @@ function _updateMercs(dt, p) {
           if (K.ability === 'stalk') sfxGrowl(d);
           if (K.ability === 'stomp') sfxRoar(d);
           if (K.ability === 'ram') { m.laneYaw = Math.atan2(fx, fz); if (m.lane < 0 && _free.lane.length) m.lane = _free.lane.pop(); sfxSnort(d); }
-          // Technicien éclair : la ligne part de lui vers le joueur et la foudre tombe à la fin du télégraphe.
-          if (K.ability === 'zap') zap(m.pos.x + fx * 0.8, m.pos.z + fz * 0.8, Math.atan2(fx, fz), Math.min(32, d + 8), m.tele);
+          // Technicien éclair : trois lignes en éventail partent de lui vers le joueur (comme l'antenne du
+          // Cœur, retour du 03/11) ; la foudre tombe à la fin du télégraphe.
+          if (K.ability === 'zap') {
+            const a0 = Math.atan2(fx, fz);
+            for (const da of [-0.4, 0, 0.4]) zap(m.pos.x + Math.sin(a0 + da) * 0.8, m.pos.z + Math.cos(a0 + da) * 0.8, a0 + da, Math.min(32, d + 8), m.tele, da !== 0);
+          }
         } else if (K.ability === 'stalk' || K.ability === 'pack') m.fireT = 0.4;   // il réessaie vite
       }
     }
@@ -1300,7 +1307,7 @@ function _hurt() {
 export function updateIslandShooter(dt) {
   if (!_on) return;
   _pollPad(dt);
-  if (_phase === 'end') { _pollEndPad(); return; }
+  if (_phase === 'end') return;   // bilan : manette par le registre des menus (player.js, shooter-end)
   if (_paused || dt <= 0 || offerActive()) return;
   const p = getPlayer().position;
   _t += dt;
@@ -1634,6 +1641,7 @@ function _finish(outcome) {
   const [fav, favN] = Object.entries(G.kills).sort((a, b) => b[1] - a[1])[0] ?? [];
   const report = { kills: G.killed, chain: cs?.bestChain ?? 1, salvo: cs?.bestSalvo ?? 0, honor: _honor(outcome, cs),
     victim: fav ? T.endVictimVal(favN, fav) : null };
+  if (won && _storyWin) { _close(); return; }
   _showEnd(outcome, pts, gain, report, isRecord);
 }
 
@@ -1641,6 +1649,7 @@ function _showEnd(outcome, pts, gain, report, isRecord) {
   const ORANGE = '#F0922B', GOLD = '#FFE14D';
   const canLoop = outcome === 'won';
   _endEl = document.createElement('div');
+  _endEl.id = 'shooter-end';
   Object.assign(_endEl.style, { position: 'fixed', inset: '0', zIndex: '62', display: 'flex', alignItems: 'center',
     justifyContent: 'center', background: 'rgba(0,0,0,.78)', color: ORANGE, font: '15px monospace', letterSpacing: '.22em' });
   const title = outcome === 'won' ? T.endWin : outcome === 'lost' ? T.endLost : T.endQuit;
@@ -1684,22 +1693,13 @@ function _showEnd(outcome, pts, gain, report, isRecord) {
   _endEl.querySelector('#is-end-btn').addEventListener('click', _close);
   _endEl.querySelector('#is-loop-btn')?.addEventListener('click', _nextLoop);
   window.addEventListener('keydown', _onEndKey);
-  _gpEndWas = true;
 }
 
-// Entrée / Espace / A : la boucle suivante s'il y en a une, sinon fermer. Échap / E / B : encaisser et fermer.
+// Entrée / Espace : la boucle suivante s'il y en a une, sinon fermer. Échap / E : encaisser et fermer.
 function _endPrimary() { if (_endEl?.querySelector('#is-loop-btn')) _nextLoop(); else _close(); }
 function _onEndKey(e) {
   if (['Enter', 'Space'].includes(e.code)) _endPrimary();
   else if (['KeyE', 'Escape'].includes(e.code)) _close();
-}
-
-// A ou B, une fois relâchés depuis la fin : le bouton tenu pour verrouiller ne ferme pas le bilan.
-function _pollEndPad() {
-  const gp = _pad();
-  const a = !!gp?.buttons[0]?.pressed, b = !!gp?.buttons[1]?.pressed;
-  if ((a || b) && !_gpEndWas) { if (a) _endPrimary(); else _close(); }
-  _gpEndWas = a || b;
 }
 
 // Boucle suivante : même mission, plus dure ; on garde le build (objets, évolution, boucliers),

@@ -8,6 +8,7 @@ import { getVeilleeRank, setVeilleeRank, getSeenEnemies, setSeenEnemies,
 import { getWorldTime, restoreWorldTime } from './worldClock.js';
 import { getSeenMonologues, initSeenMonologues } from './monologue.js';
 import { getIslandShooterSave, setIslandShooterSave } from './minigames/islandShooter/index.js';
+import { getDirectorSave, setDirectorSave } from './raceLobby.js';
 import { STORY_ORDER } from './levelIds.js';
 import { getLevelSeeds, restoreLevelSeeds } from './levelManager.js';
 import { getInventorySave } from './inventory.js';
@@ -43,6 +44,7 @@ export function save(currentLevel) {
     veilleeSeenEnemies: getSeenEnemies(),
     veilleeFragments:   getFragmentsSave(),
     islandShooter:      getIslandShooterSave(),
+    railTuto:           getDirectorSave(),   // nom d'avant le 04/11 (tuto en course), gardé pour les saves
     currentLevel,
     worldTime:  getWorldTime(),
     lastSeenTs: Date.now(),
@@ -86,6 +88,7 @@ export function applyLoad(data) {
   if (data.veilleeSeenEnemies) setSeenEnemies(data.veilleeSeenEnemies);
   if (data.veilleeFragments) setFragmentsSave(data.veilleeFragments);
   if (data.islandShooter) setIslandShooterSave(data.islandShooter);
+  setDirectorSave(data.railTuto);
   if (data.runnerRecords) setAllRecords(data.runnerRecords);
 }
 

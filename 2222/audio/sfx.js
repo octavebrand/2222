@@ -351,7 +351,7 @@ export async function startAmbientLoop(name, volume = 1) {
     const buf = await loadBuffer(name);
     if (handle.cancelled) return;
     const gain = _ctx.createGain();
-    gain.gain.value = volume;
+    gain.gain.value = handle.vol ?? volume;
     gain.connect(_out());
     handle.gain = gain;
 
@@ -381,11 +381,26 @@ export async function startAmbientLoop(name, volume = 1) {
   }
 }
 
-export function stopAmbientLoop(name) {
+// Volume d'une boucle en cours, lissé (pas de clic). Avant que le fichier soit chargé : retenu pour le départ.
+export function setAmbientLoopVolume(name, volume) {
+  const handle = _ambientLoops[name];
+  if (!handle) return;
+  handle.vol = volume;
+  handle.gain?.gain.setTargetAtTime(volume, _ctx.currentTime, 0.05);
+}
+
+// fade (s) : la boucle s'éteint en fondu au lieu d'être coupée net. Elle quitte la liste tout de
+// suite : une relance pendant le fondu repart sur une nouvelle lecture.
+export function stopAmbientLoop(name, fade = 0) {
   const handle = _ambientLoops[name];
   if (!handle) return;
   handle.cancelled = true;
   if (handle.timer) clearTimeout(handle.timer);
-  if (handle.gain) { try { handle.gain.disconnect(); } catch (_) { /* déjà déconnecté */ } }
+  const cut = () => { try { handle.gain.disconnect(); } catch (_) { /* déjà déconnecté */ } };
+  if (handle.gain && fade > 0) {
+    const g = handle.gain.gain, now = _ctx.currentTime;
+    g.cancelScheduledValues(now); g.setValueAtTime(g.value, now); g.linearRampToValueAtTime(0, now + fade);
+    setTimeout(cut, fade * 1000 + 50);
+  } else if (handle.gain) cut();
   delete _ambientLoops[name];
 }

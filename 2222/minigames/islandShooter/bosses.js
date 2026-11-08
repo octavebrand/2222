@@ -21,7 +21,9 @@
 //   coeur — Pluie infinie (station de Madère) : la tour-turbine au sommet, un orage enfermé derrière
 //           son hublot. Quatre antennes l'alimentent, une par élément ; tant qu'une est debout il est
 //           intouchable et lance, à tour de rôle, l'attaque des antennes encore debout. On choisit
-//           l'ordre dans lequel on les abat ; les quatre à terre, le hublot vire au rouge.
+//           l'ordre dans lequel on les abat ; les quatre à terre, le hublot vire au rouge. Le Cœur a
+//           sa propre attaque dans le tour (anneaux pointillés qui s'élargissent : on passe par un
+//           trou) ; à la moitié de sa vie, les quatre antennes se relèvent (retours du 03/11).
 import * as THREE from 'three';
 import { scene } from '../../world.js';
 import { fireBolt, burst } from '../railshooter/shots.js';
@@ -32,7 +34,7 @@ import { drawHeli, hideHeli, heliMuzzle, makeLookGroup, makeSaucer, animateSauce
 import { lobShell, sporeFan } from './sea.js';
 import { spawnFormation, airCount } from './air.js';
 import { sfxBossEmerge, sfxQuake, sfxShellFall, sfxWhistle, sfxTrumpet, sfxStomp, sfxSnort, sfxCrash, sfxIceBreak, sfxRoar, sfxSink } from './sounds.js';
-import { lob, zap, addFog, ELEMENT_COL } from './hazards.js';
+import { lob, zap, ring, addFog, ELEMENT_COL } from './hazards.js';
 import { G, rr, seaSpot, landSpot } from './state.js';
 
 const _v = new THREE.Vector3();
@@ -858,7 +860,10 @@ function _dragon(B, p) {
 // sommet (levels/station.js pose son collider). Antennes autour, reliées par un câble lumineux ; une
 // antenne abattue bascule vers l'extérieur et son câble s'éteint.
 const CORE_SCALE = 1.9, CORE_RISE = 2.2, ANT_R = 11, ANT_H = 7, ANT_HULL = 14, ANT_TELE = 0.9;
-const CORE_REST = [2.6, 1.7], NAKED_EVERY = [2.4, 1.6], SUMMON_EVERY = 9;
+// NAKED_EVERY : à nu, la pause entre deux attaques, une fenêtre pour le frapper (retour du 03/11 : il
+// attaquait en continu). Elle compte après le dernier anneau émis.
+const CORE_REST = [2.6, 1.7], NAKED_EVERY = [4.8, 4.2], SUMMON_EVERY = 9;
+const RINGS = 3, RING_GAP = 0.9, RING_FROM = 2.4 * CORE_SCALE, ANT_RISE = 1.2;
 const ANT_ELEMENTS = ['feu', 'glace', 'brouillard', 'eclair'];
 function _coreModel() {
   const g = new THREE.Group(), mats = [];
@@ -931,21 +936,25 @@ function _coeur(B, p) {
       cable.material.color.setHex(0x3A3F4A);
       flashJudge(B.texts.antennaDown ?? '', '#' + A.col.toString(16).padStart(6, '0'));
       if (!ants.some(o => o.alive)) {
-        B.immune = false; glassCol = 0xFF4D7A;
+        B.immune = false; glassCol = NAKED;
         G.say(B.texts.coreOpen ?? '', 3.5);
       }
     };
     return A;
   });
+  const NAKED = 0xFF4D7A, CORE = { core: true };
   let glassCol = 0x8FE3FF;
   Object.assign(B, { col: 0x8FE3FF, hull: 120, value: 900, state: 'rise', st: CORE_RISE, immune: true, hidden: false,
-    turn: 0, next: null, said: {}, summonT: SUMMON_EVERY, sink: 1, tipT: 5 });
+    turn: 0, next: null, said: {}, summonT: SUMMON_EVERY, sink: 1, tipT: 5, ringsLeft: 0, ringT: 0, ringRot: 0, nakedK: 0, reborn: false });
   B.pos.set(0, 2.65 * CORE_SCALE, 0);
   sfxBossEmerge(B.pos.distanceTo(p));
   addCameraShake(0.5);
-  B.targets = out => { if (B.state !== 'rise') for (const A of ants) if (A.alive) out.push(A); };
+  B.targets = out => { if (B.state !== 'rise') for (const A of ants) if (A.alive && A.fall === 0) out.push(A); };
   const say = key => { const tip = B.texts.patternTips?.[key]; if (tip && !B.said[key]) { B.said[key] = true; G.say(tip, 3.5); } };
+  // Salve d'anneaux : leurs trous sont décalés d'un demi-tiret, on se déplace entre deux passages.
+  const rings = () => { say('rings'); B.ringsLeft = RINGS; B.ringT = 0; B.ringRot = rr(0, Math.PI * 2); };
   const attack = (A, p) => {
+    if (A === CORE) { rings(); return; }
     say(A.el);
     if (A.el === 'feu') for (let k = 0; k < 3; k++) lob(A.top, p, 'feu', 3);
     else if (A.el === 'glace') for (let k = 0; k < 2; k++) lob(A.top, p, 'glace', 4);
@@ -967,13 +976,17 @@ function _coeur(B, p) {
       if (B.st <= 0) { B.state = 'rest'; B.st = 1.2; B.sink = 0; }
     } else if ((B.tipT -= dt) <= 0 && B.immune) { B.tip(); B.tipT = Infinity; }
     if (B.state === 'rest' && B.st <= 0 && G.phase === 'play') {
-      const standing = ants.filter(A => A.alive);
+      const standing = ants.filter(A => A.alive && A.fall === 0);
       if (standing.length) {
-        // À tour de rôle parmi les antennes debout ; elle clignote avant de frapper.
-        B.next = standing[B.turn++ % standing.length];
+        // À tour de rôle parmi les antennes debout, puis le Cœur lui-même ; elle clignote avant de frapper.
+        const turns = [...standing, CORE];
+        B.next = turns[B.turn++ % turns.length];
         B.state = 'tele'; B.st = ANT_TELE;
-        playTone(1200, { dur: ANT_TELE, vol: 0.06, type: 'square', to: 1800 });
-      } else {
+        playTone(B.next === CORE ? 500 : 1200, { dur: ANT_TELE, vol: 0.06, type: 'square', to: B.next === CORE ? 250 : 1800 });
+      } else if (!B.immune && B.nakedK++ % 2) {
+        rings();
+        B.st = (RINGS - 1) * RING_GAP + (B.hull <= B.maxHull / 2 ? NAKED_EVERY[1] : NAKED_EVERY[0]);
+      } else if (!B.immune) {
         say('naked');
         const from = _muzzle.copy(B.pos);
         for (let k = 0; k < 10; k++) {
@@ -984,16 +997,29 @@ function _coeur(B, p) {
         B.st = B.hull <= B.maxHull / 2 ? NAKED_EVERY[1] : NAKED_EVERY[0];
       }
     } else if (B.state === 'tele' && B.st <= 0) {
-      if (B.next.alive) attack(B.next, p);
+      if (B.next === CORE || B.next.alive) attack(B.next, p);
       B.state = 'rest'; B.st = B.hull <= B.maxHull / 2 ? CORE_REST[1] : CORE_REST[0];
+    }
+    if (B.ringsLeft > 0 && G.phase === 'play' && (B.ringT -= dt) <= 0) {
+      ring(B.pos.x, B.pos.z, RING_FROM, B.ringRot + (RINGS - B.ringsLeft) * Math.PI / 10, glassCol);
+      B.ringsLeft--; B.ringT = RING_GAP;
+    }
+    // À la moitié de sa vie, les quatre antennes se relèvent et le protègent de nouveau.
+    if (!B.reborn && !B.immune && B.hull <= B.maxHull / 2 && B.state !== 'rise') {
+      B.reborn = true; B.immune = true; glassCol = 0x8FE3FF;
+      for (const A of ants) { A.alive = true; A.hull = ANT_HULL; A.cable.material.color.setHex(A.col); }
+      G.say(B.texts.antennasBack ?? '', 3.5);
+      sfxBossEmerge(B.pos.distanceTo(p));
+      addCameraShake(0.5);
     }
     // Les quatre antennes à terre : il appelle des techniciens de temps en temps.
     if (!B.immune && G.phase === 'play' && (B.summonT -= dt) <= 0) { B.summonT = SUMMON_EVERY; G.queueSquad([['cle', 2], ['feu', 1]], 10); }
     C.g.position.y = -B.sink * 5 * CORE_SCALE;
-    C.blades.rotation.y += dt * (B.immune ? 4 : 9);
+    // La turbine ralentit pendant la fenêtre : il reprend son souffle, c'est le moment.
+    C.blades.rotation.y += dt * (B.immune ? 4 : B.ringsLeft === 0 && B.st > 1 ? 1.5 : 9);
     C.storm.rotation.y += dt * 0.8;
     C.bolt.visible = Math.sin(t * 7) * Math.sin(t * 2.3) > 0.45;
-    C.glass.material.color.setHex(glassCol);
+    C.glass.material.color.setHex(B.state === 'tele' && B.next === CORE && Math.floor(B.st * 14) % 2 === 0 ? 0xFFFFFF : glassCol);
     const hot = B.flash > 0 ? 0xFFFFFF : 0x000000;
     for (const m of C.mats) m.emissive.setHex(hot);
     for (const A of ants) {
@@ -1001,6 +1027,7 @@ function _coeur(B, p) {
       // Elles sortent du sol avec le Cœur ; une antenne abattue bascule vers l'extérieur.
       A.pivot.position.y = -B.sink * (ANT_H + 1);
       if (!A.alive && A.fall < 1) A.fall = Math.min(1, A.fall + dt / 0.9);
+      else if (A.alive && A.fall > 0) A.fall = Math.max(0, A.fall - dt / ANT_RISE);
       const e = A.fall * A.fall * (3 - 2 * A.fall);
       A.pivot.quaternion.setFromAxisAngle(axis.set(Math.cos(A.a), 0, -Math.sin(A.a)), e * 1.45);
       const pulse = B.state === 'tele' && B.next === A && Math.floor(B.st * 14) % 2 === 0;

@@ -29,8 +29,11 @@
 
 export const CIRCUITS = [
   { id: 0, name: 'Circuit Neon',   audio: 'neon-circuit',   mode: 'laps',   par: 125, duration: 280, endLaps: 11 },
-  { id: 1, name: 'Circuit Forêt',  audio: 'forest-circuit', mode: 'laps',   par: 130, duration: 216, endLaps: 3, drones: true },
-  { id: 2, name: 'Circuit Océan',  audio: 'ocean-circuit',  mode: 'spores', par: 45, duration: 260, endLaps: 5 },
+  // par provisoire (03/11), comme Espace : à recaler une fois joué. Repasser mode à 'laps' rend l'ancienne course.
+  { id: 1, name: 'Circuit Forêt',  audio: 'forest-circuit', mode: 'rail',   par: 35000, duration: 220, endLaps: 3, drones: true },
+  // par provisoire (06/11), comme Forêt : à recaler une fois joué ; baissé d'un quart le 08/11 (plus d'ennemis sur le drop 1,
+  // la poursuite), puis remonté (232 sardines dans le récif à la place de 40 ennemis). Repasser mode à 'spores' rend l'ancienne course (sur l'ancien morceau).
+  { id: 2, name: 'Circuit Océan',  audio: 'ocean-circuit',  mode: 'rail',   par: 45000, duration: 178, endLaps: 5 },
   { id: 3, name: 'Circuit Désert', audio: 'desert-circuit', mode: 'laps',   par: 115, duration: 264, endLaps: 6, drones: true },
   { id: 4, name: 'Circuit Madère', audio: 'mountains-circuit', mode: 'laps',   par: 120, duration: 240, endLaps: 2, rain: true },
   // par provisoire (02/11) : estimé sans les as, que le rail n'a plus. À recaler une

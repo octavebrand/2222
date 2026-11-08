@@ -201,7 +201,7 @@ export const MISSIONS = {
     floors: ['chaufferie', 'chaufferie', 'froide', 'froide', 'humidificateurs', 'humidificateurs', 'bobines', 'bobines', 'sommet'],
     views:  ['top', 'fps', 'top', 'fps', 'top', 'fps', 'top', 'fps', 'top'],
     kinds: {
-      cle:        { col: MAGENTA, n: 30, looks: ['techCle'],        hull: 2, value: 15, speed: 4.4, scale: 1,   range: [0, 1],   fire: NEVER,      ability: 'zigzag', spores: [3, 5] },
+      cle:        { col: MAGENTA, n: 30, looks: ['techCle'],        hull: 3, value: 15, speed: 5.2, scale: 1,   range: [0, 1],   fire: NEVER,      ability: 'zigzag', spores: [3, 5] },
       feu:        { col: MAGENTA, n: 10, looks: ['techFeu'],        hull: 3, value: 30, speed: 3.0, scale: 1,   range: [7, 12],  fire: [2.6, 3.6], burst: 1, ability: 'lob', element: 'feu', spores: [2, 11] },
       glace:      { col: CYAN,    n: 10, looks: ['techGlace'],      hull: 3, value: 30, speed: 2.4, scale: 1,   range: [14, 22], fire: [3.0, 4.0], burst: 1, ability: 'lob', element: 'glace', spores: [6, 7] },
       brouillard: { col: CYAN,    n: 6,  looks: ['techBrouillard'], hull: 4, value: 40, speed: 2.2, scale: 1,   range: [9, 15],  fire: NEVER,      ability: 'fog', spores: [1, 4, 9] },

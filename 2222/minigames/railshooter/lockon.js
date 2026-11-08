@@ -56,6 +56,9 @@ export function isHolding() { return _holding; }
 // Couleur du réticule au repos (évolution du mode de tir de l'île) ; null = cyan d'origine.
 let _tint = null;
 export function setReticleTint(css) { _tint = css; }
+// Phases d'esquive seule (rail : poursuite de la Méduse, anneaux et rideaux) : le réticule s'efface, rien ne se verrouille.
+let _hidden = false;
+export function hideReticle(on) { _hidden = on; }
 const _locks = [];
 const _ndc   = new THREE.Vector3();
 
@@ -73,17 +76,17 @@ export function initLockon(range = LOCK_RANGE, base = {}) {
   _range = range;
   _base = { max: LOCK_MAX, step: LOCK_STEP, radius: RET_R, perTarget: Infinity, waitImpact: false, ...base };
   _stepMul = 1; _radMul = 1; _dmg = 1; _max = _base.max; _rangeMul = 1; _tint = null;
-  _perExtra = 0; _solo = false; _canCharge = false; _pair = false; _laser = false; _bigExtra = 0; _charge.clear();
+  _perExtra = 0; _solo = false; _canCharge = false; _pair = false; _laser = false; _bigExtra = 0; _charge.clear(); _hidden = false;
   _root = document.createElement('div');
   _root.id = 'lockon-hud';
   Object.assign(_root.style, { position: 'fixed', inset: '0', zIndex: '59', pointerEvents: 'none', fontFamily: 'monospace' });
   _root.innerHTML = `
     <div id="lk-zone" style="position:absolute;border:1px solid rgba(120,240,255,.0);border-radius:50%;
-         transform:translate(-50%,-50%);transition:border-color .15s"></div>
+         transform:translate(-50%,-50%);transition:border-color .15s,opacity .4s"></div>
     <div id="lk-laser" style="position:absolute;height:3px;transform-origin:0 50%;display:none;border-radius:2px;
          background:linear-gradient(90deg,rgba(255,60,80,.95),rgba(255,40,60,.25));box-shadow:0 0 8px #FF2244"></div>
     <div id="lk-ret" style="position:absolute;width:30px;height:30px;transform:translate(-50%,-50%) rotate(45deg);
-         border:2px solid rgba(120,240,255,.8);box-shadow:0 0 10px rgba(80,220,255,.6)"></div>
+         border:2px solid rgba(120,240,255,.8);box-shadow:0 0 10px rgba(80,220,255,.6);transition:opacity .4s"></div>
     <div id="lk-count" style="position:absolute;transform:translate(-50%,0);color:#9FF4FF;font-size:13px;
          letter-spacing:.2em;text-shadow:0 0 6px rgba(0,200,255,.8)"></div>
     <div id="lk-judge" style="position:absolute;transform:translate(-50%,0);font-size:20px;font-weight:bold;
@@ -108,10 +111,11 @@ export function initLockon(range = LOCK_RANGE, base = {}) {
 // d'écran comme la souris : vitesse à fond en hauteur d'écran NDC par seconde, réponse au carré
 // pour viser fin. Vrai si le stick a bougé le réticule.
 const PAD_AIM_SPEED = 1.7, PAD_AIM_DEAD = 0.18;
-export function padMoveReticle(ret, rx, ry, dt) {
+// mul : vitesse × (le rail la baisse : le réticule y est la seule visée, retour manette du 04/11).
+export function padMoveReticle(ret, rx, ry, dt, mul = 1) {
   const m = Math.hypot(rx, ry);
   if (m < PAD_AIM_DEAD) return false;
-  const k = PAD_AIM_SPEED * Math.pow((m - PAD_AIM_DEAD) / (1 - PAD_AIM_DEAD), 2) / m * dt;
+  const k = PAD_AIM_SPEED * mul * Math.pow((m - PAD_AIM_DEAD) / (1 - PAD_AIM_DEAD), 2) / m * dt;
   ret.x = Math.max(-0.97, Math.min(0.97, ret.x + rx * k * innerHeight / innerWidth));
   ret.y = Math.max(-0.95, Math.min(0.95, ret.y - ry * k));
   return true;
@@ -165,6 +169,8 @@ const _la = new THREE.Vector3(), _lb = new THREE.Vector3();
 export function updateLockon(dt, camera, playerPos, targets, beat = 0, reticle = RETICLE_CHASE, laser = null) {
   if (!_root) return;
   const W = innerWidth, H = innerHeight, aspect = W / H;
+  if (_hidden) { _holding = false; _locks.length = 0; _charge.clear(); }
+  _ret.style.opacity = _zone.style.opacity = _count.style.opacity = _hidden ? '0' : '1';
   for (let i = _locks.length - 1; i >= 0; i--) if (!_locks[i].alive) _locks.splice(i, 1);
   const beam = _laser && laser;
   if (beam) {

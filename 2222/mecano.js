@@ -135,9 +135,13 @@ function _injectStyle() {
     #mecano-screen .gs { position: relative; max-width: 980px; margin: 0 auto; padding: 96px 24px 36px; display: flex; flex-direction: column; gap: 20px; }
     #mecano-screen .gs-title { text-align: center; letter-spacing: .4em; font-size: 14px; text-transform: uppercase; }
     #mecano-screen .gs-say { text-align: center; font-size: 10px; line-height: 2; color: rgba(255,240,200,.75); min-height: 20px; }
-    #mecano-screen .gs-tabs { display: flex; justify-content: center; gap: 22px; flex-wrap: wrap; }
-    #mecano-screen .gs-tab { background: none; border: 0; border-bottom: 1px solid transparent; padding: 0 0 8px; font: inherit; font-size: 10px; letter-spacing: .15em; text-transform: uppercase; color: rgba(255,240,200,.4); cursor: pointer; }
-    #mecano-screen .gs-tab.active { color: rgba(255,240,200,.9); border-bottom-color: rgba(255,240,200,.5); }
+    #mecano-screen .gs-tabs { display: flex; justify-content: center; gap: 32px; flex-wrap: wrap; }
+    #mecano-screen .gs-tab { --c: 255,240,200; background: none; border: 0; border-bottom: 2px solid transparent; padding: 0 0 10px; font: inherit; font-size: 13px; letter-spacing: .15em; text-transform: uppercase; color: rgba(var(--c),.45); cursor: pointer; }
+    #mecano-screen .gs-tab[data-tab="modules"] { --c: 127,200,255; }
+    #mecano-screen .gs-tab[data-tab="outils"] { --c: 255,200,107; }
+    #mecano-screen .gs-tab[data-tab="cosmetiques"] { --c: 255,143,208; }
+    #mecano-screen .gs-tab:hover { color: rgba(var(--c),.75); }
+    #mecano-screen .gs-tab.active { color: rgb(var(--c)); border-bottom-color: rgba(var(--c),.8); }
     #mecano-screen .gs-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; }
     #mecano-screen .gs-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 8px; align-content: start; }
     #mecano-screen .gs-card { position: relative; min-height: 86px; padding: 10px; display: flex; flex-direction: column; justify-content: center; gap: 8px; text-align: left; background: rgba(20,16,36,.55); border: 1px solid rgba(255,240,200,.15); border-radius: 4px; color: rgba(255,240,200,.9); font: inherit; cursor: pointer; }

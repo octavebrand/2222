@@ -239,6 +239,10 @@ class AudioManager {
     this._startSource(Math.max(0, Math.min(t, this._buffer.duration - 0.05)));
   }
 
+  // Pause d'un mini-jeu calé sur le morceau (rail) : tout le contexte s'arrête, getCurrentTime() avec lui.
+  pause()  { if (this._ctx?.state === 'running') this._ctx.suspend(); }
+  resume() { if (this._ctx?.state === 'suspended') this._ctx.resume(); }
+
   getCurrentTime() {
     if (!this._playing || !this._ctx) return 0;
     return this._ctx.currentTime - this._startTime;

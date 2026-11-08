@@ -13,6 +13,7 @@ import { makeMonolith, makeBuriedSphere, removeVestige, readStele, setSteleHidde
 import { makeDirector } from '../director.js';
 import { makeJukebox } from '../jukebox.js';
 import { makeDancer } from '../minigames/dance.js';
+import { buildScenery, disposeScenery, setSceneryVisible, inScenery } from './forestScenery.js';
 import { MONOLOGUES, VESTIGES, SONAR_NODES, SONAR_FIXED, SONAR_COMPLETION, CINEMATICS } from '../dialogues.js';
 import { queuePortalGuide } from '../cinematics/portalGuide.js';
 import { queueSphereIntercept } from '../cinematics/sphereIntercept.js';
@@ -114,12 +115,15 @@ function _inClearing(x, z, margin = 0) {
          (_dockSpot && Math.hypot(x - _dockSpot.x, z - _dockSpot.z) < _dockSpot.r + margin) ||
          _clearings.some(c => Math.hypot(x - c.x, z - c.z) < CLEARING_R + margin);
 }
+// Tableaux du circuit (forestScenery.js) : arbres, décor, rochers et fougères ne poussent pas dessus.
+const _blocked = (x, z, margin = 0) => _inClearing(x, z, margin) || inScenery(x, z, margin);
 
 // Flash du passé (monolithe) : la forêt n'existait pas encore.
 function _setPast(on) {
   _treeObjects.forEach(o => { o.visible = !on; });
   _decorObjects.forEach(({ obj }) => { obj.visible = !on; });
   for (const m of [_rocksMesh, _grassMesh, ..._fernsMeshes, ..._flowerMeshes, _craterClods]) if (m) m.visible = !on;
+  setSceneryVisible(!on);
   // PNJ (Déesse, Directeur, Danseur, Sphère rouge…) et portails : n'existaient pas.
   // Maillages masqués, lumières mises à 0 sans être retirées : en changer le nombre
   // recompilerait tous les shaders en pleine scène.
@@ -270,7 +274,7 @@ function _restoreGround() {
 }
 
 function spawnTree(x, z) {
-  if (_inClearing(x, z, 2) || _treeMeshes >= TREE_MESHES_MAX) return;
+  if (_blocked(x, z, 2) || _treeMeshes >= TREE_MESHES_MAX) return;
   const obj = makeTree(x, z, H, _biome.leaves);
   _treeMeshes += _meshCount(obj);
   treePositions.push({ x, z });
@@ -297,6 +301,7 @@ export function swapTrees(toMode) {
     if (_rocksMesh) _rocksMesh.visible = false;
     _fernsMeshes.forEach(m => { m.visible = false; });
     if (_grassMesh) _grassMesh.visible = false;
+    setSceneryVisible(false);
     if (_ballObjects.length === 0) {
       const allPos = [
         ...treePositions,
@@ -317,6 +322,7 @@ export function swapTrees(toMode) {
     if (_rocksMesh) _rocksMesh.visible = true;
     _fernsMeshes.forEach(m => { m.visible = true; });
     if (_grassMesh) _grassMesh.visible = true;
+    setSceneryVisible(true);
   }
 }
 
@@ -333,6 +339,8 @@ export function load(_scene) {
   _pickClearings();
   randStream('dock');
   _pickDockSpot();
+  // Paysage tiré au dock : des tableaux du circuit Forêt, avant les arbres qu'ils remplacent.
+  if (_biome !== BIOME_DEFAULT) buildScenery({ H, avoid: _inClearing, dock: _dockSpot, grass: _biome.leaves.grass });
 
   randStream('temples');
 
@@ -361,14 +369,14 @@ export function load(_scene) {
     const cx = rr(-55, 55), cz = rr(-55, 55);
     for (let i = 0; i < 5 + Math.floor(rand() * 6); i++) {
       const px = cx + rr(-12, 12), pz = cz + rr(-12, 12);
-      if (_inClearing(px, pz, 1.5) || _decorFull()) continue;
+      if (_blocked(px, pz, 1.5) || _decorFull()) continue;
       track(makeColumn(px, pz, H), px, pz);
     }
   }
   const scatterDecor = (n, range, make) => {
     for (let i = 0; i < Math.round(n * _biome.decor); i++) {
       const px = rr(-range, range), pz = rr(-range, range);
-      if (_inClearing(px, pz, 1.5) || _decorFull()) continue;
+      if (_blocked(px, pz, 1.5) || _decorFull()) continue;
       track(make(px, pz, H), px, pz);
     }
   };
@@ -399,7 +407,7 @@ export function load(_scene) {
   }
 
   randStream('vegetation');
-  const outsideClearing = (x, z) => !_inClearing(x, z, 1);
+  const outsideClearing = (x, z) => !_blocked(x, z, 1);
   _rocksMesh    = scatterRocks(_biome.rocks, H, outsideClearing);
   _grassMesh    = scatterGrass(750, H, null, _biome.leaves.grass ?? undefined);
 
@@ -470,6 +478,7 @@ export function unload(_scene) {
   if (isCinematicQueued('monolithe-foret')) setPlayerFrozen(false);
   clearAmbientPool();
   disposeSonar();
+  disposeScenery();
   _treeObjects.forEach(o => disposeGroup(o));
   _ballObjects.forEach(o => disposeGroup(o));
   _decorObjects.forEach(({ obj }) => disposeGroup(obj));

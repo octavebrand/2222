@@ -5,7 +5,7 @@
 // appelé quand les nuages ont fini de s'ouvrir, ou à l'abandon de la cinématique.
 import * as THREE from 'three';
 import { getPlayer } from '../player.js';
-import { setRainDensity } from '../rain.js';
+import { setRainDensity, setRainVolume } from '../rain.js';
 import { playTone } from '../audio/sfx.js';
 import { triggerMonologue } from '../monologue.js';
 import { queueCinematic, easeInOut, phase, placeCamera } from './index.js';
@@ -35,7 +35,8 @@ export function queueStationSun(tower, line, onClear) {
         const u = phase(t, BACK, OPEN);
         if (!chord) { chord = true; [0, 4, 7, 12].forEach((k, i) => setTimeout(() => playTone(262 * Math.pow(2, k / 12), { dur: 2.4, vol: 0.06, type: 'sine' }), i * 260)); }
         tower.openClouds(easeInOut(u));
-        if (!cleared) setRainDensity(1 - u);
+        // Le son suit les gouttes, un peu en avance : il n'en reste rien quand la pluie s'arrête.
+        if (!cleared) { setRainDensity(1 - u); setRainVolume((1 - u) ** 1.6); }
         if (u >= 1) clear();
         placeCamera(pos.copy(shot).lerp(look, 0.1 * u), look);
       } else {

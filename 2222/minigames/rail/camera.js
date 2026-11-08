@@ -12,7 +12,8 @@
 //
 // Cue : { bar, beat?, pose, dur? (temps, 4 ; 0 = coupe), ease?, from?, spin?, ...réglages }
 //   pose   — nom d'une pose de POSES ; les autres champs la retouchent
-//   ease   — 'inout' (défaut) | 'linear' | 'out'
+//   ease   — 'inout' (défaut) | 'linear' | 'in' | 'out' (un 'in' suivi d'un 'out' fait un seul mouvement qui
+//            démarre doucement et ne s'arrête pas entre les deux)
 //   from   — pose de départ, à la place de celle où l'on est (ouverture)
 //   spin   — yaw et roll vont jusqu'à la valeur écrite (vrille de 360°) au lieu du plus court chemin
 export const POSES = {
@@ -29,7 +30,7 @@ export const POSES = {
   far:      { yaw: 0,   pitch: 40,  dist: 70,   look: 10,  lookUp: 0,   roll: 0, fov: -6 },
 };
 const KEYS = ['yaw', 'pitch', 'dist', 'look', 'lookUp', 'roll', 'fov', 'shift'];
-const EASE = { inout: u => u * u * (3 - 2 * u), linear: u => u, out: u => 1 - (1 - u) ** 3 };
+const EASE = { inout: u => u * u * (3 - 2 * u), linear: u => u, in: u => u ** 3, out: u => 1 - (1 - u) ** 3 };
 
 let _keys = [];   // [{ t, dur, ease, from, to }] triés par temps
 const _out = { shift: 0, ...POSES.behind };

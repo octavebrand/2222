@@ -2,9 +2,11 @@ import * as THREE from 'three';
 
 // Build a sampled closed-loop path from an array of THREE.Vector3.
 // Returns { totalLen, getAt(dist) → {pos, tan, right} }
-export function buildPath(pts) {
-  const n   = pts.length;
-  const ext = [...pts, pts[0]];
+// closed = false : tracé ouvert (rail, aller simple) ; au-delà des bouts, getAt prolonge la
+// dernière tangente au lieu de boucler (ennemis et décor posés devant l'arrivée).
+export function buildPath(pts, closed = true) {
+  const ext = closed ? [...pts, pts[0]] : pts;
+  const n   = ext.length - 1;
   const cum = new Float32Array(n + 1);
   for (let i = 0; i < n; i++) cum[i + 1] = cum[i] + ext[i].distanceTo(ext[i + 1]);
   const totalLen = cum[n];
@@ -15,7 +17,9 @@ export function buildPath(pts) {
   const _right = new THREE.Vector3();
 
   function getAt(d) {
-    d = ((d % totalLen) + totalLen) % totalLen;
+    let over = 0;
+    if (closed) d = ((d % totalLen) + totalLen) % totalLen;
+    else if (d < 0 || d > totalLen) { over = d < 0 ? d : d - totalLen; d = d < 0 ? 0 : totalLen; }
     let lo = 0, hi = n;
     while (lo < hi - 1) { const m = (lo + hi) >> 1; if (cum[m] <= d) lo = m; else hi = m; }
     const t = (d - cum[lo]) / (cum[lo + 1] - cum[lo] || 1);
@@ -23,6 +27,7 @@ export function buildPath(pts) {
     _tan.subVectors(ext[lo + 1], ext[lo]).normalize();
     // right = cross(tan, Y) = (-tan.z, 0, tan.x)
     _right.set(-_tan.z, 0, _tan.x).normalize();
+    if (over) _pos.addScaledVector(_tan, over);
     return { pos: _pos, tan: _tan, right: _right };
   }
 

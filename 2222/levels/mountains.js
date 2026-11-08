@@ -2,8 +2,8 @@ import * as THREE from 'three';
 import { rand, randStream, rr, isFreeSpot, occupiedPositions, scene, terrainMesh_, lerp, registerExclusionZone, enableShadows } from '../world.js';
 import { makeTree } from '../objects.js';
 import { scatterGrass, scatterFerns, scatterRocks } from '../vegetation.js';
-import { dayTime, CYCLE } from '../sky.js';
-import { npcs, makeRedBall } from '../npc.js';
+import { dayTime, CYCLE, skyMat, sunSpriteMat, haloSpriteMat, starsMat } from '../sky.js';
+import { npcs, makeRedBall, openDialogueRaw, closeDialogue, scheduleAutoClose } from '../npc.js';
 import { addData, unlockLevel, isSonarCollected, markSonarCollected } from '../idle.js';
 import { addCircleCollider } from '../collision.js';
 import { refreshPortalLocks } from '../portals.js';
@@ -17,8 +17,9 @@ import { makeMonolith, makeBuriedSphere, removeVestige } from '../vestiges.js';
 import { makeDirector } from '../director.js';
 import { makeJukebox } from '../jukebox.js';
 import { makeMecano } from '../mecano.js';
-import { startRain, stopRain } from '../rain.js';
-import { hasPermanentRain, RAIN_STOPPED } from '../calendar.js';
+import { startRain, stopRain, isRaining } from '../rain.js';
+import { setMeteo } from '../inventory.js';
+import { madeiraRains, getMadeiraWeather, RAIN_STOPPED } from '../calendar.js';
 import { setPendingMission, getIslandShooterRecord } from '../minigames/islandShooter/index.js';
 import { openRadioLobby } from '../minigames/islandShooter/lobby.js';
 import { queueStationSun } from '../cinematics/stationSun.js';
@@ -108,9 +109,10 @@ function _buildStation(spot, done) {
     const a = k / 9 * Math.PI * 2;
     b.position.set(Math.sin(a) * 1.9, 0, Math.cos(a) * 1.9); b.rotation.set(0.35, a, 0); blades.add(b);
   }
-  // Col de nuages autour du sommet : la tour « dans les nuages » ; ils s'écartent à la première victoire.
+  // Col de nuages autour du sommet : la tour « dans les nuages » ; ils s'écartent à la première victoire,
+  // puis suivent le temps choisi au pupitre.
   const puffs = [];
-  if (!done) for (let k = 0; k < 11; k++) {
+  for (let k = 0; k < 11; k++) {
     const a = k / 11 * Math.PI * 2 + (k % 2) * 0.3, r = 6 + (k % 3) * 2.2, y = top - 4 + (k % 4) * 2.6;
     const m = add(new THREE.IcosahedronGeometry(4 + (k % 3) * 1.6, 1), new THREE.MeshLambertMaterial({ color: 0xC4CAD6, transparent: true, opacity: 0.88, flatShading: true }),
       Math.sin(a) * r, y, Math.cos(a) * r);
@@ -128,11 +130,12 @@ function _buildStation(spot, done) {
   g.position.set(spot.x, spot.y, spot.z);
   enableShadows(g);
   scene.add(g);
-  let spin = done ? 0 : 1;
+  let spin = 1, cover = 0;
   const T = {
     g, door, base: new THREE.Vector3(spot.x, spot.y, spot.z), height: TOWER_H + 6,
     front: { x: spot.x + Math.sin(yaw) * (SHAFT_R + 3.2), z: spot.z + Math.cos(yaw) * (SHAFT_R + 3.2) }, yaw,
     openClouds(u) {
+      cover = u;
       spin = 1 - u;
       glass.material.color.setHex(0x8FE3FF).lerp(new THREE.Color(0x3A4250), u);
       for (const p of puffs) {
@@ -141,17 +144,130 @@ function _buildStation(spot, done) {
         p.m.visible = u < 1;
       }
     },
-    tick(dt, t, active) {
-      blades.rotation.y += dt * 3 * spin;
+    // w : temps choisi au pupitre (null tant que le Cœur tourne) ; le col de nuages s'y règle en douceur.
+    tick(dt, t, active, w) {
+      if (w) {
+        const to = w === 'soleil' ? 1 : w === 'brume' ? 0.55 : 0;
+        if (cover !== to) T.openClouds(to > cover ? Math.min(to, cover + dt * 0.2) : Math.max(to, cover - dt * 0.2));
+      }
+      blades.rotation.y += dt * 3 * spin * (w === 'orage' ? 2.5 : 1);
       lamp.material.color.setHex(active ? (Math.sin(t * 4) > 0 ? 0x8FE3FF : 0x3A8AA8) : 0x5A2A2A);
     },
   };
+  T.openClouds(done ? 1 : 0);
   return T;
 }
 
 function _refreshDoor() {
   if (!_doorNPC) return;
   _doorNPC.customOpen = _doorActive() ? _openStationLobby : null;
+  if (_pupitre) _pupitre.npc.customOpen = isSonarCollected(RAIN_STOPPED) ? _openPupitre : null;
+}
+
+// ── PUPITRE MÉTÉO ─────────────────────────────────────────────────────────────
+// À côté de la porte, tourné vers l'extérieur : verrouillé tant que le Cœur tourne (écran rouge),
+// puis on y choisit le temps de Madère (calendar.js, getMadeiraWeather). Un bouton par temps, celui
+// en cours allumé ; l'anémomètre tourne avec le vent.
+const METEO_COL = { soleil: 0xFFD23F, pluie: 0x4FA3F7, brume: 0xD8E0E8, orage: 0xA070FF };
+const _SUB   = `font:200 15px/1.8 'Helvetica Neue',sans-serif;color:rgba(255,255,255,.5);letter-spacing:.06em;margin-bottom:14px;text-align:center`;
+const _BTN   = `background:rgba(255,255,255,.05);color:rgba(255,248,235,.85);border:1px solid rgba(255,255,255,.18);padding:9px 20px;cursor:pointer;font:200 17px/1 'Helvetica Neue',sans-serif;letter-spacing:.05em;border-radius:1px`;
+const _GHOST = `background:none;border:none;color:rgba(255,255,255,.3);padding:6px 16px;cursor:pointer;font:200 14px/1 'Helvetica Neue',sans-serif;letter-spacing:.05em`;
+
+function _buildPupitre(spot, yaw) {
+  // Côté de la porte où il n'y a pas d'arbre.
+  let at = null;
+  for (const off of [0.85, -0.85, 1.25, -1.25, 1.7, -1.7]) {
+    const a = yaw + off, x = spot.x + Math.sin(a) * 7.6, z = spot.z + Math.cos(a) * 7.6;
+    if (_treeObjects.some(o => Math.hypot(o.position.x - x, o.position.z - z) < 2.6)) continue;
+    at = { x, z, a }; break;
+  }
+  at ??= { x: spot.x + Math.sin(yaw + 0.85) * 7.6, z: spot.z + Math.cos(yaw + 0.85) * 7.6, a: yaw + 0.85 };
+  const g = new THREE.Group(), lam = c => new THREE.MeshLambertMaterial({ color: c, flatShading: true });
+  const add = (geo, mat, x, y, z, parent = g) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); parent.add(m); return m; };
+  add(new THREE.BoxGeometry(1.4, 0.2, 1.0), lam(0x56657A), 0, 0.1, 0);
+  add(new THREE.BoxGeometry(0.9, 1.0, 0.6), lam(0x2C3340), 0, 0.7, -0.05);
+  // Plateau incliné vers le joueur (local +Z) : écran au fond, boutons devant.
+  const desk = new THREE.Group(); desk.position.set(0, 1.25, 0); desk.rotation.x = 0.5; g.add(desk);
+  add(new THREE.BoxGeometry(1.6, 0.14, 1.0), lam(0x56657A), 0, 0, 0, desk);
+  add(new THREE.BoxGeometry(1.6, 0.06, 0.08), lam(0xF0BE2C), 0, 0.08, 0.46, desk);
+  const screen = add(new THREE.PlaneGeometry(1.0, 0.42), new THREE.MeshBasicMaterial({ color: 0x5A2A2A }), 0, 0.075, -0.2, desk);
+  screen.rotation.x = -Math.PI / 2;
+  const keys = {};
+  Object.keys(METEO_COL).forEach((w, i) => {
+    keys[w] = add(new THREE.CylinderGeometry(0.11, 0.12, 0.08, 14), new THREE.MeshBasicMaterial({ color: METEO_COL[w] }), -0.45 + i * 0.3, 0.1, 0.22, desk);
+  });
+  // Anémomètre : mât à l'arrière, trois coupelles.
+  add(new THREE.CylinderGeometry(0.04, 0.05, 1.5, 6), lam(0x8E96A3), 0.55, 1.95, -0.3);
+  const rotor = new THREE.Group(); rotor.position.set(0.55, 2.72, -0.3); g.add(rotor);
+  for (let k = 0; k < 3; k++) {
+    const a = k / 3 * Math.PI * 2, arm = new THREE.Group(); arm.rotation.y = a; rotor.add(arm);
+    add(new THREE.BoxGeometry(0.04, 0.04, 0.42), lam(0x8E96A3), 0, 0, 0.21, arm);
+    add(new THREE.SphereGeometry(0.1, 8, 6, 0, Math.PI), lam(0xF0BE2C), 0.06, 0, 0.42, arm).rotation.y = Math.PI / 2;
+  }
+  g.position.set(at.x, H3(at.x, at.z), at.z);
+  g.rotation.y = at.a;   // local +Z vers l'extérieur de la tour
+  enableShadows(g);
+  scene.add(g);
+  const P = STATION.pupitre;
+  const npc = { mesh: g, name: P.name, lines: P.locked, lineIndex: 0, visible: true, hitBox: [0.75, 0.55] };
+  npcs.push(npc);
+  const dim = new THREE.Color();
+  return {
+    g, npc,
+    tick(dt, t, w) {
+      const wind = w === 'orage' ? 9 : w === 'pluie' ? 4 : w === 'brume' ? 0.6 : w ? 1.6 : 4;
+      rotor.rotation.y += dt * wind;
+      if (!w) { screen.material.color.setHex(Math.sin(t * 2) > 0 ? 0xB0303A : 0x5A2A2A); return; }
+      screen.material.color.setHex(METEO_COL[w]).multiplyScalar(0.55 + 0.1 * Math.sin(t * 3));
+      for (const k in keys) {
+        keys[k].material.color.setHex(METEO_COL[k]);
+        if (k !== w) keys[k].material.color.lerp(dim.setHex(0x1A1E26), 0.75);
+        keys[k].position.y = k === w ? 0.06 : 0.1;
+      }
+    },
+  };
+}
+
+function _openPupitre() {
+  const P = STATION.pupitre, w = getMadeiraWeather();
+  const sel = `;border-color:rgba(255,255,255,.7);background:rgba(255,255,255,.14)`;
+  openDialogueRaw(P.name.toUpperCase(), `
+    <div style="${_SUB}">${P.intro}<br>${P.current(P.weathers[w])}</div>
+    <div style="display:flex;flex-wrap:wrap;gap:9px;justify-content:center;">
+      ${Object.keys(P.weathers).map(k => `<button data-meteo="${k}" style="${_BTN}${k === w ? sel : ''}">${P.weathers[k]}</button>`).join('')}
+    </div>
+    <div style="display:flex;justify-content:center;margin-top:10px;"><button id="pupitre-close" style="${_GHOST}">${P.close}</button></div>`, null);
+  document.querySelectorAll('#dialogue-text [data-meteo]').forEach(b => b.addEventListener('click', () => {
+    const k = b.dataset.meteo;
+    setMeteo(k);
+    save(currentLevel);
+    openDialogueRaw(P.name.toUpperCase(), `<div style="${_SUB}">${P.done[k]}</div>`, null);
+    scheduleAutoClose(2200);
+  }));
+  document.getElementById('pupitre-close').addEventListener('click', closeDialogue);
+}
+
+// Brume choisie au pupitre : brouillard pâle et serré, ciel voilé. Après updateDayNight et la pluie
+// (main.js), qui réécrivent brouillard et ciel à chaque image ; _mist monte et retombe en douceur.
+let _mist = 0;
+const MIST = new THREE.Color(0xD4DCE2), _mistSky = new THREE.Color();
+export function applyMadeiraMist(dt) {
+  const target = getMadeiraWeather() === 'brume' ? 1 : 0;
+  if (!target && !_mist) return;
+  _mist = target ? Math.min(1, _mist + dt * 0.3) : Math.max(0, _mist - dt * 0.3);
+  const k = _mist * _mist * (3 - 2 * _mist);
+  const n0 = isRaining() ? scene.fog.near : atmosphere.fogNear, f0 = isRaining() ? scene.fog.far : atmosphere.fogFar;
+  scene.fog.near = lerp(n0, 2, k);
+  scene.fog.far  = lerp(f0, 36, k);
+  scene.fog.color.lerp(MIST, 0.6 * k);
+  // Le shader du ciel n'encode pas sa sortie en sRGB : à couleur égale il paraît plus sombre que le
+  // brouillard, d'où la conversion pour que le voile se raccorde aux montagnes.
+  const sky = skyMat.uniforms;
+  _mistSky.copy(scene.fog.color).convertLinearToSRGB();
+  sky.botColor.value.lerp(_mistSky, k);
+  sky.midColor.value.lerp(_mistSky, 0.95 * k);
+  sky.topColor.value.lerp(_mistSky, 0.8 * k);
+  sunSpriteMat.opacity *= 1 - 0.75 * k; haloSpriteMat.opacity *= 1 - 0.75 * k; starsMat.opacity *= 1 - 0.85 * k;
 }
 
 function _openStationLobby() {
@@ -173,6 +289,7 @@ export async function returnToStation() {
 function _stopRainForGood() {
   markSonarCollected(RAIN_STOPPED);
   _refreshElder();
+  _refreshDoor();
   save(currentLevel);
 }
 
@@ -238,7 +355,7 @@ let _jukebox    = null;
 let _monolithNPC = null;
 let _sphereNPC   = null;
 let _redBallNPC  = null;
-let _tower = null, _doorNPC = null, _unregTower = null;
+let _tower = null, _doorNPC = null, _unregTower = null, _pupitre = null;
 let _peakY       = 0;
 let _elderNPC    = null;
 let _vicieux     = null;
@@ -661,6 +778,8 @@ export function load(_scene) {
   scene.add(doorAt);
   _doorNPC = { mesh: doorAt, name: STATION.doorName, lines: STATION.doorLocked, lineIndex: 0, visible: true };
   npcs.push(_doorNPC);
+  _pupitre = _buildPupitre(spot, _tower.yaw);
+  _mist = getMadeiraWeather() === 'brume' ? 1 : 0;
   _refreshDoor();
   _refreshElder();
   // Gagnée mais la pluie pas encore arrêtée : la cinématique (une seule fois ; déjà vue, interrompue
@@ -675,12 +794,14 @@ export function load(_scene) {
   _jukebox  = makeJukebox(2, { far: true });
   randStream('mecano');
   _mecano   = makeMecano();
-  if (hasPermanentRain(LV.MOUNTAINS)) startRain();
+  if (madeiraRains()) startRain();
 }
 
 // main.js, chaque frame à Madère : la turbine de la station et le voyant de sa porte.
 export function animateStation(dt, now) {
-  _tower?.tick(dt, now, _doorActive());
+  const w = isSonarCollected(RAIN_STOPPED) ? getMadeiraWeather() : null;
+  _tower?.tick(dt, now, _doorActive(), w);
+  _pupitre?.tick(dt, now, w);
 }
 
 // ── ANIMATE BIRDS ─────────────────────────────────────────────────────────────
@@ -874,6 +995,8 @@ export function unload(_scene) {
   if (_tower) { disposeGroup(_tower.g); _tower = null; }
   _unregTower?.(); _unregTower = null;
   if (_doorNPC) { scene.remove(_doorNPC.mesh); _doorNPC = null; }   // npcs vidé par levelManager
+  if (_pupitre) { disposeGroup(_pupitre.g); _pupitre = null; }
+  _mist = 0;
 
   _treeObjects.length = 0;
   _rocksMesh          = null;
