@@ -6,7 +6,10 @@
 // Le réticule et les marqueurs sont du DOM projeté depuis la caméra : nets
 // quelle que soit la distance, et sans rien ajouter à la scène.
 import * as THREE from 'three';
-import { playTone } from '../../audio/sfx.js';
+import { playTone, playBlip, getShotSound, pickMelody, melodyFreq } from '../../audio/sfx.js';
+import { audioManager } from '../../audio/AudioManager.js';
+import { cueManager } from '../../audio/CueManager.js';
+import { activeMissiles } from './shots.js';
 
 export const LOCK_MAX = 8;
 // Capture serrée et verrou lent : avec un cercle large et 0,085 s par verrou,
@@ -22,6 +25,9 @@ const LOCK_RANGE = [10, 150];   // défaut caméra de poursuite ; une vue de hau
 const TICK_BASE  = 660;
 
 let _root = null, _ret = null, _zone = null, _count = null, _judge = null, _laserEl = null;
+// Visuel « horizons » (planche « Circuit Horizons », 18/11, pour les circuits) : réticule rond, viseur à coins qui tourne,
+// traînées courbes rose et cyan, éclats en traits — dessinés sur un calque 2D à la place du DOM et des missiles 3D.
+let _feel = false, _fx = null, _g = null, _sparks = [], _clock = 0, _tonic = 329.63, _lockSlot = -1, _melody = pickMelody();
 let _markers = [];
 let _holding = false, _stepT = 0, _superReady = false, _kick = 0;
 let _range = LOCK_RANGE;
@@ -70,8 +76,9 @@ export const lockCap = t => Math.min(_base.perTarget + _perExtra + (_bigExtra &&
 // Méduse : la cible est-elle verrouillée en ce moment ?
 export const isLocked = t => _locks.includes(t);
 
-// base : { max, step, radius, perTarget, waitImpact } — ce qui manque garde la valeur des circuits.
-export function initLockon(range = LOCK_RANGE, base = {}) {
+// base : { max, step, radius, perTarget, waitImpact } — ce qui manque garde la valeur des circuits. feel : 'horizons' ou rien.
+export function initLockon(range = LOCK_RANGE, base = {}, feel = null, root = 329.63) {
+  _tonic = root; _lockSlot = -1;
   disposeLockon();
   _range = range;
   _base = { max: LOCK_MAX, step: LOCK_STEP, radius: RET_R, perTarget: Infinity, waitImpact: false, ...base };
@@ -105,6 +112,106 @@ export function initLockon(range = LOCK_RANGE, base = {}) {
     _root.appendChild(m); _markers.push(m);
   }
   _locks.length = 0; _holding = false;
+  _feel = feel === 'horizons'; _sparks = [];
+  if (_feel) {
+    _fx = document.createElement('canvas');
+    Object.assign(_fx.style, { position: 'absolute', inset: '0', width: '100%', height: '100%' });
+    _root.prepend(_fx); _g = _fx.getContext('2d');
+    for (const el of [_ret, _zone, _count, ..._markers]) el.style.visibility = 'hidden';
+  }
+}
+
+// Le son d'un verrou. Classique : la note qui monte, tout de suite. « Horizons » : un blip qui joue la mélodie
+// du verrouillage (pickMelody, à l'octave des impacts), posé sur la double croche qui suit (un seul par double croche quand on balaie vite).
+function _tick(n) {
+  if (getShotSound() === 'classic') { playTone(TICK_BASE * Math.pow(2, n / 12 * 2), { dur: 0.06, vol: 0.155, type: 'square' }); return; }
+  let delay = 0;
+  if (audioManager.isPlaying() && cueManager.isBeatCalibrated()) {
+    const s16 = 15 / cueManager.getBPM(), o = cueManager.getBeatOrigin(), t = audioManager.getCurrentTime();
+    const slot = Math.ceil((t - o) / s16 - 0.05);
+    if (slot <= _lockSlot) return;
+    _lockSlot = slot; delay = Math.max(0, o + slot * s16 - t);
+  }
+  playBlip(melodyFreq(_tonic * 2, _melody, n - 1), delay, 0.117);
+}
+
+// Éclats en traits à l'écran, là où une cible est touchée (visuel « horizons ») : plus nombreux quand elle tombe.
+export function sparkAt(pos, camera, kill, col = 0xFFFFFF, big = false) {
+  if (!_feel || !_toScreen(pos, camera)) return;
+  const k = _dpr(), x = (_ndc.x + 1) / 2 * innerWidth * k, y = (1 - _ndc.y) / 2 * innerHeight * k;
+  const cols = ['#' + new THREE.Color(col).getHexString(THREE.SRGBColorSpace), '#F3EBDD', '#FF4FB8', '#3FE6FF'];
+  const n = kill ? (big ? 60 : 22) : 8, sp = kill ? (big ? 12 : 7) : 5;
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI * 2, v = (0.3 + Math.random()) * sp * k;
+    _sparks.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 1, col: cols[i % cols.length], len: 4 + Math.random() * 10 });
+  }
+}
+const _dpr = () => Math.min(devicePixelRatio || 1, 2);
+const _bz = new THREE.Vector3();
+const TRAIL_N = 20, TRAIL_TAIL = 4;   // points de la courbe d'une traînée ; segments estompés de la queue (20 %)
+
+function _drawFx(dt, camera, reticle, beat, full) {
+  const k = _dpr(), W = Math.round(innerWidth * k), H = Math.round(innerHeight * k);
+  if (_fx.width !== W || _fx.height !== H) { _fx.width = W; _fx.height = H; }
+  const g = _g, toPx = () => [(_ndc.x + 1) / 2 * W, (1 - _ndc.y) / 2 * H];
+  g.clearRect(0, 0, W, H);
+  g.lineCap = 'round'; g.lineJoin = 'round';
+  // Les missiles : la courbe parcourue, du départ au point où il en est ; les 20 % de la queue
+  // s'estompent, un segment par trait (TAIL premiers), le reste d'un seul trait.
+  for (const m of activeMissiles()) {
+    g.strokeStyle = m.k % 2 ? '#3FE6FF' : '#FF4FB8'; g.lineWidth = 2.2 * k; g.shadowColor = g.strokeStyle; g.shadowBlur = 10 * k;
+    let px = 0, py = 0, prev = false, open = false;
+    for (let j = 0; j <= TRAIL_N; j++) {
+      const v = j / TRAIL_N * m.u, a = (1 - v) * (1 - v), b = 2 * (1 - v) * v, c = v * v;
+      _bz.set(a * m.p0.x + b * m.c.x + c * m.last.x, a * m.p0.y + b * m.c.y + c * m.last.y, a * m.p0.z + b * m.c.z + c * m.last.z);
+      _ndc.copy(_bz).project(camera);
+      if (_ndc.z > 1) { prev = false; continue; }
+      const [x, y] = toPx();
+      if (prev) {
+        if (j <= TRAIL_TAIL) {
+          g.globalAlpha = (j - 0.5) / TRAIL_TAIL;
+          g.beginPath(); g.moveTo(px, py); g.lineTo(x, y); g.stroke();
+          if (j === TRAIL_TAIL) { g.globalAlpha = 1; g.beginPath(); g.moveTo(x, y); open = true; }
+        } else g.lineTo(x, y);
+      } else if (j >= TRAIL_TAIL) { g.globalAlpha = 1; g.beginPath(); g.moveTo(x, y); open = true; }
+      px = x; py = y; prev = true;
+    }
+    g.globalAlpha = 1; if (open) g.stroke();
+  }
+  g.shadowBlur = 0;
+  if (_hidden) { _sparks.length = 0; return; }
+  // Les verrous : un viseur à coins qui tourne, ×n quand la cible en porte plusieurs.
+  const uniq = [...new Set(_locks)];
+  for (const t of uniq) {
+    if (!_toScreen(t.pos, camera)) continue;
+    const [x, y] = toPx(), s = 13 * k, n = _locks.filter(l => l === t).length + (_charge.get(t) ?? 0);
+    g.strokeStyle = '#FFC857'; g.lineWidth = 2 * k;
+    g.save(); g.translate(x, y); g.rotate(_clock * 4);
+    for (let q = 0; q < 4; q++) { g.rotate(Math.PI / 2); g.beginPath(); g.moveTo(s, s - 6 * k); g.lineTo(s, s); g.lineTo(s - 6 * k, s); g.stroke(); }
+    g.restore();
+    if (n > 1) { g.fillStyle = '#FFC857'; g.font = `600 ${12 * k}px monospace`; g.fillText('×' + n, x + 16 * k, y - 12 * k); }
+  }
+  // Les éclats.
+  const f = Math.min(3, dt * 60);
+  for (let i = _sparks.length - 1; i >= 0; i--) {
+    const q = _sparks[i];
+    q.x += q.vx * f; q.y += q.vy * f; q.vx *= Math.pow(0.94, f); q.vy *= Math.pow(0.94, f); q.life -= dt * 1.4;
+    if (q.life <= 0) { _sparks.splice(i, 1); continue; }
+    g.strokeStyle = q.col; g.globalAlpha = q.life; g.lineWidth = 2 * k;
+    g.beginPath(); g.moveTo(q.x, q.y); g.lineTo(q.x - q.vx * q.len * 0.3, q.y - q.vy * q.len * 0.3); g.stroke();
+  }
+  g.globalAlpha = 1;
+  // Le réticule : un cercle et quatre traits qui tournent quand on verrouille ; le compte des verrous à côté.
+  const x = (1 + reticle.x) / 2 * W, y = (1 - reticle.y) / 2 * H, r = 16 * k * (1 + beat * 0.12) * (1 + _kick * 0.25);
+  g.strokeStyle = full || _superReady ? '#FFE14D' : _holding ? '#FFC857' : (_tint ?? '#F3EBDD'); g.lineWidth = 1.6 * k;
+  if (_superReady) { g.shadowColor = '#FFE14D'; g.shadowBlur = 12 * k; }
+  g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.stroke();
+  for (let q = 0; q < 4; q++) {
+    const a = q * Math.PI / 2 + (_holding ? _clock * 3 : 0);
+    g.beginPath(); g.moveTo(x + Math.cos(a) * (r + 4 * k), y + Math.sin(a) * (r + 4 * k)); g.lineTo(x + Math.cos(a) * (r + 10 * k), y + Math.sin(a) * (r + 10 * k)); g.stroke();
+  }
+  g.shadowBlur = 0;
+  if (_holding) { g.fillStyle = full ? '#FFE14D' : '#FFC857'; g.font = `600 ${11 * k}px monospace`; g.fillText(`${_locks.length}/${_max}`, x + r + 6 * k, y + r + 8 * k); }
 }
 
 // Réticule libre au stick droit (vues de haut : le donjon, la sortie en ville), en coordonnées
@@ -121,7 +228,8 @@ export function padMoveReticle(ret, rx, ry, dt, mul = 1) {
   return true;
 }
 
-export function startLock() { if (!_holding) { _holding = true; _stepT = 0; } }
+export function startLock() { if (!_holding) { _holding = true; _stepT = 0; _lockSlot = -1; _melody = pickMelody(); } }
+export const lockMelody = () => _melody;
 
 // Relâché : renvoie les cibles verrouillées (une entrée par verrou) et vide la liste.
 // out.muls : dégâts × de chaque missile (un verrou chargé devient un seul gros missile : ses verrous
@@ -195,7 +303,7 @@ export function updateLockon(dt, camera, playerPos, targets, beat = 0, reticle =
       for (const [t] of hits) { if (_locks.length >= _max) break; _locks.push(t); }
       if (hits.length) {
         _stepT = _base.step * _stepMul;
-        playTone(TICK_BASE * Math.pow(2, _locks.length / 12 * 2), { dur: 0.06, vol: 0.07, type: 'square' });
+        _tick(_locks.length);
       }
     }
   } else if (_holding) {
@@ -218,7 +326,7 @@ export function updateLockon(dt, camera, playerPos, targets, beat = 0, reticle =
         _locks.push(best);
         if (_pair && second && _locks.length < _max) _locks.push(second);
         _stepT = _base.step * _stepMul;
-        playTone(TICK_BASE * Math.pow(2, _locks.length / 12 * 2), { dur: 0.06, vol: 0.07, type: 'square' });
+        _tick(_locks.length);
       } else if (_canCharge && cbest && (_charge.get(cbest) ?? 0) < CHARGE_MAX) {
         const c = (_charge.get(cbest) ?? 0) + 1;
         _charge.set(cbest, c);
@@ -251,6 +359,8 @@ export function updateLockon(dt, camera, playerPos, targets, beat = 0, reticle =
   _count.textContent = _holding ? `${_locks.length} / ${_max}` : '';
   _count.style.color = full ? '#FFE14D' : '#9FF4FF';
   _judge.style.left = `${rx}px`; _judge.style.top = `${ry - zr - 34}px`;
+  _clock += dt;
+  if (_feel) { _drawFx(dt, camera, reticle, beat, full); return; }
 
   // Un marqueur par cible verrouillée, ×n quand elle en porte plusieurs.
   const uniq = [...new Set(_locks)];
@@ -311,6 +421,7 @@ export function popScore(pos, camera, text, color = '#FFFFFF') {
 export function disposeLockon() {
   _root?.remove();
   _root = _ret = _zone = _count = _judge = _laserEl = null;
+  _fx = _g = null; _sparks = []; _feel = false;
   _markers = [];
   _locks.length = 0; _charge.clear(); _holding = false; _superReady = false; _kick = 0;
 }

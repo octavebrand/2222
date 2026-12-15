@@ -32,7 +32,7 @@ const DRIZZLE_VOLUME     = 0.07;
 const FLASH_COLOR    = new THREE.Color(0xE8EEFF);
 const FLASH_DURATION = 0.18;
 
-// Orage (Madère, choisi au pupitre de la station) : ciel plus bas et plus sombre, éclairs
+// Orage (mountains, choisi au pupitre de la station) : ciel plus bas et plus sombre, éclairs
 // rapprochés et visibles dans le ciel, tonnerre qui arrive après la lumière.
 const STORM_TINT   = new THREE.Color(0x343C50);
 const STORM_NEAR   = 0.4;
@@ -148,9 +148,18 @@ export function setRainDensity(k) {
   if (_points) _points.geometry.setDrawRange(0, Math.round(COUNT * Math.max(0, Math.min(1, k))));
 }
 
-// k de 0 à 1 : volume de la boucle sonore (la pluie de Madère qui s'arrête, cinematics/stationSun.js).
+// k de 0 à 1 : volume de la boucle sonore (la pluie de la montagne qui s'arrête, cinematics/stationSun.js).
 export function setRainVolume(k) {
   setAmbientLoopVolume('pluie', _volume() * Math.max(0, Math.min(1, k)));
+}
+
+// Flash du passé de la montagne (cinematics/monolithMountains.js) : la pluie disparaît sans s'arrêter
+// (main.js la relancerait aussitôt, la pluie de la montagne tient pendant les cinématiques).
+let _suspended = false;
+export function suspendRain(on) {
+  _suspended = on;
+  if (_points) _points.visible = _active && !on;
+  if (_active) setAmbientLoopVolume('pluie', on ? 0 : _volume());
 }
 
 // ── FORÇAGE (parapluie magique) ────────────────────────────────────────────────
@@ -192,7 +201,7 @@ export function updateRain(dt, playerPos) {
 // celle-ci réécrit scene.fog.color en entier chaque frame (cycle jour/nuit),
 // donc une teinte posée avant serait aussitôt effacée.
 export function updateRainAtmosphere(dt, playerPos) {
-  if (!_active) return;
+  if (!_active || _suspended) return;
 
   if (_fogControl && currentAtmosphere) {
     scene.fog.near = currentAtmosphere.fogNear * (_drizzle ? DRIZZLE_NEAR : _storm ? STORM_NEAR : FOG_NEAR_FACTOR);

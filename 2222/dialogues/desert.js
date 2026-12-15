@@ -2,6 +2,14 @@
 // Assemblé par 2222/dialogues.js (les fichiers du jeu importent toujours depuis
 // dialogues.js : rien à toucher ailleurs quand on réécrit un texte).
 
+// ── PNJ
+export const DIALOGUES = {
+  // PLACEHOLDER — la créature libérée qui s'est installée ici (mignon.js), après la traque du Vicieux au planétarium.
+  creature_desert: [
+    'Il fait chaud, mais c\'est grand. Après la cage, j\'avais envie de grand.',
+  ],
+};
+
 // ── MONOLOGUES — voix off (triggerMonologue)
 export const MONOLOGUES = {
   l6_cave_open: 'Résonance synchronisée. Structure souterraine déverrouillée.',
@@ -26,12 +34,6 @@ export const SONAR = {
     'Prélevement effectué.',
   ],
   completion: 'Chaleur : extrême. Capteurs : nominaux. Rapport : en cours.',
-};
-
-// ── VESTIGES
-export const VESTIGES = {
-  l6_sphere_1: 'Rainmember. An 2382',
-  l6_sphere_3: 'Préservons le nouveau monde',
 };
 
 // ── SPHÈRE ROUGE — révélation, puis choix Oui/Non (sphereRouge.js)

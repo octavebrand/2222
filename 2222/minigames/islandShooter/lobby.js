@@ -22,7 +22,7 @@ import { startIntroVortex } from '../../introVortex.js';
 import { isLite } from '../../quality.js';
 
 // Une fréquence par mission ; une mission s'ouvre en gagnant la précédente (isMissionOpen).
-// La porte de la station de Madère ouvre le même écran sur sa seule mission (openRadioLobby, opts).
+// La porte de la station de la montagne ouvre le même écran sur sa seule mission (openRadioLobby, opts).
 let MISSIONS = RADIO_IDS, _isOpen = isMissionOpen, _T = T;
 // Palette de l'île au couchant (pas l'orange radar du bilan) : rose, turquoise du lagon, crème.
 const ACCENT   = '#FF6FA8';
@@ -327,7 +327,7 @@ function _glacierSvg() {
     <linearGradient id="ig-lake" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3A5E96"/><stop offset=".4" stop-color="#1A3060"/><stop offset="1" stop-color="#091226"/></linearGradient>`);
 }
 
-// La station de Madère (mission 7, porte de la tour), telle qu'on la voit dans le niveau : contre-plongée
+// La station de la montagne (mission 7, porte de la tour), telle qu'on la voit dans le niveau : contre-plongée
 // sur la tour (anneaux rouille et ardoise), son sommet pris dans un champignon de nuages low-poly, les
 // collines olive et les monts lavande de l'île, la pluie. Facettes à plat comme le rendu du jeu.
 function _stationSvg() {

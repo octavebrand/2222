@@ -31,7 +31,7 @@ let _obs = null;
 // Cosmétiques (cosmetics.js) : ceux fabriqués par le mécano et ceux portés, par sorte.
 const LOOK_BASE = { paint: 'ivoire', trail: 'aucune', core: 'blanc' };
 let _looks = { owned: [], ...LOOK_BASE };
-// Temps de Madère choisi au pupitre de la station (mountains.js), une fois le Cœur arrêté.
+// Temps de la montagne choisi au pupitre de la station (mountains.js), une fois le Cœur arrêté.
 let _meteo = 'soleil';
 
 export function getMaterial(id)    { return _inv[id] ?? 0; }

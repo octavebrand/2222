@@ -7,7 +7,8 @@
 // Retours du 30/10 (board 4b) : on cale le signal avant de pointer (l'Accroche), chaque réponse
 // renvoie un butin variable, et un pointage pendant une conjonction double la première récolte.
 // Rien de tout ça n'est expliqué au joueur : il le découvre.
-import { upgrades, setShopOpen } from './idle.js';
+import { upgrades, setShopOpen, isSonarCollected } from './idle.js';
+import { isExplorationMode } from './saveManager.js';
 import { addMaterial, getObservatory, setObservatory, hasMetMecano } from './inventory.js';
 import { OBSERVATOIRE as T, INVENTORY as I } from './dialogues.js';
 import { setWatchActive } from './worldClock.js';
@@ -32,7 +33,11 @@ const BY_ID = Object.fromEntries(SOURCES.map(s => [s.id, s]));
 const RING_MAX = [160, 204, 242, 272];
 const PILE = 3;
 
-const _name = s => T.sources[s.id];
+// Les planètes restent sans nom tant que la séance du planétarium n'a pas été vue : c'est elle qui
+// explique ce ciel (PLANETARIUM.md). Cyclope (la lune) et l'Abîme ne sont pas dans la maquette.
+const PLANET_RANK = Object.fromEntries(SOURCES.filter(s => typeof s.body === 'number').map((s, i) => [s.id, i + 1]));
+const _name = s => (PLANET_RANK[s.id] && !isSonarCollected('cine:seance') && !isExplorationMode()
+  ? T.unnamed(PLANET_RANK[s.id]) : T.sources[s.id]);
 const _matName = id => I.materials[id].name;
 const _reach = s => s.tier <= upgrades.parabole;
 function _hm(ms) {

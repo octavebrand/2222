@@ -121,7 +121,7 @@ Faite, et testée en navigateur : nouvelle partie, dock (Musique, Paysage), menu
   - Les upgrades de course (`startSpeedLevel`, `runnerSpeed`, `shieldRuns`) restent à 0 : leurs modules (Démarreur, Turbine, Bouclier) sont **en attente** avec le développement de la course.
 - **Sources de signal hors sonar** :
   - `player.js` (`addData(1)` aux sauts et aux dashs) ;
-  - `minigames/race.js`, `catch.js`, `wireframe.js`, `avoid.js`, `memory.js` ;
+  - `minigames/race.js`, `wireframe.js`, `avoid.js` (`catch.js` et `memory.js` supprimés le 13/11, PLANETARIUM.md) ;
   - `levels/space.js` (bonbons) ;
   - `levels/mountains.js` (+300 et le voleur qui prend 25 %) ;
   - `levels/desert.js` (trésor).
@@ -312,7 +312,7 @@ Le jardin reste et garde beaucoup de combinaisons. Dans `COMBOS` (`minigames/spo
 
 Faite, et testée en navigateur (Marée haute : chute, affichage, ramassage, inventaire) :
 - **Shooter** (`minigames/islandShooter/loot.js`) : Marée haute → Ferraille, Le donjon → Pixel, Le grand show → Circuit, L'ère glaciaire → Ivoire, Le grand large → Nacre. **Les Totems (mission 3) n'ont pas de matériau**, et les futures missions n'en auront pas forcément (décision du 29/10). Plus tard : trouver de nouveaux matériaux, et surtout à quoi ils servent.
-- Tout ennemi abattu (au sol, drones et oiseaux, sous-marins et méduses) a **10 %** de chances d'en lâcher un ; un boss en lâche **de 3 à 6**, éparpillés (retour du 29/10, 20 % et 8 au départ). Le butin flotte 14 s (il clignote les 3 dernières), on l'abat pour le ramasser, l'Aimant l'attire. Crédité tout de suite, donc gardé à la défaite. Ligne « butin » au bilan.
+- Tout ennemi abattu (au sol, drones et oiseaux, sous-marins et méduses) a **10 %** de chances d'en lâcher un ; un boss en lâche **de 3 à 6**, éparpillés (retour du 29/10, 20 % et 8 au départ). Le butin flotte 14 s (il clignote les 3 dernières), on l'abat pour le ramasser (l'Aimant, qui l'attirait, a été retiré le 09/11). Crédité tout de suite, donc gardé à la défaite. Ligne « butin » au bilan.
 - Modèles de la board (écrou, cubes, puce, dent, coquillage strié recto verso), en orange de famille, fusionnés par couleur : deux appels de dessin.
 - **Cœurs rouges et bleus** en vrais cœurs (`units.js`), qui tournent sur eux-mêmes.
 - **Courses** : `perf × 6` Carbone à l'arrivée (6 au par, 12 au plafond, rien en cas de défaite), affiché sur l'écran de résultat. Pas encore sur l'écran de la course aux spores de l'océan, mais crédité.

@@ -9,7 +9,7 @@
 // d'un ensemble lisent les autres (has) : soleil + lune font l'éclipse, trois écailles le Dragon.
 // Pièces répétées : un InstancedMesh par costume (instanced), une passe de dessin chacun.
 import * as THREE from 'three';
-import { swarmLocks } from './effects.js';
+import { swarmLocks, snowLocks } from './effects.js';
 
 const T = THREE;
 const IVORY = 0xFFF5E4;
@@ -349,13 +349,13 @@ export const COST = {
     return { o: g, tick: t => { g.position.set(-1.35 + Math.sin(t * .9 - .8) * .15, -.25 + Math.sin(t * 1.3 - .8) * .12, .55); } };
   } },
   // Dessous
-  magnet: { zone: 'dessous', look: 'Un aimant en U rouge, pointes argentées, suspendu sous la sonde.', build() {
-    const red = mat.l(0xD03030), steel = mat.l(0xD0D4DC);
-    const g = G(M(new T.TorusGeometry(.3, .1, 8, 16, Math.PI), red));
-    [-1, 1].forEach(s => { g.add(at(M(new T.CylinderGeometry(.1, .1, .35, 10), red), s * .3, -.17, 0)); g.add(at(M(new T.CylinderGeometry(.1, .1, .14, 10), steel), s * .3, -.41, 0)); });
-    g.position.y = -1.35;
-    const h = G(g);
-    return { o: h, tick: t => { h.rotation.z = Math.sin(t * 1.4) * .1; } };
+  top: { zone: 'dessous', look: 'Une toupie à rayures rose et jaune sous la sonde, qui tourne à toute allure.', build() {
+    const pink = mat.l(0xFF7FB0), yellow = mat.l(0xFFD24A);
+    const spin = G(at(M(new T.CylinderGeometry(.42, .42, .14, 20), pink), 0, 0, 0), at(M(new T.ConeGeometry(.42, .45, 20), yellow), 0, -.3, 0),
+      at(M(new T.CylinderGeometry(.06, .06, .22, 10), yellow), 0, .18, 0));
+    spin.children[1].rotation.x = Math.PI;
+    spin.position.y = -1.3; spin.rotation.z = .12;
+    return { o: spin, tick: t => { spin.rotation.y = t * 14; spin.position.x = Math.sin(t * 2) * .06; } };
   } },
   drum: { zone: 'dessous', look: 'Un petit tambour sous la sonde ; une onde part à chaque temps.', build() {
     const rim = M(new T.TorusGeometry(.4, .04, 6, 24), mat.l(0xC0392B)); rim.rotation.x = Math.PI / 2; rim.position.y = -1.09;
@@ -364,10 +364,16 @@ export const COST = {
     const g = G(at(M(new T.CylinderGeometry(.4, .4, .32, 18), mat.l(0xE8C690)), 0, -1.25, 0), rim, rim2, ring);
     return { o: g, tick: t => { const u = (t * 2) % 1; ring.scale.setScalar(.6 + u * 1.8); ring.material.opacity = .8 * (1 - u); } };
   } },
-  spring: { zone: 'dessous', look: 'Un ressort argenté sous la sonde, qui rebondit.', build() {
-    const pts = []; for (let k = 0; k <= 80; k++) { const u = k / 80; pts.push(V(Math.cos(u * Math.PI * 10) * .26, -u * .8, Math.sin(u * Math.PI * 10) * .26)); }
-    const g = G(M(new T.TubeGeometry(new T.CatmullRomCurve3(pts), 160, .035, 6), mat.l(0xD0D4DC))); g.position.y = -.92;
-    return { o: g, tick: t => { g.scale.y = 1 + .3 * Math.sin(t * 6); } };
+  // Une boule de neige sous la sonde, plus grosse à chaque salve pleine d'affilée (effects.js, snowLocks).
+  snowball: { zone: 'dessous', look: 'Une boule de neige toute ronde sous la sonde ; elle grossit à chaque salve pleine d’affilée.', build() {
+    const ball = M(new T.SphereGeometry(.3, 18, 12), mat.l(0xF4FAFF));
+    const shine = at(M(new T.SphereGeometry(.08, 10, 8), mat.b(0xFFFFFF)), -.12, .12, .22);
+    const g = G(ball, shine); g.position.y = -1.25;
+    let k = 1;
+    return { o: g, tick: (t, b) => {
+      k += (1 + snowLocks() * .28 - k) * .08;
+      g.scale.setScalar(k * (1 + .05 * b)); g.position.y = -1.05 - .3 * k; g.rotation.y = t * .6;
+    } };
   } },
   trail: { zone: 'dessous', look: 'Des flammes de lave coulent sous la sonde.', build() {
     const g = G();

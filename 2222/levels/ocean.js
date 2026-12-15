@@ -8,7 +8,7 @@ import * as race   from '../minigames/race.js';
 import { initSpores, disposeSpores, setSporesHidden, FIELD_CX, FIELD_CZ, FIELD_R } from '../minigames/spores.js';
 import { triggerMonologue, clearAmbientPool } from '../monologue.js';
 import { initSonar, disposeSonar, addSonarTextNodes } from '../minigames/sonar.js';
-import { makeBuriedSphere, makeMonolith, removeVestige, readStele, setSteleHidden } from '../vestiges.js';
+import { makeMonolith, removeVestige, readStele, setSteleHidden } from '../vestiges.js';
 import { makeDirector } from '../director.js';
 import { makeJukebox } from '../jukebox.js';
 import { makeMecano } from '../mecano.js';
@@ -81,7 +81,6 @@ let _seaCreatureNPC     = null;
 let _director           = null;
 let _mecano = null;
 let _jukebox            = null;
-let _sphereNPC          = null;
 let _monolithNPC        = null;
 let _wreck              = null;
 let _sporeWispNPC       = null;
@@ -314,7 +313,6 @@ export function load(_scene) {
     onComplete: _onSonarComplete,
   });
   addSonarTextNodes(SONAR_NODES.ocean);
-  _sphereNPC = makeBuriedSphere(-12, 18, H4, VESTIGES.l4_sphere);
   _monolithNPC = makeMonolith(28, -18, H4, VESTIGES.l4_monolith);
   // Chaque lecture : flash du passé, une fois la stèle refermée (même mécanique que la forêt).
   _monolithNPC.customOpen = () => {
@@ -504,7 +502,6 @@ export function unload(_scene) {
     _sporeWispNPC = null;
   }
 
-  removeVestige(_sphereNPC); _sphereNPC = null;
   removeVestige(_monolithNPC); _monolithNPC = null;
   if (_wreck) { _wreck.dispose(); _wreck = null; }
   clearColliders();

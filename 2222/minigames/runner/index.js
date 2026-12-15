@@ -109,8 +109,8 @@ const OPP_COLORS    = [0xFF2200, 0x0066FF, 0x00FF99, 0xFFAA00];
 const OPP_SPEEDS    = [0.62, 0.68, 0.74, 0.80];
 const JUMP_FORCE    = 8;
 const RAMP_FORCE    = 13;    // lancement auto sur une crête de dune (circuit Désert)
-const CREST_FORCE   = 7;     // lancement auto sur une bosse de crête (circuit Madère) — pas de boost, juste l'air
-const SLOPE_UP_K    = 24;    // u/s² perdus par unité de pente en montée (Madère) — 5% de pente ≈ -5 u/s à l'équilibre
+const CREST_FORCE   = 7;     // lancement auto sur une bosse de crête (circuit Montagne) — pas de boost, juste l'air
+const SLOPE_UP_K    = 24;    // u/s² perdus par unité de pente en montée (mountains) — 5% de pente ≈ -5 u/s à l'équilibre
 const SLOPE_DOWN_K  = 38;    // u/s² gagnés par unité de pente en descente
 const DESCENT_OVER  = 1.07;  // plafond de vitesse en descente, × dynMax
 const AQUA_TIME     = 1.1;   // durée de l'aquaplaning après une flaque
@@ -150,8 +150,8 @@ let _vehicleY     = 0;   // absolute world Y of the vehicle
 let _vehicleVY    = 0;   // vertical velocity
 let _onGround     = true;
 let _jumpsLeft    = 1;
-let _aquaT        = 0;   // aquaplaning restant (Madère) : direction peu mordante, latéral qui persiste
-let _slopeDown    = false; // en descente sur la frame précédente (Madère) : autorise de dépasser dynMax
+let _aquaT        = 0;   // aquaplaning restant (mountains) : direction peu mordante, latéral qui persiste
+let _slopeDown    = false; // en descente sur la frame précédente (mountains) : autorise de dépasser dynMax
 let _hitCooldown      = 0;
 let _nearMissCooldown = 0;
 let _lastNearObs = null; // un near-miss par obstacle : longer un cube en farmait un toutes les 0,4 s
@@ -1059,7 +1059,7 @@ export function animateRunner(dt) {
   // geyser — et retombe tout seul : la translation au Shift a été retirée le 14/10.
   const turnDir  = stunned ? 0 : gpLX || ((_keys.right ? 1 : 0) - (_keys.left ? 1 : 0));
   if (turnDir) _lastTurn = Math.sign(turnDir);
-  // Aquaplaning (Madère) : le latéral ne retombe presque plus et le volant mord à peine.
+  // Aquaplaning (mountains) : le latéral ne retombe presque plus et le volant mord à peine.
   const aqua = _aquaT > 0;
   _aquaT = Math.max(0, _aquaT - dt);
   _dashVX *= Math.max(0, 1 - DASH_FRICTION * (aqua ? 0.15 : 1) * dt);
@@ -1067,7 +1067,7 @@ export function animateRunner(dt) {
   _rollT  = Math.max(0, _rollT - dt);
   _rollCd = Math.max(0, _rollCd - dt);
 
-  // Relief (Madère, plongée du Lagon) : la montée freine, la descente pousse au-delà de dynMax.
+  // Relief (mountains, plongée du Lagon) : la montée freine, la descente pousse au-delà de dynMax.
   _slopeDown = false;
   if (_circuit === 4 || _circuit === 6) {
     const y1 = _path.getAt(_playerDist + 4).pos.y;
@@ -1151,7 +1151,7 @@ export function animateRunner(dt) {
     playSfx('run-ramp', 0.3);
   }
 
-  // Bosse de crête (Madère) : décolle sans boost, c'est le relief qui joue.
+  // Bosse de crête (mountains) : décolle sans boost, c'est le relief qui joue.
   if (_circuit === 4 && _onGround && checkCrestLaunch(_prevPlayerDist, _playerDist)) {
     _vehicleVY = CREST_FORCE; _onGround = false;
     playSfx('run-ramp', 0.2);
@@ -1311,7 +1311,7 @@ export function animateRunner(dt) {
     } else {
       let coll = checkCollision(player.position.x, player.position.z, vehicleAboveGround);
       const nearObs = getNearObstacle();
-      // Moutons de Madère : même branche que les obstacles (bouclier, combo, vitesse).
+      // Moutons de la montagne : même branche que les obstacles (bouclier, combo, vitesse).
       if (_circuit === 4 && coll !== 'hit') {
         const sc = checkSheep(player.position.x, player.position.z, vehicleAboveGround);
         if (sc === 'hit' || (sc === 'near' && !coll)) coll = sc;
@@ -1355,7 +1355,7 @@ export function animateRunner(dt) {
 
   if (_combatOn && !_shootMode) _updateCombatLayer(dt, player);
 
-  // Flaques (Madère) : au sol → aquaplaning ; sauté par-dessus → near-miss.
+  // Flaques (mountains) : au sol → aquaplaning ; sauté par-dessus → near-miss.
   // Un boost prime sur le dérapage, comme sur la sortie de piste.
   if (_circuit === 4) {
     const pr = checkPuddle(_px, _pz, vehicleAboveGround);
@@ -1415,7 +1415,7 @@ export function animateRunner(dt) {
             shieldText: (_shieldActive || cs.shield) ? '◈ BOUCLIER' : `◇ BOUCLIER ${cs.shieldKills}/${SHIELD_KILLS}`, lapText: `TOUR ${_lapCount + 1}`, timeText: _timeLeft };
   }
 
-  // Dernier tour (Madère) : le brouillard se resserre en 4 s au passage de la
+  // Dernier tour (mountains) : le brouillard se resserre en 4 s au passage de la
   // ligne du dernier tour (avant endLaps, il se déduisait du temps restant).
   const finalFog = _circuit === 4
     ? (_lapCount >= _endLaps - 1 ? Math.min(1, (_raceT - _lapStartT) / 4) : 0)

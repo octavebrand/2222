@@ -4,6 +4,11 @@
 
 // ── PNJ
 export const DIALOGUES = {
+  // PLACEHOLDER — la créature libérée qui s'est installée ici (mignon.js), après la traque du Vicieux au planétarium.
+  creature_forest: [
+    'Merci de nous avoir libérées ! Moi j\'ai choisi la forêt. Ça sent bon la mousse.',
+    'Snif… de joie, cette fois.',
+  ],
   deesse: ['O ancienne gloire, si lointaine aujourd\'hui.'], // makeGoddess — forest
 };
 
@@ -35,10 +40,9 @@ export const SONAR = {
   completion: 'Analyse de sol effectuée, aucun polluant détecté, zone 13 terminée.',
 };
 
-// ── VESTIGES — stèle (makeMonolith) et capsule (makeBuriedSphere)
+// ── VESTIGES — stèle (makeMonolith)
 export const VESTIGES = {
   l1_monolith: 'AN 2301 — BON POUR HABITATION — ZONE OXYGENE 13%',
-  l1_sphere:   'Le chien s\'appelait Pluie.',
 };
 
 // ── SPHÈRE ROUGE — sa réplique ici (1re rencontre ; cf. interception, cinematics/)

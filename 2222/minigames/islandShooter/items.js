@@ -28,7 +28,7 @@ import { playTone } from '../../audio/sfx.js';
 import { setMoveMods } from '../../player.js';
 import { makeLookGroup } from './units.js';
 import { openCards, closeCards } from './offerCards.js';
-import { initEffects, disposeEffects, setEffects, updateEffects, isFrenzy, isEclipse, swarmLocks, hermitLocks, waveDone } from './effects.js';
+import { initEffects, disposeEffects, setEffects, updateEffects, isFrenzy, isEclipse, swarmLocks, hermitLocks, snowLocks, waveDone } from './effects.js';
 import { ISLAND_SHOOTER as T } from '../../dialogues.js';
 import { G } from './state.js';
 import { isItemUnlocked } from './capsules.js';
@@ -39,7 +39,7 @@ import { isItemUnlocked } from './capsules.js';
 // max en plus / fixés / en moins. regen : un cœur tous les n abattus. shieldNow : cœurs bleus
 // (boucliers) donnés tout de suite. fx : effets joués par effects.js (hydre, gel, poison…).
 // tint : couleur des missiles (le dernier objet possédé qui en a une gagne). veiled : jamais dans une
-// offrande ordinaire, seulement sur le socle voilé (les objets maudits). Autres drapeaux : buddy, magnet.
+// offrande ordinaire, seulement sur le socle voilé (les objets maudits). Autre drapeau : buddy.
 export const ITEMS = {
   lava:      { w: 1, col: 0xFF5522, icon: 'mask',    mods: { dmg: 1 } },
   hawk:      { w: 1, col: 0x7FE3E0, icon: 'eye',     mods: { step: 0.5, radius: 1.5 } },
@@ -55,7 +55,8 @@ export const ITEMS = {
   overdrive: { w: 3, col: 0xFFE14D, icon: 'bolt',    mods: { superMul: 2 } },
   scope:     { w: 3, col: 0x9FB4FF, icon: 'scope',   mods: { range: 1.25 } },   // 1,6 jusqu'au 29/10 : trop fort pour un objet de départ
   sap:       { w: 2, col: 0x6FCF5A, icon: 'drop',    regen: 25 },
-  magnet:    { w: 3, col: 0xB0B0C0, icon: 'magnet',  magnet: true },
+  // Toupie (09/11, à la place de l'Aimant) : chaque salve pleine lance 8 petits missiles autour de la sonde.
+  top:       { w: 3, col: 0xFF7FB0, icon: 'top',     fx: { top: true } },
   pearl:     { w: 2, col: 0xF6E7FF, icon: 'pearl',   mods: { chainMax: 2, keepChain: true } },
   // Un seul cœur rouge était trop risqué (retour du 17/10) : il donne aussi 3 cœurs bleus.
   glass:     { w: 1, col: 0xBFEFFF, icon: 'mask',    mods: { dmg: 1, shieldMax: 3 }, hpSet: 1, shieldNow: 3 },
@@ -80,7 +81,8 @@ export const ITEMS = {
   // déclencheurs
   reflect:   { w: 2, col: 0xE6F6FF, icon: 'shield',  fx: { reflect: true } },
   thorns:    { w: 2, col: 0xFF8A3D, icon: 'star',    fx: { thorns: true } },
-  spring:    { w: 3, col: 0xFFE0A0, icon: 'spring',  fx: { spring: true } },
+  // Boule de neige (09/11, à la place du Ressort) : salves pleines d'affilée, +1 verrou à chaque fois (jusqu'à +4 depuis le 11/11).
+  snowball:  { w: 2, col: 0xE8F4FF, icon: 'snow',    fx: { snowball: true } },
   trail:     { w: 2, col: 0xFF6A2A, icon: 'drop',    fx: { trail: true } },
   drum:      { w: 2, col: 0xFFB347, icon: 'drum',    fx: { drum: true } },
   frenzy:    { w: 2, col: 0xFF3355, icon: 'bolt',    fx: { frenzy: true } },
@@ -310,7 +312,7 @@ function _apply() {
   m.step *= 1 - 0.1 * _evo;
   if (isFrenzy()) m.step *= 0.05;   // frénésie : verrouillage quasi instantané
   if (isEclipse()) m.mul *= 3;
-  m.extra += swarmLocks() + hermitLocks();
+  m.extra += swarmLocks() + hermitLocks() + snowLocks();
   // Étoile de mer et Radar lisent les cœurs : _watchHp recalcule quand ils changent.
   const hp = G.hp?.();
   if (hp && _owned.includes('starfish')) m.extra += hp.max - Math.max(0, hp.hp);

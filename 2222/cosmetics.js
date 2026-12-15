@@ -28,6 +28,7 @@ export const LOOKS = {
     { id: 'etincelles', rec: { carbone: 8, macrospore: 4 }, data: 3000 },
     { id: 'pixels',     rec: { pixel: 10, circuit: 4 }, data: 6000 },
     { id: 'spores',     rec: { megabacterie: 2, bacterieComplexe: 4 }, data: 6000 },
+    { id: 'mignons' }, // sans recette : donnée à la libération des créatures (space.js)
   ],
   core: [
     { id: 'blanc',     col: 0xFFF8EE },
@@ -154,6 +155,8 @@ const TRAIL_FX = {
   etincelles: { rate: 40, make: o => ({ p: o.clone().add(new THREE.Vector3(0, -0.4, 0)), v: new THREE.Vector3(rnd(-1, 1), rnd(0.5, 1.6), rnd(-1, 1)), g: -4, life: 0.7, size: rnd(0.03, 0.05), col: pick([0xFFC24A, 0xFF7A2A, 0xFFF0B0]), shrink: true }) },
   petales:    { rate: 10, make: o => ({ p: o.clone().add(off(0.4, 0, 0.4)), v: new THREE.Vector3(rnd(-0.2, 0.2), rnd(-0.3, -0.1), rnd(-0.2, 0.2)), life: 2, size: rnd(0.07, 0.1), flat: true, spin: 2, col: pick([0xFF9AC0, 0xFFC4DA, 0xFFFFFF]) }) },
   pixels:     { rate: 18, make: o => ({ p: o.clone().add(off(0.35, -0.3, 0.3)), v: new THREE.Vector3(0, rnd(0, 0.2), 0), life: 1, size: rnd(0.07, 0.11), box: true, shrink: true, col: pick([0xC27BFF, 0x7FE3E0, 0xFF6FA8]) }) },
+  // Les créatures libérées : petits corps pâles qui flottent et montent en ondulant, une joue rose de temps en temps.
+  mignons:    { rate: 7, make: o => ({ p: o.clone().add(off(0.35, -0.1, 0.4)), v: new THREE.Vector3(rnd(-0.25, 0.25), rnd(0.25, 0.5), rnd(-0.25, 0.25)), life: 2, size: rnd(0.08, 0.13), col: pick([0xF0EEFF, 0xEEF4FF, 0xFFEEF5, 0xEEFFF8, 0xFFF5EE, 0xFF99AA]) }) },
   spores:     { rate: 10, make: o => ({ p: o.clone().add(off(0.4, -0.2, 0.4)), v: new THREE.Vector3(rnd(-0.1, 0.1), rnd(0.1, 0.3), rnd(-0.1, 0.1)), life: 2.2, size: rnd(0.04, 0.07), shrink: true, col: pick([0x6FE0B0, 0xFF88BB, 0xAA77FF, 0xFFDD00]) }) },
 };
 const TRAIL_N = 160, IDLE_RATE = 2.5;

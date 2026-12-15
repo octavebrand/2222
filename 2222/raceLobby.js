@@ -11,9 +11,10 @@
 // du circuit sélectionné.
 import * as THREE from 'three';
 import { getRecord, fmtRecord, fmtLapTime, isTimeTrial } from './minigames/runner/circuits.js';
-import { buildOvalPts, buildDesertPts, buildMaderePts, buildSpacePts, buildIslandPts } from './minigames/runner/path.js';
+import { buildOvalPts, buildDesertPts, buildMountainsPts, buildIslandPts } from './minigames/runner/path.js';
 import { forestRoutePts } from './minigames/rail/forestRoute.js';
 import { oceanRoutePts } from './minigames/rail/oceanRoute.js';
+import { spaceRoutePts } from './minigames/rail/spaceRoute.js';
 import { setPlayerFrozen } from './player.js';
 import { keyLabels } from './tutorial.js';
 import { playHoverClick, playValidateClick } from './audio/sfx.js';
@@ -21,9 +22,9 @@ import { RACE_LOBBY } from './dialogues.js';
 
 const TRACKS = {
   0: () => buildOvalPts(), 1: forestRoutePts, 2: oceanRoutePts,
-  3: buildDesertPts, 4: () => buildMaderePts().pts, 5: buildSpacePts, 6: buildIslandPts,
+  3: buildDesertPts, 4: () => buildMountainsPts().pts, 5: spaceRoutePts, 6: buildIslandPts,
 };
-const OPEN   = new Set([1, 2]);   // tracés en aller simple (rail) : pas refermés
+const OPEN   = new Set([1, 2, 5]);   // tracés en aller simple (rail) : pas refermés
 const ACCENT = { 0: '#FF3FA4', 1: '#8BE07A', 2: '#3FB4FF', 3: '#FFB347', 4: '#9FD8C0', 5: '#B67CFF', 6: '#3FE8C8' };
 const CREAM  = 'rgba(255,240,200,.88)';
 const DIM    = 'rgba(255,240,200,.42)';
@@ -196,8 +197,8 @@ function _desertSvg() {
     _grad('rl-dsky', [[0, '#F28A4A'], [0.5, '#FFC07A'], [0.64, '#FFE6B0']]));
 }
 
-// Madère : pics verts sous la pluie, nuages qui traînent, le col en lacets, la station météo.
-function _madereSvg() {
+// Montagne : pics verts sous la pluie, nuages qui traînent, le col en lacets, la station météo.
+function _mountainsSvg() {
   const rain = Array.from({ length: 40 }, (_, i) =>
     `<line x1="${_f(_rnd(i) * 210)}" y1="${_f(_rnd(i + 70) * 100)}" x2="${_f(_rnd(i) * 210 - 1.6)}" y2="${_f(_rnd(i + 70) * 100 + 6)}" stroke="#DDEBE6"
       stroke-width=".3" opacity=".5" style="animation:rl-rain ${(0.7 + _rnd(i + 4) * 0.4).toFixed(2)}s linear ${-_rnd(i + 9)}s infinite"/>`).join('');
@@ -286,7 +287,7 @@ function _waveSvg(col) {
   return `<path d="${d}" fill="none" stroke="${col}" stroke-width=".6" style="animation:rl-wave 2.4s linear infinite"/>`;
 }
 
-const CARDS = { 0: _neonSvg, 1: _forestSvg, 2: _oceanSvg, 3: _desertSvg, 4: _madereSvg, 5: _spaceSvg, 6: _lagonSvg };
+const CARDS = { 0: _neonSvg, 1: _forestSvg, 2: _oceanSvg, 3: _desertSvg, 4: _mountainsSvg, 5: _spaceSvg, 6: _lagonSvg };
 
 function _format(c) {
   const drones = c.drones ? ' · DRONES' : '';

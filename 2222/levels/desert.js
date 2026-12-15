@@ -12,13 +12,12 @@ import { triggerMonologue, clearAmbientPool } from '../monologue.js';
 import { initSonar, disposeSonar, addSonarTextNodes, getSonarRings } from '../minigames/sonar.js';
 import { disposeSporeRain } from '../minigames/sporeRain.js';
 import { initDesertWind, disposeDesertWind } from '../minigames/desertWind.js';
-import { makeBuriedSphere, removeVestige } from '../vestiges.js';
 import { makeDirector } from '../director.js';
 import { makeJukebox } from '../jukebox.js';
 import { makeMecano } from '../mecano.js';
 import { openSphereRouge6Dialogue } from '../sphereRouge.js';
 import * as race from '../minigames/race.js';
-import { MONOLOGUES, VESTIGES, SONAR_NODES, SONAR_FIXED, SONAR_COMPLETION } from '../dialogues.js';
+import { MONOLOGUES, SONAR_NODES, SONAR_FIXED, SONAR_COMPLETION } from '../dialogues.js';
 import { LV, storyNext } from '../levelIds.js';
 
 // Complétion sonar → débloque le niveau suivant de l'histoire (STORY_ORDER).
@@ -104,8 +103,6 @@ const _dummy   = new THREE.Object3D();
 let   _origTerrainMat = null;
 let   _moonMesh  = null;
 let   _moonLight = null;
-let   _sphere1NPC = null;
-let   _sphere3NPC = null;
 let   _redBallNPC = null;
 
 let _pylonActivated = 0;
@@ -772,8 +769,6 @@ export function load() {
   buildCaveEntrance();
   buildMoon();
   buildPylons();
-  _sphere1NPC = makeBuriedSphere( 22,  18, heightFn, VESTIGES.l6_sphere_1);
-  _sphere3NPC = makeBuriedSphere( 40, -35, heightFn, VESTIGES.l6_sphere_3);
   // Directeur proche du spawn, jukebox plus loin — règle du 28/09, appliquée
   // à tous les niveaux (director.js/jukebox.js opts.near/opts.far).
   _director = makeDirector(3, { near: true }); // circuit Désert
@@ -819,8 +814,6 @@ export function unload() {
 
   if (_moonMesh)  { _moonMesh.geometry.dispose(); _moonMesh.material.dispose(); scene.remove(_moonMesh); _moonMesh = null; }
   if (_moonLight) { scene.remove(_moonLight); _moonLight = null; }
-  removeVestige(_sphere1NPC); _sphere1NPC = null;
-  removeVestige(_sphere3NPC); _sphere3NPC = null;
 
   if (_redBallNPC) {
     race.dispose(_redBallNPC);

@@ -11,7 +11,7 @@ import { LV } from './levelIds.js';
 export const LEVEL_CIRCUIT = [1, 2, 4, 5, 3, 0, 6];
 //                             0  1  2  3  4  5  6
 // 0=LEVELS[0]=forest(forêt)=Forêt, 1=LEVELS[1]=ocean(océan)=Océan,
-// 2=LEVELS[2]=mountains(Madère)=Madère, 3=LEVELS[3]=space(espace)=Espace,
+// 2=LEVELS[2]=mountains=Montagne, 3=LEVELS[3]=space(espace)=Espace,
 // 4=LEVELS[4]=desert(désert)=Désert, 5=LEVELS[5]=city(ville)=Neon,
 // 6=LEVELS[6]=island=Lagon
 

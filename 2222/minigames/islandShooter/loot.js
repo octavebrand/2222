@@ -153,8 +153,7 @@ export function lootSummary() {
   return Object.entries(_spores).sort((a, b) => a[0] - b[0]).map(([id, n]) => `${SPORE_TYPES[id].name}${n > 1 ? ` ×${n}` : ''}`).join(' · ');
 }
 
-// magnet : l'objet Aimant attire aussi le butin, comme les ravitaillements.
-export function updateLoot(dt, t, player, magnet) {
+export function updateLoot(dt, t) {
   for (let i = _loot.length - 1; i >= 0; i--) {
     const it = _loot[i];
     it.life -= dt;
@@ -164,11 +163,6 @@ export function updateLoot(dt, t, player, magnet) {
       for (const im of _meshes) im.setMatrixAt(it.slot, _d.matrix);
       _free.push(it.slot); _loot.splice(i, 1);
       continue;
-    }
-    if (magnet && player) {
-      const d = Math.hypot(player.x - it.pos.x, player.z - it.pos.z);
-      if (d < 1.2) { it.alive = false; it.onKill(); continue; }
-      if (d < 14) { const k = Math.min(1, dt * 3); it.pos.x += (player.x - it.pos.x) * k; it.pos.z += (player.z - it.pos.z) * k; it.baseY += (player.y + 1 - it.baseY) * k; }
     }
     it.pos.y = it.baseY + Math.sin(t * 2 + it.slot) * 0.25;
     // Clignote les 3 dernières secondes, comme les ravitaillements.

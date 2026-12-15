@@ -1,8 +1,9 @@
 import * as THREE from 'three';
-import { rand, randStream, rr, isFreeSpot, occupiedPositions, scene, terrainMesh_, lerp, registerExclusionZone, enableShadows } from '../world.js';
+import { rand, randStream, rr, isFreeSpot, occupiedPositions, scene, camera, terrainMesh_, lerp, registerExclusionZone, enableShadows } from '../world.js';
+import { isLite } from '../quality.js';
 import { makeTree } from '../objects.js';
 import { scatterGrass, scatterFerns, scatterRocks } from '../vegetation.js';
-import { dayTime, CYCLE, skyMat, sunSpriteMat, haloSpriteMat, starsMat } from '../sky.js';
+import { dayTime, CYCLE, skyMat, sun, sunSpriteMat, haloSpriteMat, starsMat } from '../sky.js';
 import { npcs, makeRedBall, openDialogueRaw, closeDialogue, scheduleAutoClose } from '../npc.js';
 import { addData, unlockLevel, isSonarCollected, markSonarCollected } from '../idle.js';
 import { addCircleCollider } from '../collision.js';
@@ -10,19 +11,22 @@ import { refreshPortalLocks } from '../portals.js';
 import { getLastMainLevel, currentLevel } from '../levelManager.js';
 import { save, isExplorationMode } from '../saveManager.js';
 import { triggerMonologue, clearAmbientPool } from '../monologue.js';
-import { initPhotoZone, disposePhotoZone, countInFrame, viewPitch } from '../minigames/photo.js';
+import { initPhotoZone, disposePhotoZone, countInFrame, viewPitch, isPhotoUnlocked, grantCamera } from '../minigames/photo.js';
+import { playOpticModule, stopOpticModule } from '../minigames/opticModule.js';
 import { makeWanderingVicieux } from '../vicieux.js';
-import { getPlayer, snapCamera } from '../player.js';
-import { makeMonolith, makeBuriedSphere, removeVestige } from '../vestiges.js';
+import { getPlayer, snapCamera, setPlayerFrozen } from '../player.js';
+import { makeMonolith, removeVestige, readStele, setSteleHidden } from '../vestiges.js';
 import { makeDirector } from '../director.js';
 import { makeJukebox } from '../jukebox.js';
 import { makeMecano } from '../mecano.js';
-import { startRain, stopRain, isRaining } from '../rain.js';
+import { startRain, stopRain, isRaining, suspendRain } from '../rain.js';
 import { setMeteo } from '../inventory.js';
-import { madeiraRains, getMadeiraWeather, RAIN_STOPPED } from '../calendar.js';
+import { mountainRains, getMountainWeather, RAIN_STOPPED } from '../calendar.js';
 import { setPendingMission, getIslandShooterRecord } from '../minigames/islandShooter/index.js';
 import { openRadioLobby } from '../minigames/islandShooter/lobby.js';
 import { queueStationSun } from '../cinematics/stationSun.js';
+import { queueMountainsMonolith } from '../cinematics/monolithMountains.js';
+import { makeCrackTexture } from '../cinematics/sourceAd.js';
 import * as race from '../minigames/race.js';
 import { DIALOGUES, MONOLOGUES, VESTIGES, RELEVE, STATION } from '../dialogues.js';
 import { LV, storyNext } from '../levelIds.js';
@@ -53,7 +57,7 @@ function _refreshElder() {
 
 // ── STATION MÉTÉO — Pluie infinie (mission 7 du mode de tir) ──────────────────
 // La tour qui ensemence les nuages de spores depuis la sécheresse : c'est elle qui fait pleuvoir
-// sur Madère. Sa porte s'allume au cliché panorama du relevé (en exploration : tout de suite) et
+// sur la montagne. Sa porte s'allume au cliché panorama du relevé (en exploration : tout de suite) et
 // ouvre un panneau façon lobby de la radio, une seule tuile ; la mission se joue à l'intérieur
 // (levels/station.js) et on ressort ici au bilan. Première victoire : cinématique, la pluie
 // s'arrête pour de bon (RAIN_STOPPED), le Parapluie apparaît chez le mécano.
@@ -164,9 +168,9 @@ function _refreshDoor() {
   if (_pupitre) _pupitre.npc.customOpen = isSonarCollected(RAIN_STOPPED) ? _openPupitre : null;
 }
 
-// ── PUPITRE MÉTÉO ─────────────────────────────────────────────────────────────
+// ── DOCK MÉTÉO (ex-pupitre) ──────────────────────────────────────────────────
 // À côté de la porte, tourné vers l'extérieur : verrouillé tant que le Cœur tourne (écran rouge),
-// puis on y choisit le temps de Madère (calendar.js, getMadeiraWeather). Un bouton par temps, celui
+// puis on y choisit le temps de la montagne (calendar.js, getMountainWeather). Un bouton par temps, celui
 // en cours allumé ; l'anémomètre tourne avec le vent.
 const METEO_COL = { soleil: 0xFFD23F, pluie: 0x4FA3F7, brume: 0xD8E0E8, orage: 0xA070FF };
 const _SUB   = `font:200 15px/1.8 'Helvetica Neue',sans-serif;color:rgba(255,255,255,.5);letter-spacing:.06em;margin-bottom:14px;text-align:center`;
@@ -229,7 +233,7 @@ function _buildPupitre(spot, yaw) {
 }
 
 function _openPupitre() {
-  const P = STATION.pupitre, w = getMadeiraWeather();
+  const P = STATION.pupitre, w = getMountainWeather();
   const sel = `;border-color:rgba(255,255,255,.7);background:rgba(255,255,255,.14)`;
   openDialogueRaw(P.name.toUpperCase(), `
     <div style="${_SUB}">${P.intro}<br>${P.current(P.weathers[w])}</div>
@@ -247,27 +251,125 @@ function _openPupitre() {
   document.getElementById('pupitre-close').addEventListener('click', closeDialogue);
 }
 
-// Brume choisie au pupitre : brouillard pâle et serré, ciel voilé. Après updateDayNight et la pluie
-// (main.js), qui réécrivent brouillard et ciel à chaque image ; _mist monte et retombe en douceur.
-let _mist = 0;
-const MIST = new THREE.Color(0xD4DCE2), _mistSky = new THREE.Color();
-export function applyMadeiraMist(dt) {
-  const target = getMadeiraWeather() === 'brume' ? 1 : 0;
+// Brume choisie au dock météo : mer de nuages au fond des vallées, d'où sortent les sommets (et la
+// tour, et l'anneau de montagnes de l'horizon). Nappes horizontales empilées autour de la caméra,
+// bosselées par un bruit qui dérive ; leur pied s'efface au contact du sol, que le shader recalcule
+// (même formule que H3, mêmes phases) : sans ça chaque nappe tranche les pentes d'un trait net.
+// Caméra au-dessus : air clair, horizon voilé. Caméra dedans : on est dans le nuage (brouillard
+// serré, ciel blanc, soleil voilé). Après updateDayNight (main.js), qui réécrit brouillard et ciel à
+// chaque image ; _mist monte et retombe en douceur.
+let _mist = 0, _mistSea = null, _mistLevel = 0;
+const MIST_WHITE = new THREE.Color(0xF4F6F9), _mistSky = new THREE.Color(), _mistCol = new THREE.Color();
+const MIST_BELOW = 6, MIST_ABOVE = 2.5;   // épaisseur de la mer sous / au-dessus de son niveau moyen
+
+function _buildMistSea(deskY) {
+  // Niveau moyen calé sur le dock : la mer s'arrête quelques u sous lui, on la voit d'en haut en
+  // choisissant la brume.
+  _mistLevel = deskY - 4;
+  const N = isLite() ? 6 : 10;
+  const uniforms = {
+    uTime: { value: 0 }, uAlpha: { value: 0 },
+    uCol: { value: new THREE.Color() }, uSun: { value: new THREE.Color() }, uFog: { value: new THREE.Color() },
+    uCam: { value: new THREE.Vector3() },
+    uP: { value: new THREE.Vector4(_p1, _p2, _p3, _p4) }, uA: { value: new THREE.Vector2(_a1, _a2) },
+  };
+  const geo = new THREE.CircleGeometry(205, 48).rotateX(-Math.PI / 2);
+  const g = new THREE.Group();
+  for (let i = 0; i < N; i++) {
+    const m = new THREE.Mesh(geo, new THREE.ShaderMaterial({
+      uniforms: { ...uniforms, uLayer: { value: i / (N - 1) } },   // uniformes partagés, sauf la hauteur de la nappe
+      vertexShader: `
+        varying vec3 vW;
+        void main() {
+          vec4 w = modelMatrix * vec4(position, 1.0);
+          vW = w.xyz;
+          gl_Position = projectionMatrix * viewMatrix * w;
+        }`,
+      fragmentShader: `
+        uniform float uTime, uAlpha, uLayer;
+        uniform vec3 uCol, uSun, uFog, uCam;
+        uniform vec4 uP; uniform vec2 uA;
+        varying vec3 vW;
+        float h3(vec2 p) {
+          float hills = sin(p.x * .04 + uP.x) * cos(p.y * .035 + uP.y) * uA.x
+                      + sin(p.x * .09 + uP.z) * cos(p.y * .08  + uP.w) * uA.y
+                      + sin(p.x * .18 + uP.x * .7) * cos(p.y * .15 + uP.y * .5) * 5.0;
+          float detail = sin(p.x * .35 + uP.z) * cos(p.y * .32 + uP.w) * 1.5;
+          float edge = max(0.0, (length(p) - 45.0) / 30.0);
+          return (hills + detail) * max(0.0, 1.0 - edge * 1.8) - edge * 12.0;
+        }
+        float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float noise(vec2 p) {
+          vec2 i = floor(p), f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+        }
+        float fbm(vec2 p) { return noise(p) * .55 + noise(p * 2.1 + 7.3) * .3 + noise(p * 4.3 + 1.7) * .15; }
+        void main() {
+          vec2 p = vW.xz;
+          float n = fbm(p * .028 + vec2(uTime * .012, uTime * .007)) * .7 + fbm(p * .07 - vec2(uTime * .02, -uTime * .01)) * .3;
+          n = smoothstep(.22, .78, n);
+          // Surface bosselée : les nappes basses couvrent tout, les hautes ne restent qu'aux bosses.
+          float top = .22 + n * .95;
+          float a = 1.0 - smoothstep(top - .25, top, uLayer);
+          a *= mix(.5, .3, uLayer);
+          a *= smoothstep(0.0, 2.5, vW.y - h3(p));
+          float d = distance(vW, uCam);
+          a *= smoothstep(2.0, 9.0, d) * (1.0 - smoothstep(150.0, 200.0, length(p - uCam.xz)));
+          vec3 col = uCol * (.74 + .26 * uLayer) * (.88 + .22 * n) + uSun * uLayer * n * 1.2;
+          col = mix(col, uFog, smoothstep(50.0, 190.0, d) * .55);
+          gl_FragColor = vec4(col, a * uAlpha);
+          #include <colorspace_fragment>
+        }`,
+      transparent: true, depthWrite: false,
+    }));
+    m.position.y = _mistLevel - MIST_BELOW + (MIST_BELOW + MIST_ABOVE) * i / (N - 1);
+    m.frustumCulled = false;
+    g.add(m);
+  }
+  g.visible = false;
+  scene.add(g);
+  return { g, uniforms };
+}
+
+export function applyMountainMist(dt) {
+  const target = getMountainWeather() === 'brume' ? 1 : 0;
+  if (_mistSea) _mistSea.g.visible = _mist > 0;
   if (!target && !_mist) return;
   _mist = target ? Math.min(1, _mist + dt * 0.3) : Math.max(0, _mist - dt * 0.3);
   const k = _mist * _mist * (3 - 2 * _mist);
+  const cy = camera.position.y;
+  const inside = k * THREE.MathUtils.smoothstep(_mistLevel + 1.5 - cy, 0, 4);
+  // Nuages : blancs le jour, teintés par le soleil bas, gris bleuté la nuit.
+  const day = THREE.MathUtils.clamp(sun.intensity / 2.1, 0.15, 1);
+  _mistCol.copy(scene.fog.color).lerp(MIST_WHITE, 0.7).multiplyScalar(0.25 + 0.75 * day);
+  if (_mistSea) {
+    const u = _mistSea.uniforms;
+    u.uTime.value += dt;
+    u.uAlpha.value = k * (1 - 0.8 * inside);
+    u.uCol.value.copy(_mistCol);
+    u.uSun.value.copy(sun.color).multiplyScalar(0.22 * day);
+    u.uCam.value.copy(camera.position);
+    _mistSea.g.position.set(camera.position.x, 0, camera.position.z);
+    // Nappes transparentes au même centre : ordre de dessin du plus loin au plus proche de la caméra.
+    const ch = _mistSea.g.children, above = cy > _mistLevel;
+    ch.forEach((m, i) => { m.renderOrder = above ? i : ch.length - i; });
+  }
   const n0 = isRaining() ? scene.fog.near : atmosphere.fogNear, f0 = isRaining() ? scene.fog.far : atmosphere.fogFar;
-  scene.fog.near = lerp(n0, 2, k);
-  scene.fog.far  = lerp(f0, 36, k);
-  scene.fog.color.lerp(MIST, 0.6 * k);
+  scene.fog.near = lerp(n0, 1, inside);
+  scene.fog.far  = lerp(f0, 24, inside);
+  scene.fog.color.lerp(_mistCol, 0.25 * k + 0.6 * inside);
   // Le shader du ciel n'encode pas sa sortie en sRGB : à couleur égale il paraît plus sombre que le
-  // brouillard, d'où la conversion pour que le voile se raccorde aux montagnes.
+  // brouillard, d'où la conversion pour que le voile se raccorde aux montagnes. Au-dessus de la mer,
+  // seul l'horizon blanchit ; dedans, tout le ciel.
   const sky = skyMat.uniforms;
-  _mistSky.copy(scene.fog.color).convertLinearToSRGB();
-  sky.botColor.value.lerp(_mistSky, k);
-  sky.midColor.value.lerp(_mistSky, 0.95 * k);
-  sky.topColor.value.lerp(_mistSky, 0.8 * k);
-  sunSpriteMat.opacity *= 1 - 0.75 * k; haloSpriteMat.opacity *= 1 - 0.75 * k; starsMat.opacity *= 1 - 0.85 * k;
+  _mistSky.copy(_mistCol).convertLinearToSRGB();
+  sky.botColor.value.lerp(_mistSky, 0.75 * k + 0.25 * inside);
+  sky.midColor.value.lerp(_mistSky, 0.25 * k + 0.7 * inside);
+  sky.topColor.value.lerp(_mistSky, 0.8 * inside);
+  if (_mistSea) _mistSea.uniforms.uFog.value.copy(sky.botColor.value).convertSRGBToLinear();
+  const veil = 1 - 0.75 * inside;
+  sunSpriteMat.opacity *= veil; haloSpriteMat.opacity *= veil; starsMat.opacity *= 1 - 0.85 * inside;
 }
 
 function _openStationLobby() {
@@ -304,7 +406,7 @@ function _onShotVicieux() {
   return 'fantome';
 }
 
-// ── HAUTEUR LOCALE — île de Madère ────────────────────────────────────────────
+// ── HAUTEUR LOCALE — montagne ────────────────────────────────────────────
 let _p1 = 0, _p2 = 0, _p3 = 0, _p4 = 0;
 let _a1 = 18, _a2 = 10;
 
@@ -353,12 +455,12 @@ let _director   = null;
 let _mecano = null;
 let _jukebox    = null;
 let _monolithNPC = null;
-let _sphereNPC   = null;
 let _redBallNPC  = null;
 let _tower = null, _doorNPC = null, _unregTower = null, _pupitre = null;
 let _peakY       = 0;
 let _elderNPC    = null;
 let _vicieux     = null;
+let _introTimer  = null;
 const _treeObjects  = [];
 let _grassMesh      = null;
 let _fernsMeshes    = [];
@@ -627,6 +729,68 @@ function disposeGroup(obj) {
   scene.remove(obj);
 }
 
+// ── FLASH DU PASSÉ DE LA STÈLE (cinematics/monolithMountains.js) ───────────────
+// La montagne desséchée : terrain repeint en ocre et craquelé (couleurs gardées pour revenir), arbres morts à
+// la place des arbres, horizon ocre ; herbe, fougères, oiseaux, moutons, station et PNJ masqués, pluie
+// suspendue. Le panneau, le passant et la borne allumée sont à la cinématique.
+let _pastNow = false, _pastCols = null, _pastMat = null, _deadTrees = null, _ringCols = null;
+const _RING_PAST = [0xB09470, 0xA4886A, 0x9A7E60];
+function _buildDeadTrees() {
+  const n = _treeObjects.length, mat = new THREE.MeshPhongMaterial({ color: 0x6A5A48, flatShading: true });
+  const trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.1, 0.22, 3.2, 5).translate(0, 1.6, 0), mat, n);
+  const branch = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.04, 0.09, 1.6, 4).translate(0, 0.8, 0), mat, n * 2);
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), sc = new THREE.Vector3(), p = new THREE.Vector3();
+  _treeObjects.forEach((o, i) => {
+    const a = (Math.sin(i * 12.9898) * 43758.5453) % 1, k = 1 + Math.abs(a) * 0.8;
+    p.set(o.position.x, H3(o.position.x, o.position.z) - 0.2, o.position.z);
+    trunk.setMatrixAt(i, m.compose(p, q.setFromEuler(e.set(0.06 * a, a * 6, 0.08 * a)), sc.setScalar(k)));
+    for (let b = 0; b < 2; b++) {
+      p.y = H3(o.position.x, o.position.z) - 0.2 + k * (1.6 + b * 0.8);
+      branch.setMatrixAt(i * 2 + b, m.compose(p, q.setFromEuler(e.set(0, a * 6 + b * 2.4, b ? -0.9 : 0.8)), sc.setScalar(k)));
+    }
+  });
+  const g = new THREE.Group(); g.add(trunk, branch); g.visible = false; scene.add(g);
+  return g;
+}
+function _setPast(on) {
+  _pastNow = on;
+  const tc = _terrainMesh.geometry.attributes.color, tp = _terrainMesh.geometry.attributes.position;
+  if (on) {
+    _pastCols ??= tc.array.slice();
+    // valeurs pensées en sRGB (planche), remises en linéaire pour les couleurs de sommets
+    const lin = v => Math.pow(Math.max(0, v), 2.2);
+    for (let i = 0; i < tc.count; i++) {
+      const x = tp.getX(i), z = tp.getZ(i), ht = Math.max(0, Math.min(1, (tp.getY(i) + 2) / 32)), sl = slope3(x, z) * 0.8;
+      const n = ((Math.abs(Math.sin(i * 78.233) * 43758.5453) % 1) - 0.5) * 0.05;
+      tc.setXYZ(i, lin(lerp(lerp(0.76, 0.68, ht), 0.56, sl) + n), lin(lerp(lerp(0.64, 0.55, ht), 0.43, sl) + n), lin(lerp(lerp(0.46, 0.41, ht), 0.31, sl) + n));
+    }
+    _pastMat ??= new THREE.MeshPhongMaterial({ vertexColors: true, flatShading: true, shininess: 2, map: makeCrackTexture(32) });
+    _pastMat.userData.present ??= _terrainMesh.material;
+    _terrainMesh.material = _pastMat;
+  } else if (_pastCols) {
+    tc.array.set(_pastCols);
+    if (_pastMat?.userData.present) _terrainMesh.material = _pastMat.userData.present;
+  }
+  tc.needsUpdate = true;
+  _ringCols ??= _mountainRings.map(r => r.material.color.getHex());
+  _mountainRings.forEach((r, i) => r.material.color.setHex(on ? _RING_PAST[i] : _ringCols[i]));
+  _deadTrees ??= _buildDeadTrees();
+  _deadTrees.visible = on;
+  _treeObjects.forEach(o => { o.visible = !on; });
+  for (const o of [_grassMesh, ..._fernsMeshes, _tower?.g, _pupitre?.g, _mistSea?.g, _bIM_w, _bIM_b, _hIM_w, _hIM_b, _lIM, _eIM_s, _eIM_p, _smIM, ..._birds.map(b => b.group)]) if (o) o.visible = !on;
+  for (const n of npcs) {
+    if (n === _monolithNPC) continue;
+    n.mesh.traverse(c => {
+      if (c.isLight) {
+        if (on) { c.userData.pastI = c.intensity; c.intensity = 0; }
+        else if (c.userData.pastI !== undefined) { c.intensity = c.userData.pastI; delete c.userData.pastI; }
+      } else if (c.isMesh || c.isPoints || c.isSprite || c.isLine) c.visible = !on;
+    });
+  }
+  setSteleHidden(_monolithNPC, on);
+  suspendRain(on);
+}
+
 // ── LOAD ──────────────────────────────────────────────────────────────────────
 export function load(_scene) {
   // Avant tout placement : les vestiges et la sphère rouge lisent H3 — reseedé
@@ -634,7 +798,18 @@ export function load(_scene) {
   randStream('relief');
   _reseedTerrain();
   triggerMonologue(MONOLOGUES.l3_arrival, 'l3_arrival');
-  if (!isExplorationMode()) triggerMonologue(MONOLOGUES.l3_releve, 'l3_releve');
+  // Première venue : la sonde se découvre un module optique (cinématique), une
+  // fois le fondu d'arrivée passé et le joueur posé à son point d'apparition.
+  // Le monologue du Relevé (« Touche P ») attend la fin de la cinématique.
+  if (!isPhotoUnlocked() && !isExplorationMode()) {
+    _introTimer = setTimeout(() => {
+      _introTimer = null;
+      playOpticModule(() => {
+        grantCamera(); save(currentLevel);
+        triggerMonologue(MONOLOGUES.l3_releve, 'l3_releve');
+      });
+    }, 1400);
+  } else if (!isExplorationMode()) triggerMonologue(MONOLOGUES.l3_releve, 'l3_releve');
   _peakY = -Infinity;
   for (let x = -60; x <= 60; x += 2) for (let z = -60; z <= 60; z += 2) _peakY = Math.max(_peakY, H3(x, z));
   if (!isExplorationMode()) { // pas de mission en exploration : ni Relevé ni Vicieux (visible seulement en mode photo)
@@ -642,7 +817,8 @@ export function load(_scene) {
     _vicieux = makeWanderingVicieux(H3);
     initPhotoZone({
       heightFn: H3,
-      reward: 800,
+      needsCamera: true,
+      endLine: RELEVE.ui.done,
       update: (dt, lensOn) => _vicieux.update(dt, lensOn),
       onShot: _onShotVicieux,
       targets: [
@@ -661,7 +837,15 @@ export function load(_scene) {
   }
   randStream('vestiges');
   _monolithNPC = makeMonolith(20, -22, H3, VESTIGES.l3_monolith);
-  _sphereNPC   = makeBuriedSphere(-28, 15, H3, VESTIGES.l3_sphere);
+  // Chaque lecture : flash du passé, une fois la stèle refermée (même mécanique que les autres stèles).
+  _monolithNPC.customOpen = () => {
+    readStele(_monolithNPC);
+    setPlayerFrozen(true);
+    queueMountainsMonolith({ monolith: _monolithNPC.mesh, setPast: _setPast, heightFn: H3,
+      obstacles: [..._treeObjects.map(o => ({ x: o.position.x, z: o.position.z, r: 3, obj: o })),
+                  ...(_tower ? [{ x: _tower.base.x, z: _tower.base.z, r: 8 }] : [])] });
+    setTimeout(closeDialogue, VESTIGES.l3_monolith.length * 38 + 1200);
+  };
 
   randStream('sphere');
   let rbx, rbz;
@@ -779,7 +963,8 @@ export function load(_scene) {
   _doorNPC = { mesh: doorAt, name: STATION.doorName, lines: STATION.doorLocked, lineIndex: 0, visible: true };
   npcs.push(_doorNPC);
   _pupitre = _buildPupitre(spot, _tower.yaw);
-  _mist = getMadeiraWeather() === 'brume' ? 1 : 0;
+  _mistSea = _buildMistSea(_pupitre.g.position.y);
+  _mist = getMountainWeather() === 'brume' ? 1 : 0;
   _refreshDoor();
   _refreshElder();
   // Gagnée mais la pluie pas encore arrêtée : la cinématique (une seule fois ; déjà vue, interrompue
@@ -790,16 +975,16 @@ export function load(_scene) {
   }
 
   randStream('pnj');
-  _director = makeDirector(4, { near: true }); // circuit Madère
+  _director = makeDirector(4, { near: true }); // circuit Montagne
   _jukebox  = makeJukebox(2, { far: true });
   randStream('mecano');
   _mecano   = makeMecano();
-  if (madeiraRains()) startRain();
+  if (mountainRains()) startRain();
 }
 
-// main.js, chaque frame à Madère : la turbine de la station et le voyant de sa porte.
+// main.js, chaque frame à la montagne : la turbine de la station et le voyant de sa porte.
 export function animateStation(dt, now) {
-  const w = isSonarCollected(RAIN_STOPPED) ? getMadeiraWeather() : null;
+  const w = isSonarCollected(RAIN_STOPPED) ? getMountainWeather() : null;
   _tower?.tick(dt, now, _doorActive(), w);
   _pupitre?.tick(dt, now, w);
 }
@@ -839,7 +1024,7 @@ export function animateMoutons(dt, now) {
   _matWhiteFace.emissiveIntensity = night * 2.5;
   _matBlackBody.emissiveIntensity = night * 6.0;
   _matBlackFace.emissiveIntensity = night * 4.5;
-  _flockLights.forEach(pl => { pl.intensity = night * 32; });
+  _flockLights.forEach(pl => { pl.intensity = _pastNow ? 0 : night * 32; });
 
   for (const s of _moutonsFluos) {
     const dx = s.tx - s.x, dz = s.tz - s.z;
@@ -938,6 +1123,9 @@ export function animateMoutons(dt, now) {
 
 // ── UNLOAD ────────────────────────────────────────────────────────────────────
 export function unload(_scene) {
+  if (_pastNow) _setPast(false);
+  clearTimeout(_introTimer); _introTimer = null;
+  stopOpticModule();
   stopRain();
   clearAmbientPool();
   disposePhotoZone();
@@ -990,12 +1178,15 @@ export function unload(_scene) {
     _crossNPC = null;
   }
   if (_crossSensor) { scene.remove(_crossSensor); _crossSensor = null; }
+  if (_deadTrees) { _deadTrees.children.forEach(m => m.geometry.dispose()); _deadTrees.children[0].material.dispose(); scene.remove(_deadTrees); _deadTrees = null; }
+  if (_pastMat) { _pastMat.map.dispose(); _pastMat.dispose(); _pastMat = null; }
+  _pastCols = null; _ringCols = null;
   removeVestige(_monolithNPC); _monolithNPC = null;
-  removeVestige(_sphereNPC);   _sphereNPC   = null;
   if (_tower) { disposeGroup(_tower.g); _tower = null; }
   _unregTower?.(); _unregTower = null;
   if (_doorNPC) { scene.remove(_doorNPC.mesh); _doorNPC = null; }   // npcs vidé par levelManager
   if (_pupitre) { disposeGroup(_pupitre.g); _pupitre = null; }
+  if (_mistSea) { _mistSea.g.children[0].geometry.dispose(); _mistSea.g.children.forEach(m => m.material.dispose()); scene.remove(_mistSea.g); _mistSea = null; }
   _mist = 0;
 
   _treeObjects.length = 0;

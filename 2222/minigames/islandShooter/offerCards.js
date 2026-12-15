@@ -32,17 +32,26 @@ function _style() {
   st.id = 'offer-cards-style';
   st.textContent = `
     #offer-cards { position:fixed; inset:0; z-index:62; display:flex; flex-direction:column; align-items:center; justify-content:center;
-      gap:18px; background:rgba(5,6,18,.6); font-family:monospace; color:#EEF0FF; opacity:0; transition:opacity .25s; }
+      gap:48px; background:rgba(5,6,18,.6); font-family:monospace; color:#EEF0FF; opacity:0; transition:opacity .25s; }
     #offer-cards.on { opacity:1; }
     #offer-cards .oc-title { font-size:15px; letter-spacing:.4em; padding-left:.4em; color:#FFE14D; text-shadow:0 0 12px rgba(255,225,77,.5); }
     #offer-cards .oc-row { display:flex; gap:18px; flex-wrap:wrap; justify-content:center; padding:0 16px; }
-    #offer-cards .oc-card { width:230px; padding:12px 12px 16px; border-radius:12px; background:rgba(20,23,58,.94); color:inherit; font:inherit;
+    #offer-cards .oc-card { position:relative; width:230px; padding:12px 12px 16px; border-radius:12px; background:rgba(20,23,58,.94); color:inherit; font:inherit;
       border:2px solid var(--oc, #2C3170); cursor:pointer; display:flex; flex-direction:column; align-items:center; gap:8px; text-align:center;
-      transform:translateY(60px); opacity:0; transition:transform .35s cubic-bezier(.2,1.4,.4,1), opacity .25s, box-shadow .15s; }
-    #offer-cards.on .oc-card { transform:none; opacity:1; }
-    #offer-cards .oc-card.sel, #offer-cards .oc-card:hover { box-shadow:0 0 0 2px var(--oc), 0 0 26px var(--oc); }
-    #offer-cards .oc-card.gone { opacity:0; transform:translateY(40px) scale(.9); }
-    #offer-cards .oc-card.won { transform:scale(1.08); }
+      transform:translateY(60px); opacity:0; outline:none !important;
+      transition:transform .35s cubic-bezier(.2,1.4,.4,1), opacity .25s, filter .2s, box-shadow .15s, background .15s; }
+    /* Choix bien lisible (retour du 12/11, le liseré seul ne se voyait pas) : la carte choisie monte,
+       grossit, s'éclaire et porte une flèche ; les autres s'éteignent. Les !important passent devant
+       le liseré doré que la nav manette (player.js) pose en style inline. */
+    #offer-cards.on .oc-card { transform:scale(.92); opacity:.6; filter:saturate(.5) brightness(.75); box-shadow:none !important; }
+    #offer-cards.on .oc-card.sel { transform:translateY(-16px) scale(1.1); opacity:1; filter:none; border-width:3px; background:rgba(34,38,92,.98);
+      box-shadow:0 0 0 3px #FFF, 0 0 0 7px var(--oc), 0 0 46px var(--oc), 0 0 90px var(--oc) !important; }
+    #offer-cards .oc-card.sel::before { content:'▼'; position:absolute; top:-34px; left:50%; font-size:24px; color:#FFF;
+      text-shadow:0 0 10px var(--oc), 0 0 22px var(--oc); animation:oc-bob .6s ease-in-out infinite alternate; }
+    @keyframes oc-bob { from { transform:translate(-50%, -4px); } to { transform:translate(-50%, 4px); } }
+    #offer-cards .oc-card.sel .oc-name { color:#FFF; text-shadow:0 0 10px var(--oc); }
+    #offer-cards.on .oc-card.gone { opacity:0; transform:translateY(40px) scale(.9); }
+    #offer-cards.on .oc-card.won { transform:translateY(-16px) scale(1.18); }
     #offer-cards canvas { width:200px; height:200px; border-radius:8px; background:radial-gradient(circle at 50% 45%, #232866, #0E1030 70%); }
     #offer-cards .oc-q { width:200px; height:200px; border-radius:8px; display:grid; place-items:center; font-size:96px; color:#E8D6FF;
       text-shadow:0 0 18px #B67CFF; background:radial-gradient(circle at 50% 45%, #3A2A5A, #120A22 70%); }
@@ -75,6 +84,7 @@ export function openCards(slots, onPick) {
       ${s.kind === 'pact' ? `<div class="oc-cost">${T.pactCost}</div>` : ''}
       <div class="oc-key">${i + 1}</div>`;
     b.addEventListener('mouseenter', () => _select(i));
+    b.addEventListener('gp-focus', () => _select(i));
     b.addEventListener('click', () => _pick(i));
     row.appendChild(b);
     return { b, ctx: veiled ? null : b.querySelector('canvas').getContext('2d'), d: veiled ? null : dress([s.id]) };
@@ -83,6 +93,9 @@ export function openCards(slots, onPick) {
   _select(0, true);
   window.addEventListener('keydown', _onKey, true);
   requestAnimationFrame(() => _el?.classList.add('on'));
+  // Le décalage de la montée ne doit pas retarder les changements de choix ensuite.
+  const cards = _cards;
+  setTimeout(() => cards.forEach(c => { c.b.style.transitionDelay = ''; }), 600);
   const t0 = performance.now();
   const frame = now => {
     if (!_el) return;

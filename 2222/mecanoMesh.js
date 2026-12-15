@@ -48,10 +48,16 @@ function _textures() {
   g.addColorStop(0, 'rgba(0,0,0,.3)'); g.addColorStop(1, 'rgba(0,0,0,0)');
   sx.fillStyle = g; sx.fillRect(0, 0, 128, 128);
   const st = new THREE.CanvasTexture(shadow); st.colorSpace = THREE.SRGBColorSpace;
+  const glow = document.createElement('canvas'); glow.width = glow.height = 128;
+  const gx = glow.getContext('2d'), gg = gx.createRadialGradient(64, 64, 0, 64, 64, 64);
+  gg.addColorStop(0, 'rgba(255,255,255,1)'); gg.addColorStop(0.35, 'rgba(255,255,255,.45)'); gg.addColorStop(1, 'rgba(255,255,255,0)');
+  gx.fillStyle = gg; gx.fillRect(0, 0, 128, 128);
+  const gt = new THREE.CanvasTexture(glow); gt.colorSpace = THREE.SRGBColorSpace;
   _tex = {
     spiral: spiralCanvas(128, 128, null, '#8A4FE0', 128 * 0.07, 128 * 0.05, 128 * 0.38),
     awning: spiralCanvas(270, 160, '#7A56C9', '#EDE3C8', 9, 4, 58),
     shadow: st,
+    glow: gt,
   };
   return _tex;
 }
@@ -148,11 +154,43 @@ function _mecano() {
   return { g, anim };
 }
 
-// Le stand complet. anim(t) à appeler chaque frame tant qu'il est visible.
+// La nuit, l'ampoule de l'auvent éclaire : halo, flaque chaude au sol, stand en emissive.
+// Pas de PointLight : océan, ville, espace et la montagne en ont déjà, le budget est de 3.
+const WARM = new THREE.Color(0xFFD9A0);
+function _nightLight(g) {
+  const T = _textures();
+  const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: T.glow, color: 0xFFC872, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
+  halo.position.set(0.6, 2.4, -0.35); halo.scale.setScalar(1.6); halo.visible = false;
+  g.add(halo);
+  // Géométrie posée dans le plan XZ du stand, anneaux concentriques pour épouser le relief (makeMecano).
+  const poolGeo = new THREE.RingGeometry(0.01, 3.8, 40, 8).rotateX(-Math.PI / 2);
+  const pool = new THREE.Mesh(poolGeo, new THREE.MeshBasicMaterial({ map: T.glow, color: 0xFFB45A, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
+  // Le RingGeometry a des UV en coordonnées du plan : recentrés sur la texture radiale.
+  const uv = poolGeo.attributes.uv, pos = poolGeo.attributes.position;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, 0.5 + pos.getX(i) / 7.6, 0.5 - pos.getZ(i) / 7.6);
+  pool.position.set(0.3, 0, 0.2); pool.visible = false;
+  g.add(pool);
+  const lit = new Set();
+  g.traverse(o => { if (o.material?.isMeshLambertMaterial && !o.material.transparent) lit.add(o.material); });
+  lit.forEach(m => { if (m.map) m.emissiveMap = m.map; });
+  let last = -1;
+  const setNight = n => {
+    if (Math.abs(n - last) < 0.01) return;
+    last = n;
+    halo.visible = pool.visible = n > 0;
+    halo.material.opacity = n * 0.8;
+    pool.material.opacity = n * 0.5;
+    lit.forEach(m => m.emissive.copy(m.map ? WARM : m.color).multiply(WARM).multiplyScalar(n * 0.4));
+  };
+  return { pool, setNight };
+}
+
+// Le stand complet. anim(t) à appeler chaque frame tant qu'il est visible, setNight(0..1) aussi.
 export function buildMecanoStand() {
   const g = _stand();
   const m = _mecano();
   m.g.position.z = -0.75;
   g.add(m.g);
-  return { g, anim: m.anim };
+  const { pool, setNight } = _nightLight(g);
+  return { g, anim: m.anim, pool, setNight };
 }

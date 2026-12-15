@@ -1,9 +1,14 @@
-// Textes du niveau Montagnes / Madère (4e dans l'histoire) — tout ce que le joueur lit ou entend ici.
+// Textes du niveau Montagne (3e dans l'histoire) — tout ce que le joueur lit ou entend ici.
 // Assemblé par 2222/dialogues.js (les fichiers du jeu importent toujours depuis
 // dialogues.js : rien à toucher ailleurs quand on réécrit un texte).
 
 // ── PNJ
 export const DIALOGUES = {
+  // PLACEHOLDER — la créature libérée qui s'est installée ici (mignon.js), après la traque du Vicieux au planétarium.
+  creature_mountains: [
+    'Il pleut tout le temps ici. J\'adore. Dans la cage, il pleuvait jamais.',
+    'Le vieux du coin raconte notre histoire à tout le monde. Il en rajoute.',
+  ],
   l3_mouton_loucheur: [
     'Quoi ? Tu veux ma photo ?',
     'Vas y, tu m\'as saoulé avec ton scanner. Je suis pas un artiste, moi. Je suis un mouton. Simple. Carré. Capisce ?',
@@ -16,12 +21,15 @@ export const DIALOGUES = {
     'Ca va, tié calé, bien ? Bien dosé le riri ? Bon ça va. Ecoute.',
     'C\'est l\'histoire d\'un vieux qu\'on appelait le Vicieux. Il est tombé sur des petites créatures faciles. Fou d\'amour, et grace à sa magie, il les enferma pour les garder près de lui. Malheureusement, il mourut soudainement sans avoir eu le temps les libérer.',
     'Son âme en peine erre encore à travers le monde. Essaie de l\'attraper… mais attention, il est très récalcitrant. Les petites crétures sont enfermées dans le mondes parallèle bizarre que le Vicieux à créé pour les garder en captivité. Ils avaient fait un podcast sur ce vieux débris à l\'époque. Ca rajeunit pas, té.',
+    'Mais son fantôme, personne l\'a jamais vu. Moi le premier. Ramène-moi une preuve, une vraie, et là je te croirai.', // PLACEHOLDER
   ],
   // Remplace l3_vieillard une fois le fantôme photographié (mode photo, RELEVE).
-  // Les deux répliques tournent en boucle.
+  // Les répliques tournent en boucle.
   l3_vieillard_photo: [
     'Mais attends ! Montre moi cette photo ! Enkiiii',
     'Oh pétard… C\'est lui, le Vicieux. Je le reconnais. Il faut le retrouver. A tous les coups il traîne pas loin des créatures.',
+    'Écoute bien. À l\'œil nu, macache : y a que ton appareil qui le montre. Une photo, il file. Plusieurs, il finit par céder.', // PLACEHOLDER
+    'Les créatures, elles sont dans le monde parallèle bizarre. Une grande salle sous un dôme, avec des planètes qui tournent. Il rôde autour de leur cage.', // PLACEHOLDER
   ],
   // PLACEHOLDER — la porte de la station allumée (relevé terminé), tant que le fantôme n'est pas photographié.
   l3_vieillard_station: [
@@ -43,6 +51,26 @@ export const MONOLOGUES = {
   l3_station: 'Une tour dans les nuages. Elle émet encore. Les gouttes sont chargées de spores : c\'est elle qui fait pleuvoir. La porte du bas répond à mon signal.',
   // PLACEHOLDER — fin de la cinématique de la première victoire (cinematics/stationSun.js).
   l3_soleil:  'Précipitations : nulles. Première fois depuis la mise en service de la station. Je ne sais pas comment l\'écrire dans le rapport.',
+  // PLACEHOLDER — flash du passé de la stèle (cinematics/monolithMountains.js), comme ceux des autres niveaux
+  l3_archive_debut: 'Archive. Lecture forcée',
+  l3_archive_fin:   '',
+};
+
+// ── LA SOURCE — flash du passé de la stèle (cinematics/monolithMountains.js, cinematics/sourceAd.js)
+// La pub qui passe sur le panneau géant (validée sur la planche du 14/11), et la stèle telle qu'elle
+// était ce jour-là. PLACEHOLDER pour les petites lignes et la borne.
+export const SOURCE_PUB = {
+  marque:   'ALTITUDE',
+  sousTitre: 'EAU DE SOURCE*',
+  slogan:   'Stocks limités.',
+  mentions: [
+    '* Eau de synthèse industrielle. Goût source reconstitué en usine.',
+    'Ne remplace pas la ration d\'eau potable de votre secteur.',
+  ],
+  groupe:   'UNE MARQUE HORIZONS',
+  borne:    ['SECTEUR 4', '', 'EAU', 'POTABLE', 'JUSQU\'AU'],
+  borneJour: '15',
+  aujourdhui: 'AUJOURD\'HUI : 15',
 };
 
 // ── RELEVÉ — mode photo de mountains (minigames/photo.js) ────────────────────
@@ -92,7 +120,7 @@ export const STATION = {
   lobby: {
     lobbyKicker: 'station d\'ensemencement',
     lobbyTitle:  'accès techniciens',
-    lobbyTicker: () => 'Station d\'ensemencement de Madère. En service continu depuis la sécheresse. Merci de ne pas couper le Coeur. Les techniciens lâchent des spores.',
+    lobbyTicker: () => 'Station d\'ensemencement de la montagne. En service continu depuis la sécheresse. Merci de ne pas couper le Coeur. Les techniciens lâchent des spores.',
     freqLabel:   f => `porte ${f}`,
     btnLaunch:   'entrer',
     lobbyHelp:   'entrée entrer · échap retour',
@@ -131,19 +159,19 @@ export const STATION = {
       '…il monte.',
     ],
   },
-  // Pupitre météo au pied de la tour (mountains.js) : verrouillé tant que le Cœur tourne, puis on
-  // y choisit le temps de Madère. weathers : libellé des boutons ; done : dit au choix.
+  // Dock météo (ex-pupitre) au pied de la tour (mountains.js) : verrouillé tant que le Cœur tourne, puis on
+  // y choisit le temps de la montagne. weathers : libellé des boutons ; done : dit au choix.
   pupitre: {
-    name:   'Pupitre météo',
+    name:   'Dock météo',
     locked: ['Un pupitre sous une vitre rayée. L\'écran affiche : ENSEMENCEMENT CONTINU. ORDRE PERMANENT. NE PAS MODIFIER.'],
-    intro:  'L\'écran s\'allume. COMMANDE MANUELLE RÉTABLIE. Quel temps sur Madère ?',
+    intro:  'L\'écran s\'allume. COMMANDE MANUELLE RÉTABLIE. Quel temps sur la montagne ?',
     current: w => `Temps actuel : ${w}`,
     weathers: { soleil: 'Soleil', pluie: 'Pluie', brume: 'Brume', orage: 'Orage' },
     done: {
       soleil: 'Turbine à l\'arrêt. Ciel dégagé.',
-      pluie:  'Ensemencement relancé. Pluie sur Madère.',
+      pluie:  'Ensemencement relancé. Pluie sur la montagne.',
       brume:  'Humidificateurs ouverts. La brume monte.',
-      orage:  'Bobines sous tension. Orage sur Madère.',
+      orage:  'Bobines sous tension. Orage sur la montagne.',
     },
     close: 'Fermer',
   },
@@ -152,7 +180,11 @@ export const STATION = {
 // ── VESTIGES
 export const VESTIGES = {
   l3_monolith: 'SECTEUR 4 — EAU POTABLE JUSQU\'AU 15',
-  l3_sphere:   'Elle voulait qu\'on garde les noyaux.',
+};
+
+// ── BULLE — fin de la cinématique du module optique (minigames/opticModule.js)
+export const TUTORIAL = {
+  photo:  'Touche P pour utiliser le module photo', // fin de la cinématique du module optique (montagne)
 };
 
 // ── SPHÈRE ROUGE

@@ -189,7 +189,7 @@ export const MISSIONS = {
     ],
   },
 
-  // Pluie infinie (30/10) : la station météo de Madère, lancée depuis sa porte (door : absente de
+  // Pluie infinie (30/10) : la station météo de la montagne, lancée depuis sa porte (door : absente de
   // la radio). On monte la tour étage par étage (levels/station.js), deux vagues par étage, vues
   // alternées ; chaque étage présente un élément puis le mélange aux précédents. Techniciens,
   // cousins du mécano ; leurs dangers au sol sont dans hazards.js (lob : boule ou obus en cloche,

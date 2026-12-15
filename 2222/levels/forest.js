@@ -9,7 +9,7 @@ import { setPlayerFrozen } from '../player.js';
 import * as race from '../minigames/race.js';
 import { triggerMonologue, clearAmbientPool } from '../monologue.js';
 import { initSonar, disposeSonar, addSonarTextNodes } from '../minigames/sonar.js';
-import { makeMonolith, makeBuriedSphere, removeVestige, readStele, setSteleHidden } from '../vestiges.js';
+import { makeMonolith, removeVestige, readStele, setSteleHidden } from '../vestiges.js';
 import { makeDirector } from '../director.js';
 import { makeJukebox } from '../jukebox.js';
 import { makeDancer } from '../minigames/dance.js';
@@ -62,7 +62,6 @@ let _director       = null;
 let _jukebox        = null;
 let _dancer         = null;
 let _monolithNPC    = null;
-let _sphereNPC      = null;
 
 // Clairières : les nodes sonar y sont posés (initSonar({ spots })). Tirés au
 // hasard entre ~190 arbres et autant de décors, ils restaient invisibles même
@@ -78,6 +77,7 @@ function _pickClearings() {
   for (let tries = 0; _clearings.length < CLEARING_COUNT && tries < 500; tries++) {
     const x = rr(-60, 60), z = rr(-60, 60);
     if (Math.hypot(x, z) < 16) continue; // spawn, borne et directeur
+    if (Math.hypot(x - MONOLITH_SPOT.x, z - MONOLITH_SPOT.z) < CLEARING_R + MONOLITH_SPOT.r + 4) continue;
     if (_clearings.some(c => Math.hypot(x - c.x, z - c.z) < 24)) continue;
     _clearings.push({ x, z });
     _clearingZones.push(registerExclusionZone(x, z, CLEARING_R));
@@ -110,8 +110,18 @@ function _pickDockSpot() {
 // Le point d'apparition (0, 0) compte comme une clairière : la sonde y tombe du
 // ciel dans la cinématique d'arrivée, il faut voir l'impact.
 const ARRIVAL_R = 8;
+// Stèle : en (22, 15), derrière la caméra d'apparition, elle finissait toujours dans les
+// arbres. Devant à droite de la vue d'arrivée (qui regarde vers -Z), dans une clairière
+// reliée au point d'impact par une allée sans arbres ni décor : on la voit en arrivant.
+const MONOLITH_SPOT = { x: 16, z: -24, r: 4 };
+const ALLEY_HALF_W  = 2;
+function _inAlley(x, z, margin) {
+  const { x: mx, z: mz } = MONOLITH_SPOT, t = Math.max(0, Math.min(1, (x * mx + z * mz) / (mx * mx + mz * mz)));
+  return Math.hypot(x - mx * t, z - mz * t) < ALLEY_HALF_W + margin;
+}
 function _inClearing(x, z, margin = 0) {
   return Math.hypot(x, z) < ARRIVAL_R + margin ||
+         Math.hypot(x - MONOLITH_SPOT.x, z - MONOLITH_SPOT.z) < MONOLITH_SPOT.r + margin || _inAlley(x, z, margin) ||
          (_dockSpot && Math.hypot(x - _dockSpot.x, z - _dockSpot.z) < _dockSpot.r + margin) ||
          _clearings.some(c => Math.hypot(x - c.x, z - c.z) < CLEARING_R + margin);
 }
@@ -339,6 +349,9 @@ export function load(_scene) {
   _pickClearings();
   randStream('dock');
   _pickDockSpot();
+  // Temples, déesse, Directeur, Danseur : pas sur la stèle. Retirée juste avant de la poser,
+  // sinon makeMonolith (_freeNear) la repousserait hors de sa clairière.
+  const unzoneMonolith = registerExclusionZone(MONOLITH_SPOT.x, MONOLITH_SPOT.z, MONOLITH_SPOT.r);
   // Paysage tiré au dock : des tableaux du circuit Forêt, avant les arbres qu'ils remplacent.
   if (_biome !== BIOME_DEFAULT) buildScenery({ H, avoid: _inClearing, dock: _dockSpot, grass: _biome.leaves.grass });
 
@@ -446,7 +459,8 @@ export function load(_scene) {
 
   randStream('vestiges');
   addSonarTextNodes(SONAR_NODES.forest);
-  _monolithNPC = makeMonolith(22, 15, H, VESTIGES.l1_monolith);
+  unzoneMonolith();
+  _monolithNPC = makeMonolith(MONOLITH_SPOT.x, MONOLITH_SPOT.z, H, VESTIGES.l1_monolith);
   // Chaque lecture : flash du passé, une fois la stèle refermée.
   _monolithNPC.customOpen = () => {
     readStele(_monolithNPC);
@@ -456,7 +470,6 @@ export function load(_scene) {
     queueMonolithFlashback({ monolith: _monolithNPC.mesh, setPast: _setPast, trees: _treeObjects });
     setTimeout(closeDialogue, VESTIGES.l1_monolith.length * 38 + 1200);
   };
-  _sphereNPC   = makeBuriedSphere(-18, 28, H, VESTIGES.l1_sphere);
 }
 
 function disposeObject(obj) {
@@ -497,7 +510,6 @@ export function unload(_scene) {
     _goddessNPC = null;
   }
   removeVestige(_monolithNPC); _monolithNPC = null;
-  removeVestige(_sphereNPC);   _sphereNPC   = null;
 
   _treeObjects.length  = 0;
   _ballObjects.length  = 0;

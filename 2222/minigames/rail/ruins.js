@@ -3,18 +3,28 @@
 // murs bas percés), la grande salle sans toit (m.25-28 : hauts fûts, tête colossale couchée), la porte du break
 // (m.29-32 : la lumière derrière, on la passe sur le 1 de m.33, et c'est le récif). Dans le noir, la sonde lance
 // un sonar sur les temps de la liste `sonar` des cues : l'anneau dessine la pierre qu'il touche, et derrière lui une
-// mousse turquoise reste allumée, de plus en plus dense au fil des mesures ; au break, tout est révélé. La Méduse
+// mousse turquoise reste allumée, de plus en plus dense au fil des mesures ; au break, tout est révélé, et la porte est
+// fermée (retour du 09/11 : les anneaux du buildup, « un peu facile, trop basique ») : chaque sonar file droit vers elle
+// en allumant les colonnes rangée après rangée, et en la frappant l'allume un peu plus (des fissures, essayées, n'ont pas
+// plu) ; des rayons sur la dernière mesure, et elle vole en éclats sur le kick de m.33, juste avant qu'on la passe. La Méduse
 // y poursuit la sonde (meduse.js, la poursuite). La pierre est en assises (joints tous les 2,2 u), le sol en dalles,
 // la mousse en pastilles de lichen nettes (planche « La poursuite » du 08/11 : le bruit d'avant faisait flou).
 import * as THREE from 'three';
 import { scene, camera } from '../../world.js';
 
 const PV = 75, PMAX = 150, PW = 2.2, PFADE = 1.1;   // l'anneau : vitesse (u/s), portée (u), épaisseur (u), extinction (s)
+const DOOR_BEAT = 0.12;                              // la porte qui bat sur les sonars du break : extinction (s)
+const RUN_V = 150, RUN_N = 16, RUN_W = 1.6;          // les sonars du break, droit vers la porte : vitesse (u/s), à la fois, épaisseur de la bande
+const SLAB_W = 16, SLAB_H = 30;                      // la porte fermée, qui bouche l'ouverture du mur
+const CH_N = 48, CH_LIFE = 1.6;                      // ses éclats : nombre, durée (s)
+const AFTER_T = 1.1;                                 // la lumière de l'explosion, qui décroît dans le récif : constante de temps (s)
 const FLOOR_H = 5;                                  // le sol, sous le rail
 const NAVE_X = 9.5, STEP = 13;
 
 // Les quatre derniers sonars (centre, temps de départ) ; la mousse : sa densité, et 1 quand tout est révélé.
-const _U = { uPing: { value: [0, 1, 2, 3].map(() => new THREE.Vector4(0, 0, 0, -100)) }, uNow: { value: 0 }, uMoss: { value: 0 }, uMossAll: { value: 0 }, uFloor: { value: 0 } };
+// Les sonars du break : centre de leur front, éclat (0 : éteint), et leur axe (celui de la nef, vers la porte).
+const _U = { uPing: { value: [0, 1, 2, 3].map(() => new THREE.Vector4(0, 0, 0, -100)) }, uNow: { value: 0 }, uMoss: { value: 0 }, uMossAll: { value: 0 }, uFloor: { value: 0 },
+  uRun: { value: Array.from({ length: RUN_N }, () => new THREE.Vector4()) }, uRunDir: { value: new THREE.Vector3(0, 0, 1) } };
 function _reveal(sh) {
   Object.assign(sh.uniforms, _U);
   sh.vertexShader = 'varying vec3 vRP;\n' + sh.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
@@ -24,7 +34,7 @@ function _reveal(sh) {
 	#endif
 	vRP = (modelMatrix * rp).xyz;`);
   sh.fragmentShader = `varying vec3 vRP;
-uniform vec4 uPing[4]; uniform float uNow, uMoss, uMossAll, uFloor;
+uniform vec4 uPing[4]; uniform float uNow, uMoss, uMossAll, uFloor; uniform vec4 uRun[${RUN_N}]; uniform vec3 uRunDir;
 float rh3(vec3 p) { p = fract(mod(p, 289.0) * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
 ` + sh.fragmentShader.replace('#include <fog_fragment>', `
 	vec3 rev = vec3(0.0); float passed = 0.0;
@@ -35,6 +45,11 @@ float rh3(vec3 p) { p = fract(mod(p, 289.0) * 0.1031); p += dot(p, p.zyx + 31.32
 		float fade = exp(-age / ${PFADE}) * (1.0 - smoothstep(${(PMAX * 0.75).toFixed(1)}, ${PMAX.toFixed(1)}, r));
 		rev += vec3(0.62, 0.95, 1.0) * exp(-abs(d - r) / ${PW}) * fade * 1.5;
 		passed = max(passed, smoothstep(r + 3.0, r - 3.0, d));
+	}
+	for (int i = 0; i < ${RUN_N}; i++) {
+		if (uRun[i].w <= 0.0) continue;
+		vec3 o = vRP - uRun[i].xyz; float pd = dot(o, uRunDir);
+		rev += vec3(0.62, 0.95, 1.0) * exp(-abs(pd) / ${RUN_W}) * smoothstep(34.0, 20.0, length(o - pd * uRunDir)) * uRun[i].w * 2.0;
 	}
 	float up = step(uFloor + 1.0, vRP.y);
 	float joint = up * smoothstep(0.45, 0.49, abs(fract(vRP.y / 2.2) - 0.5))
@@ -66,7 +81,8 @@ function _glowTex() {
   return new THREE.CanvasTexture(cv);
 }
 
-// path : le tracé ; at : distances des lieux (d13, d17, d25, d29, d33, head, wreck) et temps (pings, lit, full, door, on).
+// path : le tracé ; at : distances des lieux (d13, d17, d25, d29, d33, head, wreck) et temps (pings, lit, full, door, on ;
+// rush : à partir de là, les sonars filent vers la porte ; rays : les rayons ; burst : elle vole en éclats).
 export function buildRuins(path, at) {
   disposeRuins();
   const floor = path.getAt(at.d17).pos.y - FLOOR_H;
@@ -85,7 +101,8 @@ export function buildRuins(path, at) {
     if (!broken) caps.push(M(d, lat, h, r * 2.6, r * 0.8, r * 2.6));
     return !broken;
   };
-  const door = at.d33 - 1, facade = at.d17 - 8, hall = at.d25 - 24, corr = at.d29 + 10;
+  // La porte est passée juste après le kick de m.33, où elle vole en éclats (le récif ne commence qu'après elle, reef.js).
+  const door = at.d33 + 6, facade = at.d17 - 8, hall = at.d25 - 24, corr = at.d29 + 10;
   // Dehors, devant la façade : quelques fûts, entrevus sur les éclairs des lanternes.
   for (let i = 0; i < 16; i++) column(at.d13 + 90 + rnd() * (facade - at.d13 - 110), (rnd() < 0.5 ? -1 : 1) * (14 + rnd() * 45), 14 + rnd() * 10, 1.1, rnd() < 0.6);
   // La façade : deux grands piliers, des pans de mur de part et d'autre, un fronton cassé.
@@ -175,20 +192,59 @@ export function buildRuins(path, at) {
     return m;
   });
   _objs.push(...shells);
+  // La porte fermée : un battant de pierre dans l'ouverture du mur, que la lumière derrière traverse de plus en plus.
+  const axis = new THREE.Vector3(df.tan.x, 0, df.tan.z).normalize(), yaw = Math.atan2(axis.x, axis.z);
+  _U.uRunDir.value.copy(axis);
+  const slabMat = new THREE.MeshLambertMaterial({ color: 0x5A6482, emissive: 0x9FEFFF, emissiveIntensity: 0 });
+  const slab = new THREE.Mesh(new THREE.PlaneGeometry(SLAB_W, SLAB_H), slabMat);
+  slab.position.set(df.pos.x - axis.x * 2.6, floor + SLAB_H / 2, df.pos.z - axis.z * 2.6);
+  slab.rotation.y = yaw + Math.PI;   // face à la sonde
+  // Les rayons : un cône ouvert, étroit à la porte, qui s'évase vers la sonde, en raies.
+  const RAY_L = 60;
+  const rays = new THREE.Mesh(new THREE.CylinderGeometry(24, 5, RAY_L, 48, 1, true), new THREE.ShaderMaterial({ uniforms: { uK: { value: 0 } },
+    transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `uniform float uK; varying vec2 vUv;
+      void main() {
+        float a = vUv.x * 6.2832, r = pow(abs(sin(a * 7.0 + 1.3)), 14.0) + 0.7 * pow(abs(sin(a * 11.0 + 0.4)), 20.0);
+        gl_FragColor = vec4(vec3(0.62, 0.95, 1.0) * r * pow(1.0 - vUv.y, 1.6) * uK, 1.0);
+      }` }));
+  rays.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), axis.clone().negate());   // le bout large (vUv.y = 1) vers la sonde
+  rays.position.set(df.pos.x - axis.x * (3 + RAY_L / 2), floor + 13, df.pos.z - axis.z * (3 + RAY_L / 2));
+  rays.frustumCulled = false;
+  // Ses éclats, quand elle cède : vers la sonde et en dehors, en tournant.
+  const chunks = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial({ color: 0x5A6482, emissive: 0x2A6A80 }), CH_N);
+  chunks.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  chunks.frustumCulled = false;
+  chunks.visible = false;
+  const right = new THREE.Vector3(-axis.z, 0, axis.x), ch = [];
+  for (let i = 0; i < CH_N; i++) {
+    const x = (rnd() - 0.5) * (SLAB_W - 2), y = 1 + rnd() * (SLAB_H - 2);
+    ch.push({ p: new THREE.Vector3().copy(slab.position).addScaledVector(right, x).setY(floor + y),
+      v: new THREE.Vector3().copy(axis).multiplyScalar(-(18 + rnd() * 30)).addScaledVector(right, x * (1.5 + rnd() * 2)).setY((y - SLAB_H * 0.4) * (0.8 + rnd()) + rnd() * 6),
+      s: new THREE.Vector3(1.2 + rnd() * 2.5, 1.2 + rnd() * 2.5, 0.8 + rnd() * 1.4), r: new THREE.Vector3(rnd() * 6 - 3, rnd() * 6 - 3, rnd() * 6 - 3) });
+  }
+  _objs.push(slab, rays, chunks);
   for (const o of _objs) scene.add(o);
 
-  const pings = at.pings.map(t => ({ t, c: path.getAt(at.distAtT(t)).pos.clone().setY(path.getAt(at.distAtT(t)).pos.y + 1.2) }));
+  const pings = at.pings.filter(t => t < at.rush).map(t => ({ t, c: path.getAt(at.distAtT(t)).pos.clone().setY(path.getAt(at.distAtT(t)).pos.y + 1.2) }));
+  // Les sonars du break : partis de la sonde, ils frappent la porte quand leur front l'atteint.
+  const runs = at.pings.filter(t => t >= at.rush).map(t => { const d = at.distAtT(t); return { t, d, hit: t + (door - 2.6 - d) / RUN_V }; });
   _R = { pings, shells, doorMat, haloMat, tex, doorAt: new THREE.Vector3(df.pos.x, floor + 14, df.pos.z), doorD: door,
-    lit: at.lit, full: at.full, doorT: at.door, on: at.on, now: -1 };
+    lit: at.lit, full: at.full, doorT: at.door, on: at.on, now: -1, path, runs, slab, rays, chunks, ch, raysT: at.rays, burst: at.burst };
 }
 
 // Lumière ambiante en plus (hémisphère), à ajouter après les lumières du ciel (oceanRoute.js, atmosphereOceanRoute).
 export let ruinsLight = 0;
+// La lumière de la porte qui a cédé : 1 à l'explosion, puis elle décroît dans le récif (retour du 09/11 : l'explosion
+// « s'arrête net », sans suite) ; oceanRoute.js en éclaircit l'eau.
+export let ruinsBurst = 0;
 
 export function updateRuins(t, dist) {
   ruinsLight = 0;
   if (!_R) return;
   _R.now = t;
+  ruinsBurst = t >= _R.burst ? Math.exp(-(t - _R.burst) / AFTER_T) : 0;
   const on = t > _R.on[0] && t < _R.on[1];
   for (const o of _objs) o.visible = on;
   if (!on) return;
@@ -205,10 +261,37 @@ export function updateRuins(t, dist) {
   });
   const lit = _smooth(_R.lit[0], _R.lit[1], t), full = _smooth(_R.full[0], _R.full[1], t);
   _U.uNow.value = t; _U.uMoss.value = 0.15 + 0.85 * lit; _U.uMossAll.value = full;
-  // La porte : elle s'efface quand la caméra arrive dessus, et n'existe plus passée.
+  // Les sonars du break : chaque front file vers la porte en allumant les colonnes, et la fissure en la frappant.
+  let n = 0, hits = 0, lastHit = -100;
+  for (const r of _R.runs) {
+    const age = t - r.t;
+    if (age < 0) break;
+    if (t >= r.hit) { hits++; lastHit = r.hit; continue; }
+    if (n >= RUN_N) continue;
+    const g = _R.path.getAt(r.d + RUN_V * age).pos;
+    _U.uRun.value[n++].set(g.x, g.y, g.z, Math.min(1, age * 6));
+  }
+  for (let k = n; k < RUN_N; k++) _U.uRun.value[k].w = 0;
+  const hitK = Math.exp(-(t - lastHit) / DOOR_BEAT), burst = t - _R.burst;
+  const glow = hits / _R.runs.length;
+  _R.slab.material.emissiveIntensity = 0.05 + 0.9 * glow * glow + 0.6 * hitK * (0.3 + glow);
+  _R.slab.visible = burst < 0;
+  _R.rays.material.uniforms.uK.value = _smooth(_R.raysT, _R.burst, t) * (0.5 + 0.5 * hitK) * (burst < 0 ? 1 : Math.max(0, 1 - burst * 3));
+  _R.chunks.visible = burst >= 0 && burst < CH_LIFE;
+  if (_R.chunks.visible) {
+    const k = (1 - Math.exp(-burst * 1.8)) / 1.8;   // freinés par l'eau
+    _R.ch.forEach((c, i) => {
+      _p.copy(c.p).addScaledVector(c.v, k);
+      _R.chunks.setMatrixAt(i, _m.compose(_p, _q.setFromEuler(_e.set(c.r.x * burst, c.r.y * burst, c.r.z * burst)), _s.copy(c.s).multiplyScalar(1 - _smooth(CH_LIFE * 0.6, CH_LIFE, burst))));
+    });
+    _R.chunks.instanceMatrix.needsUpdate = true;
+  }
+  // La lumière de la porte : elle s'efface quand la caméra arrive dessus, et n'existe plus passée. Fermée, elle traverse
+  // la pierre (le halo devant grandit avec elle) ; elle éclate quand la porte cède.
   const door = dist > _R.doorD + 4 ? 0 : _smooth(_R.doorT[0], _R.doorT[1], t) * _smooth(8, 40, camera.position.distanceTo(_R.doorAt));
-  _R.doorMat.opacity = door * 0.6; _R.haloMat.opacity = door * 0.4;
-  ruinsLight = (0.2 * lit + 0.35 * full) * (dist > _R.doorD ? 0 : 1);
+  const boom = burst >= 0 ? Math.exp(-burst / 0.35) : 0;
+  _R.doorMat.opacity = door * (0.45 + 0.55 * Math.max(hitK, boom)); _R.haloMat.opacity = door * (burst < 0 ? 0.1 + 0.5 * glow + 0.4 * hitK : 0.6 + 0.4 * boom);
+  ruinsLight = (0.2 * lit + 0.35 * full + 0.2 * glow + 0.15 * hitK + 0.6 * boom) * (dist > _R.doorD ? 0 : 1);
 }
 
 export function disposeRuins() {
@@ -218,5 +301,5 @@ export function disposeRuins() {
   }
   _objs.length = 0;
   _R?.tex.dispose();
-  _R = null; ruinsLight = 0;
+  _R = null; ruinsLight = ruinsBurst = 0;
 }

@@ -57,7 +57,7 @@ const EVENTS = {
   weatherRainDusk: { ...RAIN_DAYS, from: 0.69, to: 0.73 },
 };
 
-// Niveaux où rain.js peut être piloté par le calendrier — Madère
+// Niveaux où rain.js peut être piloté par le calendrier — Montagne
 // n'en fait partie : sa pluie est permanente, gérée dans son propre
 // load()/unload(), sans lien avec le calendrier ni avec le parapluie magique.
 const WEATHER_LEVELS      = new Set([LV.DESERT, LV.ISLAND]); // soleil mobile — forest suit sa musique, cf getMusicRainTrack
@@ -83,15 +83,15 @@ export function getRainEventForLevel(levelIndex, customMusic = false) {
 const MUSIC_RAIN = { [LV.FOREST]: '/audio/forest-2.mp3' };
 export function getMusicRainTrack(levelIndex) { return MUSIC_RAIN[levelIndex] ?? null; }
 
-// Madère (mountains.js) — jamais pilotée par le calendrier : pluie PERMANENTE jusqu'à ce que
+// Montagne (mountains.js) — jamais pilotée par le calendrier : pluie PERMANENTE jusqu'à ce que
 // la mission Pluie infinie arrête la station météo (RAIN_STOPPED, posé par la cinématique de
 // la première victoire), puis le temps choisi au pupitre de la tour (soleil, pluie, brume, orage).
 export const RAIN_STOPPED = 'station:pluie';
-export function getMadeiraWeather() { return isSonarCollected(RAIN_STOPPED) ? getMeteo() : 'pluie'; }
-export function madeiraRains() { const w = getMadeiraWeather(); return w === 'pluie' || w === 'orage'; }
+export function getMountainWeather() { return isSonarCollected(RAIN_STOPPED) ? getMeteo() : 'pluie'; }
+export function mountainRains() { const w = getMountainWeather(); return w === 'pluie' || w === 'orage'; }
 
 // Le parapluie n'a d'effet que là où il y a une pluie à inverser — un
-// événement calendaire, la pluie musicale de la forêt, ou Madère : il n'est en vente
+// événement calendaire, la pluie musicale de la forêt, ou la montagne : il n'est en vente
 // qu'une fois la station arrêtée (mecano.js), et il y fait revenir la pluie.
 export function isUmbrellaEligible(levelIndex) {
   return getRainEventForLevel(levelIndex) !== null || getMusicRainTrack(levelIndex) !== null

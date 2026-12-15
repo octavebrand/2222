@@ -1,4 +1,5 @@
 import { scene, H, BOUND, setWireframe, setCurrentAtmosphere, clearStairColliders, seedRandom, setSpawnClear } from './world.js';
+import { placeCreature, disposeCreature } from './mignon.js';
 import { npcs, setLevelCallbacks, closeDialogue } from './npc.js';
 import { clearColliders } from './collision.js';
 import { upgrades } from './idle.js';
@@ -32,6 +33,7 @@ export const CUE_MODULES = import.meta.glob('./audio/cues/*.js');
 import * as runner        from './minigames/runner/index.js';
 import * as rail          from './minigames/rail/index.js';
 import { exitPhotoMode } from './minigames/photo.js';
+import { beginLoadingScreen, endLoadingScreen } from './loadingScreen.js';
 
 export let activeHeightFn = H;
 function setHeightFn(fn) { activeHeightFn = fn ?? H; }
@@ -177,10 +179,12 @@ export async function loadLevel(index) {
     audioManager.fadeOut(0.65);
     fadeIn();
     await wait(650);
+    beginLoadingScreen();
 
     exitPhotoMode(); // vue FPS forcée : le runner et les autres caméras ne doivent pas en hériter
     if (currentModule) {
       if (STORY_ORDER.includes(currentLevel)) _lastMainLevel = currentLevel;
+      disposeCreature();
       currentModule.unload(scene);
       npcs.length = 0;
       clearStairColliders();
@@ -200,7 +204,10 @@ export async function loadLevel(index) {
     const sp = currentModule.spawnPoint ?? { x: 0, z: 0 };
     setSpawnClear(sp.x, sp.z, currentModule.spawnClearRadius ?? 0);
     seedRandom(getLevelSeed(index));
-    try { currentModule.load(scene); } finally { seedRandom(null); }
+    try {
+      currentModule.load(scene);
+      placeCreature(index, activeHeightFn, sp, currentModule.creatureMinY);
+    } finally { seedRandom(null); }
     applyAtmosphere(currentModule.atmosphere);
     if (upgrades.wireframe === 2) setWireframe(true);
     setPortalsVisible(index !== LV.RUNNER && index !== LV.CAVE && index !== LV.ANTENNA && index !== LV.RESTAURANT && index !== LV.ARENA && index !== LV.GLACIER && index !== LV.DUNGEON && index !== LV.STATION);
@@ -217,6 +224,7 @@ export async function loadLevel(index) {
   } catch (e) {
     console.error(e); // niveau dégradé plutôt qu'écran noir définitif
   } finally {
+    await endLoadingScreen();
     fadeOut();
     _loading = false;
   }

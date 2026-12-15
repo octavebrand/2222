@@ -42,7 +42,7 @@ import { ISLAND_SHOOTER as T } from '../../dialogues.js';
 import { buildUnits, disposeUnits, drawMerc, hideMerc, drawBoat, hideBoat, drawItem, hideItem, colorItem,
          drawRing, hideRing, drawAura, hideAura, drawLane, hideLane, RING_N, AURA_N, LANE_N, flushUnits, TORSO_Y, TIKI_HEAD_Y,
          setBrightGround as brightUnits } from './units.js';
-import { MISSIONS, MISSION_IDS } from './missions.js';
+import { MISSIONS, MISSION_IDS, RADIO_IDS } from './missions.js';
 import { initLoot, dropLoot, lootTargets, updateLoot, disposeLoot, lootPicked, lootSummary } from './loot.js';
 import { initHazards, disposeHazards, clearHazards, updateHazards, lob, zap, addFog, inFog } from './hazards.js';
 import { G, rr, landSpot, tally } from './state.js';
@@ -64,7 +64,6 @@ const HP_MAX        = 3;     // au départ ; le Cœur de bois en ajoute
 // figé jusqu'au choix.
 const OFFER_DELAY   = 2.4;
 const VIAL_P        = 0.08;  // chance qu'un ennemi abattu lâche une fiole (missions à objets ; 5 % jusqu'au 25/10)
-const MAGNET_R      = 15;    // Aimant : les ravitaillements viennent au joueur dans ce rayon
 // Évolution, façon Rez : tous les EVO_KILLS abattus sans perdre de cœur rouge, la forme monte
 // d'un cran (jusqu'à EVO_MAX : dégâts +15 % et verrouillage 10 % plus rapide par cran, réticule
 // d'une autre couleur ; plus de verrou en plus depuis le 21/10, les verrous viennent des objets).
@@ -183,7 +182,8 @@ const JELLY_SLOW = 0.5;   // Méduse
 
 let _on = false, _phase = 'off';   // 'play' | 'dying' | 'end'
 let _mission = 1, _M = null, _K = null, _TM = null, _total = 9;
-// Persisté (saveManager) : la première mission jouée, la radio ouvre le lobby à la place du dialogue.
+// Persisté (saveManager) : la première mission de la radio jouée, la radio ouvre le lobby à la place
+// du dialogue. Pluie infinie (mission 7, porte de la station) ne compte pas : la montagne vient avant l'île.
 let _played = false;
 const _records = {};   // id de mission → { pts, analyz, shot, support, won }
 let _onClose = null;
@@ -470,7 +470,7 @@ function _release() { releaseFire(_now); orbFire(); }
 function _onLockChange() {
   if (_top || offerActive()) return;   // l'offrande rend la souris pour cliquer une carte
   if (_isLocked()) { _lockedOnce = true; _setPaused(false); return; }
-  if (_phase === 'play' && _lockedOnce) _setPaused(true);
+  if (_phase === 'play' && _lockedOnce && !G.cinema) _setPaused(true);   // Échap passe une bobine de la station sans mettre en pause
 }
 
 function _resume() {
@@ -821,7 +821,7 @@ function _updateBoats(dt, p) {
       b.d -= Math.min(left, BOAT_SPEED * Math.min(1, 0.25 + left / 12) * dt);
       if (_phase === 'play' && (b.fireT -= dt) <= 0) {
         b.fireT = rr(...BOAT_FIRE);
-        if (b.pos.distanceTo(p) < BOAT_GUN_R) fireBolt(_muzzle.set(b.pos.x, b.pos.y + 0.6, b.pos.z), p, _vel, BOAT_COL, null, false, 19);
+        if (b.pos.distanceTo(p) < BOAT_GUN_R && !b.doomed) fireBolt(_muzzle.set(b.pos.x, b.pos.y + 0.6, b.pos.z), p, _vel, BOAT_COL, null, false, 19);
       }
       if (left < 0.05) {
         b.state = 'wait'; b.wait = 1.4; b.alive = false;
@@ -1158,7 +1158,8 @@ function _updateMercs(dt, p) {
 
     // Une boule ou une charge se saute.
     const leapt = airborne && (m.rollS === 'roll' || m.ram > 0);
-    if (_phase === 'play' && _inv <= 0 && !m.hidden && !fly && m.jump <= 0 && !leapt && d < CONTACT_R + 0.4 * K.scale) _hurt();
+    // Condamné (combat.js : la salve lâchée l'abattra) : plus de contact qui blesse.
+    if (_phase === 'play' && _inv <= 0 && !m.hidden && !m.doomed && !fly && m.jump <= 0 && !leapt && d < CONTACT_R + 0.4 * K.scale) _hurt();
   }
   // Séparation : un groupe serré se verrouillerait d'un coup et se lit mal.
   for (let i = 0; i < _mercs.length; i++) {
@@ -1219,7 +1220,7 @@ function _landing(m, p) {
 }
 
 function _mercFire(m, p) {
-  if (_phase !== 'play') return;
+  if (_phase !== 'play' || m.doomed) return;
   const s = m.K.scale;
   if (m.K.ability === 'lob') {
     _muzzle.set(m.pos.x + Math.sin(m.yaw) * 0.9 * s, m.pos.y + 0.2 * s, m.pos.z + Math.cos(m.yaw) * 0.9 * s);
@@ -1464,8 +1465,7 @@ export function updateIslandShooter(dt) {
 }
 
 function _updateItems(dt) {
-  const magnet = ownedItems().includes('magnet');
-  updateLoot(dt, _t, _phase === 'play' ? getPlayer().position : null, magnet);
+  updateLoot(dt, _t);
   for (let i = _items.length - 1; i >= 0; i--) {
     const it = _items[i];
     it.life -= dt;
@@ -1475,12 +1475,6 @@ function _updateItems(dt) {
       continue;
     }
     it.pos.y = it.baseY + Math.sin(_t * 2 + it.slot) * 0.25;
-    // Aimant : le ravitaillement vient au joueur, et se ramasse en arrivant.
-    if (magnet && _phase === 'play') {
-      const p = getPlayer().position, d = Math.hypot(p.x - it.pos.x, p.z - it.pos.z);
-      if (d < 1.2) { it.alive = false; it.onKill(); continue; }
-      if (d < MAGNET_R) { const k = Math.min(1, dt * 3); it.pos.x += (p.x - it.pos.x) * k; it.pos.z += (p.z - it.pos.z) * k; it.baseY += (p.y + 1 - it.baseY) * k; }
-    }
     // Clignote les 3 dernières secondes.
     drawItem(it.slot, it.pos, _t, it.life > 3 || Math.floor(it.life * 6) % 2 === 0);
   }
@@ -1627,7 +1621,7 @@ function _finish(outcome) {
     _runGain += gain;
   }
   disposeHud();
-  _played = true;
+  if (RADIO_IDS.includes(_mission)) _played = true;
   const pct = (a, b) => b ? a / b : 0;
   const won = outcome === 'won';
   const stats = { pts, analyz: pct(_wavesCleared, _total), shot: pct(G.killed, G.spawned), support: pct(_taken, _dropped), won };

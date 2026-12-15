@@ -1,6 +1,6 @@
-// Première victoire de Pluie infinie (mission 7, station de Madère) : de retour devant la porte, la
+// Première victoire de Pluie infinie (mission 7, station de la montagne) : de retour devant la porte, la
 // caméra prend du recul sur la tour ; les nuages accrochés à son sommet s'écartent, la turbine
-// ralentit, la pluie s'amenuise puis s'arrête, et Madère est au soleil pour la première fois
+// ralentit, la pluie s'amenuise puis s'arrête, et la montagne est au soleil pour la première fois
 // (board de la station). onClear : la pluie s'arrête pour de bon (drapeau sauvegardé, mountains.js),
 // appelé quand les nuages ont fini de s'ouvrir, ou à l'abandon de la cinématique.
 import * as THREE from 'three';

@@ -51,10 +51,25 @@ export const PALETTES = {
   crepuscule: { a: 0xB48CFF, b: 0x7CFFE0, fog: 0x0A1530, near: 5,  far: 95,  light: 0.2,  foes: [0xB48CFF, 0x5EE6F0, 0xFF8FC8] },
   fosse:      { a: 0x6A8AB0, b: 0x9FB8D8, fog: 0x010408, near: 4,  far: 70,  light: 0.04 },
   lueur:      { a: 0xFF8FC8, b: 0xFFD6E6, fog: 0x10040C, near: 6,  far: 260, light: 0.06 },
-  meduse:     { a: 0xFF8FC8, b: 0x7CFFE0, fog: 0x12061A, near: 10, far: 300, light: 0.1,  foes: [0xFF8FC8, 0xC8A0FF, 0x7FE8FF] },
+  meduse:     { a: 0xFF8FC8, b: 0x7CFFE0, fog: 0x04030C, near: 6,  far: 170, light: 0.05 },   // le noir : elle seule l'éclaire (meduse.js, oceanRoute.js)
   remontee:   { a: 0x7CFFE0, b: 0xFF8FC8, fog: 0x0B2A44, sky: 0x1E5A80, near: 10, far: 150, light: 0.35 },
   clair:      { a: 0xDFFBFF, b: 0xFFFFFF, fog: 0x1E86A8, sky: 0x8FE0F0, near: 14, far: 170, light: 0.85 },
   surface:    { a: 0xFFFFFF, b: 0xFFF4C8, fog: 0x3AA8C4, sky: 0xB8F0F6, near: 14, far: 190, light: 1 },
+  // Espace (spaceRoute.js) : a, b = les deux couleurs des ondes ; le ciel en quatre couleurs, de l'horizon au zénith :
+  // fog, grid, tint, sky (le sol des ondes = sky assombri). foes = couleurs des navettes.
+  hzCrepuscule: { a: 0x8A6CFF, b: 0x3A7BD5, fog: 0xB0587A, grid: 0x5A2A6A, tint: 0x2A1450, sky: 0x0D0820, near: 60, far: 420, foes: [0xFF4FB8, 0x3FE6FF, 0xFFE9A8] },   // l'intro avant la première bouffée d'aigus (m.1-4) : le couchant s'allume à m.5
+  hzCouchant: { a: 0xFF4FB8, b: 0x3FE6FF, fog: 0xFFA85C, grid: 0xE2457A, tint: 0x6B1F7A, sky: 0x1B0B3A, near: 60, far: 420, foes: [0xFF4FB8, 0x3FE6FF, 0xFFE9A8] },
+  hzWarp:     { a: 0x8A7CFF, b: 0xFF4FB8, fog: 0x2A1050, grid: 0x1A0838, tint: 0x0E0420, sky: 0x05020C, near: 60, far: 420 },
+  hzOrbites:  { a: 0xFFC857, b: 0xFF4FB8, fog: 0x2A0F4A, grid: 0x170830, tint: 0x0B0420, sky: 0x04020A, near: 60, far: 420, foes: [0xFFC857, 0xFF4FB8, 0x3FE6FF] },   // l'espace, entre les voisines (orbits.js)
+  hzCourant:  { a: 0x3FE6FF, b: 0xFF4FB8, fog: 0x16123E, grid: 0x0C0A2A, tint: 0x060518, sky: 0x020208, near: 60, far: 420, foes: [0x3FE6FF, 0xFF4FB8, 0xFFE9A8] },
+  hzSoleil:   { a: 0xFF4FB8, b: 0xFFC857, fog: 0xFF7A4A, grid: 0xD2306A, tint: 0x5A1260, sky: 0x16061F, near: 60, far: 420, foes: [0xFFC857, 0xFF4FB8, 0xFFE9A8] },
+  hzLaser:    { a: 0x4BFF7A, b: 0x3FE6FF, fog: 0x2A0F40, grid: 0x14082A, tint: 0x0A0414, sky: 0x05020A, near: 60, far: 420, foes: [0x4BFF7A, 0x3FE6FF, 0xFF4FB8] },
+  hzStation:  { a: 0x3FE6FF, b: 0xB48CFF, fog: 0x120A2A, grid: 0x0A0618, tint: 0x05030F, sky: 0x020108, near: 60, far: 420, foes: [0x3FE6FF, 0xB48CFF, 0xFFC857] },   // le noir de l'espace (station.js)
+  hzEclipse:  { a: 0x5A2A7A, b: 0x3A2A6A, fog: 0x4A2A7A, grid: 0x1C0D44, tint: 0x0C0726, sky: 0x04020B, near: 60, far: 420 },
+  hzEclipseLoin: { a: 0x5A2A7A, b: 0x3A2A6A, fog: 0x4A2A7A, grid: 0x1C0D44, tint: 0x0C0726, sky: 0x04020B, near: 260, far: 1150 },   // la même, brouillard au loin : les affiches éteintes vues par la lune qui s'ouvre (m.114)
+  hzAffiches: { a: 0xFF4FB8, b: 0x3FE6FF, fog: 0x2A0F3A, grid: 0x1A0838, tint: 0x0E0420, sky: 0x05020C, near: 260, far: 1150, foes: [0xFF4FB8, 0x3FE6FF, 0xFFC857] },   // la pub HORIZONS, puis l'espace (affiches.js : son sol, son ciel)
+  hzChrome:   { a: 0xD67AC8, b: 0xFFC4DE, fog: 0xFFC4DE, grid: 0xD67AC8, tint: 0x4A2E92, sky: 0x0B0A2E, near: 60, far: 420, foes: [0xFFC4DE, 0xD67AC8, 0x3FE6FF] },
+  hzAube:     { a: 0x3FE6C8, b: 0xFF4FB8, fog: 0xFFF0D8, grid: 0xFFB8C8, tint: 0x7EC8F2, sky: 0x2A3A7A, near: 60, far: 420, foes: [0x3FE6C8, 0xFF4FB8, 0xFFC857] },
 };
 const COLS = ['a', 'b', 'grid', 'fog', 'tint', 'sky'];
 const NUMS = ['near', 'far', 'dens', 'bands', 'light', 'day', 'tintK', 'skyK'];

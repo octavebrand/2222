@@ -1,4 +1,4 @@
-// Cinématique d'éveil du module optique (island, première venue) : la sonde se
+// Cinématique d'éveil du module optique (montagne, première venue) : la sonde se
 // découvre une fonction qu'elle ignorait. Un anneau s'allume autour d'elle, un
 // objectif holographique (anneaux, arcs, pupille) s'ouvre face à la caméra,
 // pivote vers le paysage, balaie le sol (ondes de scan), déclenche (flash), puis

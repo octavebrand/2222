@@ -19,10 +19,10 @@ export const RELEVE_UI = {
     altitude:   pct => `altitude ${pct} %`,
     albumTitle: 'Clichés',
     albumEmpty: 'Aucun cliché.',
-    sheetTitle: 'TRANSMISSION VISUELLE',
-    send:       'Transmettre',
-    gaugeFull:  'Mémoire de collecte saturée. Cliché non archivé. Transmettre les données à l\'antenne.',
-    unlocked:   'Relevé transmis. Je garde l\'objectif. Touche P, où que je sois.',
+    sheetTitle: 'RELEVÉ COMPLET',
+    send:       'Archiver',
+    done:       'Relevé archivé. Mémoire pleine : transmettre à l\'antenne.',
+    unlocked:   'Relevé archivé. Mémoire pleine : transmettre à l\'antenne. Je garde l\'objectif. Touche P, où que je sois.',
 };
 
 // ── CINÉMATIQUES — bulles et textes des cinématiques scénarisées (cinematics/) ─
@@ -83,11 +83,11 @@ export const MISC = {
 export const RACE_LOBBY = {
   lines: {
     0: 'Le Neon, c\'est un ovale et de la vitesse pure. Frôle les blocs, enchaîne les combos.',
-    1: 'Plus de volant : la piste te porte à travers la jungle, jusqu\'à la fleur. Verrouille, relâche, suis le morceau.',
-    2: 'On plonge : la piste t\'emmène du noir jusqu\'au fond de la fosse. Verrouille, relâche, suis le morceau.',
+    1: 'Jungle fever, to the flower.',
+    2: 'Une plongée dans les abysses ?',
     3: 'Le vent te poussera, les dunes te lanceront. Au premier drop, le ciel se remplit.',
     4: 'Deux tours de col sous la pluie. La montée coûte, la descente rend.',
-    5: 'Pas de volant ici : la piste te porte. Verrouille, relâche, laisse le morceau faire le reste.',
+    5: 'Atomic circuit',
     6: 'Les plages, le ponton, puis on plonge sous le lagon. La descente lance, la remontée se mérite.',
   },
   locked: 'Pas encore. Ce circuit t\'attend ailleurs.',
@@ -128,10 +128,10 @@ export const RAIL = {
   shieldNext:  (n, max) => `◇ BOUCLIER ${n}/${max}`,
   dodge:       'ESQUIVE',
   rings:       'ANNEAUX · PASSE PAR LES TROUS',   // attaque de la fleur géante (rail/fleur.js)
-  filaments:   'FILAMENTS · PASSE PAR LES TROUS', // rideaux de la Méduse (rail/meduse.js)
   pauseTitle:  'pause',
   btnResume:   'reprendre',
   btnQuit:     'quitter la course',
+  shotSound:   s => `son du tir : ${s === 'classic' ? 'classique' : 'horizons'}`,   // bascule du menu pause (audio/sfx.js)
   result: {
     done:      'F I N   D U   M O R C E A U',
     defeat:    'D É T R U I T',
@@ -198,10 +198,11 @@ export const LOOKS = {
     trail: 'Ce que la sonde laisse derrière elle en courant. À porter depuis le menu Tab, onglet Sonde.',
     core:  'La couleur de sa lumière intérieure. À porter depuis le menu Tab, onglet Sonde.',
   },
+  freed: 'Nouvelle traînée : les Créatures. Menu Tab, onglet Sonde.', // PLACEHOLDER — à la libération (space.js)
   names: {
     paint: { ivoire: 'Ivoire', pois: 'Pois', rayures: 'Rayures sucre d\'orge', sunset: 'Coucher de soleil', nuit: 'Nuit',
              or: 'Or', nacre: 'Nacrée', pixel: 'Pixel', lave: 'Lave', galaxie: 'Galaxie', irise: 'Irisée' },
-    trail: { aucune: 'Aucune', petales: 'Pétales', bulles: 'Bulles', etincelles: 'Étincelles', pixels: 'Pixels', spores: 'Spores' },
+    trail: { aucune: 'Aucune', petales: 'Pétales', bulles: 'Bulles', etincelles: 'Étincelles', pixels: 'Pixels', spores: 'Spores', mignons: 'Créatures' },
     core:  { blanc: 'Blanc', turquoise: 'Turquoise', rose: 'Rose', ambre: 'Ambre', violet: 'Violet spirale' },
   },
 };
@@ -209,7 +210,7 @@ export const LOOKS = {
 // ── WALKMAN — onglet du menu Tab (walkman.js) ─────────────────────────────────
 // PLACEHOLDER. Les circuits gardent leur nom du lobby des courses (circuits.js).
 export const WALKMAN = {
-  places:    { forest: 'Forêt', ocean: 'Océan', island: 'Île', mountains: 'Madère', space: 'Espace', desert: 'Désert', city: 'Ville' },
+  places:    { forest: 'Forêt', ocean: 'Océan', island: 'Île', mountains: 'Montagne', space: 'Planétarium', desert: 'Désert', city: 'Ville' },
   now:       name => `En lecture · ${name}`,
   idle:      'La musique du lieu',
   listen:    'écouter',
@@ -227,7 +228,7 @@ export const MECANO = {
   title: 'Mécano',
   tabs:  { modules: 'Modules', outils: 'Outils', cosmetiques: 'Cosmétiques' },
   items: {
-    jump:      { name: 'Jump module',     fx: 'Des sauts en plus, en l\'air.' },
+    jump:      { name: 'Jump module',     fx: 'Des sauts en plus' },
     speed:     { name: 'Speed module',    fx: 'Course plus rapide, dash qui recharge plus vite.' },
     glide:     { name: 'Planeur',         fx: 'Planer en maintenant le saut.' },
     glidePlus: { name: 'Planeur +',       fx: 'En planant, reprendre de l\'altitude pendant deux secondes.' },
@@ -264,7 +265,29 @@ export const MECANO = {
   lines: [
     'Qu\'est-ce que je te monte aujourd\'hui ?',
     'Apporte-moi des matériaux, je fais le reste.',
-    'Jardin, Observatoire, mini-jeux : tout finit ici, sur mon comptoir.',
     'Une sonde bien équipée, c\'est une sonde qui revient.',
   ],
+};
+
+// ── CHARGEMENT — phrases sur la spirale pendant qu'un niveau charge (loadingScreen.js)
+// PLACEHOLDER — tirées au hasard dans les deux listes, une toutes les quelques secondes.
+export const LOADING = {
+  lore: [
+    'Softbody. Anybody.',
+    'Helice protocol. The signal future.',
+    'La nature a repris ses droits a une vitesse folle.',
+    'Quelque part, helice est seule depuis des millénaires.',
+    'Ils ont prévu de revenir.',
+  ],
+  tips: [
+    'Tab : la sonde, l\'inventaire et le Walkman.',
+    'Le mécano transforme les matériaux en modules.',
+    'En course, Maj fait un looping.',
+    'Au dock : une autre musique pour le niveau, parfois un autre paysage.',
+  ],
+};
+
+// ── NOMS DES PNJ — ceux qui ne sont pas en dur dans leur niveau (assemblés avec ceux des niveaux)
+export const NAMES = {
+  creature: 'Créature', // PLACEHOLDER — une créature libérée, installée dans chaque niveau (mignon.js)
 };

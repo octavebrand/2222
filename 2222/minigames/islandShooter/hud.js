@@ -147,7 +147,7 @@ export function itemIcon(icon, col, size = 22) {
     case 'bolt':    return s(`<polygon points="13,2 5,14 11,14 9,22 19,9 13,9"/>`);
     case 'scope':   return s(`<rect x="2" y="9" width="16" height="6" rx="2"/><circle cx="20" cy="12" r="3" fill="none" stroke="#fff" stroke-width="1.5"/>`);
     case 'drop':    return s(`<path d="M12 2C8 9 6 12 6 15a6 6 0 0 0 12 0c0-3-2-6-6-13Z"/>`);
-    case 'magnet':  return s(`<path d="M5 3v9a7 7 0 0 0 14 0V3" fill="none" stroke-width="4"/><rect x="3" y="2" width="4" height="4" fill="#FF3355"/><rect x="17" y="2" width="4" height="4" fill="#FF3355"/>`);
+    case 'top':     return s(`<rect x="11" y="2" width="2" height="5"/><ellipse cx="12" cy="9" rx="9" ry="3"/><polygon points="3,9 21,9 12,22"/>`);
     case 'pearl':   return s(`<circle cx="12" cy="12" r="8"/><circle cx="9" cy="9" r="2.5" fill="#fff" opacity=".7"/>`);
     case 'vial':    return s(`<rect x="10" y="2" width="4" height="7"/><circle cx="12" cy="15" r="7"/>`);
     case 'orb':     return s(`<circle cx="12" cy="12" r="6"/><ellipse cx="12" cy="12" rx="10" ry="4" fill="none" stroke="#fff" stroke-width="1.5" transform="rotate(-25 12 12)"/>`);
@@ -158,7 +158,7 @@ export function itemIcon(icon, col, size = 22) {
     case 'fist':    return s(`<rect x="4" y="6" width="16" height="13" rx="3"/><rect x="8" y="3" width="4" height="4" fill="#fff"/>`);
     case 'spiral':  return s(`<path d="M12 12m-2 0a2 2 0 1 1 4 0a4 4 0 1 1 -8 0a6 6 0 1 1 12 0a8 8 0 1 1 -16 0" fill="none" stroke-width="2"/>`);
     case 'flower':  return s(`<circle cx="12" cy="5" r="4"/><circle cx="19" cy="11" r="4"/><circle cx="16" cy="19" r="4"/><circle cx="8" cy="19" r="4"/><circle cx="5" cy="11" r="4"/><circle cx="12" cy="12" r="3" fill="#FFE14D"/>`);
-    case 'spring':  return s(`<path d="M5 6h14M5 12h14M5 18h14" fill="none" stroke-width="3"/>`);
+    case 'snow':    return s(`<circle cx="12" cy="13" r="8"/><circle cx="9" cy="10" r="2.5" fill="#fff"/>`);
     case 'drum':    return s(`<ellipse cx="12" cy="8" rx="9" ry="3.5"/><rect x="3" y="8" width="18" height="9"/><ellipse cx="12" cy="17" rx="9" ry="3.5"/>`);
     case 'stone':   return s(`<polygon points="12,3 20,8 19,18 9,21 4,13"/>`);
     default:        return s(`<polygon points="12,2 21,9 17,21 7,21 3,9"/>`);

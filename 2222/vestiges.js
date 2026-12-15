@@ -185,55 +185,6 @@ export function updateVestiges(dt, playerPos) {
   }
 }
 
-// ── CAPSULE — sphère dans un disque ──────────────────────────────────────────
-export function makeBuriedSphere(x, z, heightFn, text) {
-  [x, z] = _freeNear(x, z, 3);
-  const g = new THREE.Group();
-
-  // Disque (torus) bleu — légèrement incliné, posé au sol
-  const discMat = new THREE.MeshPhongMaterial({
-    color: 0x2A559E,
-    emissive: 0x060E22,
-    emissiveIntensity: 0.3,
-    flatShading: true,
-    shininess: 12,
-  });
-  const disc = new THREE.Mesh(new THREE.TorusGeometry(0.88, 0.15, 18, 48), discMat);
-  // TorusGeometry est dans le plan XY par défaut — on le couche à l'horizontal
-  disc.rotation.x = Math.PI * 0.5 + (rand() - 0.5) * 0.22;
-  disc.rotation.z = (rand() - 0.5) * 0.18;
-  g.add(disc);
-
-  // Sphère jaune — posée dans l'anneau, centre légèrement au-dessus du plan du disque
-  const sphereMat = new THREE.MeshPhongMaterial({
-    color: 0xD4A824,
-    emissive: 0x1E0E00,
-    emissiveIntensity: 0.3,
-    flatShading: true,
-    shininess: 10,
-  });
-  const sphere = new THREE.Mesh(new THREE.SphereGeometry(0.52, 28, 20), sphereMat);
-  sphere.position.y = 0.08;
-  g.add(sphere);
-
-  // Lueur ambre au-dessus — repérable de loin
-  const glow = new THREE.PointLight(0xCC9922, 0.55, 11);
-  glow.position.y = 1.1;
-  g.add(glow);
-
-  g.position.set(x, _maxH(heightFn, x, z) + 0.12, z);
-  scene.add(g);
-
-  const npc = {
-    mesh: g, name: 'capsule antique', lines: [text], lineIndex: 0,
-    type: 'immobile', visible: true, hitR: 0.9,
-    gameModule: null, raceState: null, fogState: null, pacteState: null,
-  };
-  npc.onDialogueEnd = () => {};
-  npcs.push(npc);
-  return npc;
-}
-
 // ── CLEANUP ───────────────────────────────────────────────────────────────────
 export function removeVestige(npc) {
   if (!npc) return;

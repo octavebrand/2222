@@ -11,15 +11,19 @@
 //   onKill  — appelé quand elle est abattue (alive est déjà à false)
 //   immune  — vrai le temps d'un bouclier : verrouillable, mais les missiles ricochent
 //   weak    — dégâts multipliés (un ennemi sonné du glacier encaisse ×2)
+//   doomed  — posé par le combat : les missiles en vol vers elle suffisent à l'abattre. L'hôte ne la laisse plus
+//             blesser le joueur (ni contact, ni tir, ni son tir verrouillé qui arrive) : relâcher le verrou suffit,
+//             même si le missile n'est pas encore arrivé à l'écran (retour du 19/11, règle des circuits et de l'île).
 //
 // Pas de jugement du relâché sur le temps : on l'oubliait en pleine course et
 // ça n'apportait pas de fun (retour du 14/10). Comme dans Rez, c'est le jeu qui
 // cale la musique : les impacts tombent sur les doubles-croches quoi qu'il arrive
 // — si le morceau a une grille (bpmBeats) ; sinon ils s'égrènent à intervalle fixe.
-import { playTone } from '../../audio/sfx.js';
+import { playTone, playPluck, getShotSound, melodyFreq } from '../../audio/sfx.js';
+import * as THREE from 'three';
 import { cueManager } from '../../audio/CueManager.js';
-import { initShots, disposeShots, fireVolley, updateMissiles, updateBolts, burst, updateSparks, enemyBolts, blastBolts, setMissileMods } from './shots.js';
-import { initLockon, disposeLockon, startLock, releaseLock, clearLocks, updateLockon, popScore, flashJudge, setSuperReady, setLockMods, lockMax, lockCap, LOCK_MAX } from './lockon.js';
+import { initShots, disposeShots, fireVolley, updateMissiles, updateBolts, burst, updateSparks, enemyBolts, blastBolts, setMissileMods, setFlatMissiles } from './shots.js';
+import { initLockon, disposeLockon, startLock, releaseLock, clearLocks, updateLockon, popScore, flashJudge, setSuperReady, setLockMods, lockMax, lockCap, LOCK_MAX, sparkAt, lockMelody } from './lockon.js';
 
 export { enemyBolts, LOCK_MAX };
 
@@ -30,7 +34,7 @@ const SUPER_KILLS  = 30;     // kills pour remplir la surcharge ; le relâché s
 const SUPER_RANGE  = 160;
 const SUPER_MAX    = 24;
 export const SHIELD_KILLS = 20;   // kills pour un bouclier (10 était trop généreux)
-const SCALE        = [0, 3, 5, 7, 10, 12, 15, 17];   // demi-tons, pentatonique mineure : une note par impact
+const SCALE        = [0, 3, 5, 7, 10, 12, 15, 17];   // demi-tons, pentatonique mineure : une note par impact (son classique)
 const FREE_STEP    = 0.09;   // écart entre impacts quand le morceau n'a pas de grille (tempo changeant)
 const CHAIN_R      = 18;     // ricochet : portée du missile relancé depuis un ennemi abattu
 const MODS0 = { dmg: 1, mul: 1, splash: 0, splashP: 1, splashMul: 0, chainP: 0, step: 1, radius: 1, extra: 0, range: 1,
@@ -39,6 +43,7 @@ const MODS0 = { dmg: 1, mul: 1, splash: 0, splashP: 1, splashMul: 0, chainP: 0, 
 
 let _o = {};
 let _s = null;
+const _pv = new THREE.Vector3();
 let _origin = null, _yaw = 0, _camera = null, _targets = [], _now = 0, _reticle = null;
 // Objets du mode de tir de l'île (islandShooter/items.js). Par défaut, aucun effet.
 //   dmg      — coque retirée par impact (fractionnaire) ; mul — multiplicateur en plus (Œil du cyclope ×5)
@@ -86,6 +91,8 @@ const _hex = c => '#' + (c ?? 0xFFFFFF).toString(16).padStart(6, '0');
 // opts.onFullSalvo — à chaque salve pleine (le public de l'arène applaudit)
 // opts.lock     — réglages de base du verrouillage (lockon.js : max, step, radius, perTarget, waitImpact)
 // opts.shieldKills — kills pour un bouclier (SHIELD_KILLS par défaut)
+// opts.feel     — 'horizons' : le visuel de la planche « Circuit Horizons » (traînées 2D, éclats en traits, viseur à coins ;
+//                 lockon.js), pour les circuits ; le son se choisit à part (audio/sfx.js, getShotSound)
 // opts.fullMin  — verrous au moins pour qu'une salve compte comme pleine : à 2 verrous, chaque
 //                 salve était pleine et la chaîne ne voulait plus rien dire (mode de tir de l'île)
 export function initCombat(opts = {}) {
@@ -95,7 +102,8 @@ export function initCombat(opts = {}) {
   _s = { points: 0, chain: 1, bestChain: 1, super: 0, supers: 0, fullSalvos: 0, bestSalvo: 0,
          kills: { drone: 0, opp: 0, bolt: 0 }, shieldKills: 0, shield: 0, over: 0 };   // shield : boucliers en stock
   initShots();
-  initLockon(opts.lockRange, opts.lock);
+  setFlatMissiles(_o.feel === 'horizons');
+  initLockon(opts.lockRange, opts.lock, _o.feel, _o.root);
 }
 
 export function combatStats() { return _s; }
@@ -124,14 +132,18 @@ export function releaseFire(now) {
       _o.onFullSalvo?.();
       flashJudge(`SALVE PLEINE · ×${_s.chain}`, '#FFE14D');
     }
-    playTone(1600, { dur: 0.22, vol: 0.09, type: 'sawtooth', to: 200, cutoff: 2600 });
-    playTone(150,  { dur: 0.18, vol: 0.24, type: 'sine', to: 45 });
+    // Son « horizons » : rien au relâché, la salve parle seule.
+    if (getShotSound() === 'classic') {
+      playTone(1600, { dur: 0.22, vol: 0.2, type: 'sawtooth', to: 200, cutoff: 2600 });
+      playTone(150,  { dur: 0.18, vol: 0.48, type: 'sine', to: 45 });
+    }
   }
   _s.bestChain = Math.max(_s.bestChain, _s.chain);
   // Sans grille calibrée, le 120 BPM de repli tomberait à côté de la musique : impacts à intervalle fixe.
   const grid = cueManager.isBeatCalibrated();
   if (locks.length) fireVolley(locks, now, grid ? 15 / cueManager.getBPM() : FREE_STEP, grid ? cueManager.getBeatOrigin() : null,
-    { muls: superShot ? undefined : locks.muls, lob: _mods.lob });
+    { muls: superShot ? undefined : locks.muls, lob: _mods.lob, quick: getShotSound() !== 'classic' });
+  for (const t of new Set(locks)) _doom(t);
   _hooks.onFire?.(locks, full);
 }
 
@@ -150,10 +162,22 @@ function _superTargets() {
   return out.sort((a, b) => a.pos.distanceTo(_origin) - b.pos.distanceTo(_origin)).slice(0, SUPER_MAX);
 }
 
+// Condamnée dès que les missiles en vol suffisent (un bouclier, immune, les ferait ricocher : pas condamnée).
+function _doom(t) {
+  if (t.alive && !t.immune && (t.inbound ?? 0) * _dmgFor(t) >= (t.hull ?? 1) - 1e-6) t.doomed = true;
+}
+
 function _impact({ tgt, k, n, mul = 1, gen = 0 }) {
   // Une super attaque dépasse 8 impacts : la gamme continue à l'octave au-dessus.
-  const semi = SCALE[k % SCALE.length] + 12 * Math.floor(k / SCALE.length) + (n === lockMax() ? 12 : 0);
-  playTone(_o.root * Math.pow(2, semi / 12), { dur: 0.18, vol: 0.16 });
+  if (getShotSound() === 'classic') {
+    const semi = SCALE[k % SCALE.length] + 12 * Math.floor(k / SCALE.length) + (n === lockMax() ? 12 : 0);
+    playTone(_o.root * Math.pow(2, semi / 12), { dur: 0.18, vol: 0.37 });
+  } else {
+    // La première note de la salve un peu plus appuyée, les suivantes en retrait ; chacune placée dans la stéréo là où
+    // la cible est à l'écran.
+    const pan = _camera ? _pv.copy(tgt.pos).project(_camera).x * 0.6 : 0;
+    playPluck(melodyFreq(_o.root, lockMelody(), k), 0.325 * (k ? 0.85 : 1.15), pan);
+  }
   if (!tgt.alive || tgt.immune) { burst(tgt.pos, tgt.immune ? 0xFFFFFF : 0x8899AA, 8, 8); return; }
   const salvo = gen ? 1 : Math.min(n, lockMax());   // multiplicateur de salve plafonné, super attaque comprise
   _s.bestSalvo = Math.max(_s.bestSalvo, salvo);
@@ -165,6 +189,8 @@ function _impact({ tgt, k, n, mul = 1, gen = 0 }) {
       if (t.pos.distanceTo(tgt.pos) < _mods.splash) _damage(t, _dmgFor(t, _mods.splashMul || 0.5), salvo);
     }
   }
+  // Survivante (bouclier levé entre-temps, dégâts réduits) et plus rien en vol : elle peut de nouveau blesser.
+  if (tgt.alive && !(tgt.inbound > 0)) tgt.doomed = false;
   _hooks.onImpact?.(tgt, { gen, mul, killed: !tgt.alive });
   _o.onImpact?.(tgt, !tgt.alive);
 }
@@ -172,20 +198,26 @@ function _impact({ tgt, k, n, mul = 1, gen = 0 }) {
 // Dégâts d'un missile : le niveau de base, les objets, un ennemi sonné (weak) ou étourdi (vuln) en prend plus.
 const _dmgFor = (tgt, mul = 1) => _mods.dmg * _mods.mul * mul * (tgt.weak ?? 1) * (tgt.vuln > 0 ? 2 : 1);
 
+// Éclats d'un impact : en traits 2D avec le visuel « horizons » (sur l'écran, comme la planche), sinon les éclats 3D.
+function _burst(tgt, n, speed, kill) {
+  if (_o.feel === 'horizons' && _camera) sparkAt(tgt.pos, _camera, kill, tgt.col, tgt.kind === 'opp');
+  else burst(tgt.pos, tgt.col, n, speed);
+}
+
 // quiet : pas d'éclat ni de points flottants sur une touche non mortelle (poison, nuages…).
 function _damage(tgt, dmg, salvo, quiet = false) {
   let pts;
   if ((tgt.hull ?? 1) > dmg) {
     tgt.hull -= dmg;
     pts = HIT_PTS * dmg;
-    if (!quiet) burst(tgt.pos, tgt.col, 12, 12);
+    if (!quiet) _burst(tgt, 12, 12, false);
     tgt.onHit?.();
   } else {
     if (tgt.hull) tgt.hull = 0;
     tgt.alive = false;
     pts = tgt.value ?? KILL_PTS[tgt.kind] ?? 10;
     const big = tgt.kind === 'opp';
-    burst(tgt.pos, tgt.col, big ? 70 : tgt.kind === 'bolt' ? 12 : 30, big ? 30 : 20);
+    _burst(tgt, big ? 70 : tgt.kind === 'bolt' ? 12 : 30, big ? 30 : 20, true);
     _s.kills[tgt.kind] = (_s.kills[tgt.kind] ?? 0) + 1;
     tgt.onKill?.();
     if (tgt.kind !== 'bolt' && tgt.kind !== 'item') {

@@ -69,7 +69,7 @@ const _additive = (opts = {}) => new THREE.MeshBasicMaterial({
 export function initShots() {
   disposeShots();
   _mSpeed = 1; _mSize = 1;
-  _missiles = Array.from({ length: MISSILE_N }, () => ({ active: false, tgt: null, last: new THREE.Vector3(),
+  _missiles = Array.from({ length: MISSILE_N }, () => ({ active: false, tgt: null, last: new THREE.Vector3(), p0: new THREE.Vector3(), c: new THREE.Vector3(), u: 0,
     t0: 0, t1: 0, side: 0, lift: 0, k: 0, n: 1, mul: 1, gen: 0, lob: false, trail: new Float32Array(TRAIL_N * 3), th: 0, tc: 0 }));
   enemyBolts.length = 0;
   for (let i = 0; i < BOLT_N; i++) enemyBolts.push({ kind: 'bolt', alive: false, col: 0xFF3355, pos: new THREE.Vector3(),
@@ -104,8 +104,10 @@ export function initShots() {
 // opts (mode de tir de l'île) : muls — dégâts × de chaque missile (verrou chargé) ; gen — 0 pour une
 // salve du joueur, 1 pour un missile dérivé (ricochet, hydre, hérisson…, qui n'en déclenche pas
 // d'autres) ; lob — missiles en cloche (Noix de coco).
+// opts.quick : son « horizons » (audio/sfx.js), le premier impact tombe sur la double croche qui suit ; les missiles en
+// traînées 2D (setFlatMissiles) n'ont pas besoin du temps de vol minimal des missiles 3D.
 export function fireVolley(targets, now, s16, origin, opts = {}) {
-  const flight = MIN_FLIGHT / _mSpeed + (opts.lob ? LOB_DELAY : 0);
+  const flight = (opts.quick ? 0.04 : MIN_FLIGHT / _mSpeed) + (opts.lob ? LOB_DELAY : 0);
   const first = origin == null ? now + flight : origin + Math.ceil((now + flight - origin) / s16) * s16;
   const n = targets.length;
   targets.forEach((tgt, k) => {
@@ -140,6 +142,7 @@ export function updateMissiles(now, from, yaw, raise = 0.8) {
       _c.set(from.x + fx * 8 + fz * m.side, from.y + m.lift, from.z + fz * 8 - fx * m.side);
       const a = (1 - u) * (1 - u), b = 2 * (1 - u) * u, c = u * u;
       _v.set(a * _p0.x + b * _c.x + c * m.last.x, a * _p0.y + b * _c.y + c * m.last.y, a * _p0.z + b * _c.z + c * m.last.z);
+      m.p0.copy(_p0); m.c.copy(_c); m.u = u;   // la courbe en cours, pour les traînées 2D (lockon.js)
       _v.toArray(m.trail, m.th * 3);
       m.th = (m.th + 1) % TRAIL_N; m.tc = Math.min(TRAIL_N, m.tc + 1);
       _dummy.position.copy(_v); _dummy.rotation.set(now * 9, now * 7, 0); _dummy.scale.setScalar(_mSize);
@@ -161,6 +164,12 @@ export function updateMissiles(now, from, yaw, raise = 0.8) {
   return _impacts;
 }
 
+// Missiles dessinés en traînées 2D par lockon.js (ressenti « horizons » des circuits) : les missiles 3D se cachent.
+let _flat = false;
+export function setFlatMissiles(on) { _flat = on; if (_missileMesh) _missileMesh.visible = _trailMesh.visible = !on; }
+// Les missiles en vol : { p0, c, last } la courbe (départ, contrôle, cible), u l'avancée, k le rang dans la salve.
+export const activeMissiles = () => _flat ? _missiles.filter(m => m.active) : [];
+
 // ── TIRS ENNEMIS ─────────────────────────────────────────────────────────────
 // Visée prédictive sur une itération : aller tout droit est puni, un écart suffit.
 // Un tir prend la couleur de son tireur : on sait d'un coup d'œil d'où il vient.
@@ -169,7 +178,7 @@ function _takeBolt(col) {
   const k = enemyBolts.findIndex(v => !v.alive);
   if (k < 0) return null;
   const s = enemyBolts[k];
-  s.alive = true; s.near = false; s.col = col;
+  s.alive = true; s.near = false; s.col = col; s.doomed = false;
   _boltMesh.setColorAt(k, _col.setHex(col)); _boltGlow.setColorAt(k, _col); _markMesh.setColorAt(k, _col);
   _boltMesh.instanceColor.needsUpdate = true; _boltGlow.instanceColor.needsUpdate = true; _markMesh.instanceColor.needsUpdate = true;
   s.age = 0;
@@ -268,6 +277,8 @@ export function updateBolts(dt, playerPos) {
         s.alive = false;
         burst(p, s.col, 10, 8);
         playTone(160, { dur: 0.08, vol: 0.05, type: 'square', to: 80, cutoff: 900 });
+      } else if (s.doomed) {
+        // Verrouillé et salve lâchée : il traverse sans toucher, le missile l'abattra.
       } else if (d2 < BOLT_HIT_R * BOLT_HIT_R) {
         s.alive = false; hit = 'hit';
         burst(p, s.col, 14, 10);

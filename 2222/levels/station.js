@@ -1,4 +1,4 @@
-// La station météo de Madère (mission 7 du mode de tir, Pluie infinie, 30/10) : l'intérieur de la
+// La station météo de la montagne (mission 7 du mode de tir, Pluie infinie, 30/10) : l'intérieur de la
 // tour, étage par étage, comme le donjon salle par salle. On y entre par la porte au pied de la tour
 // (mountains.js) et on ressort devant elle au bilan. Pas d'accès par portail.
 //
@@ -12,7 +12,7 @@ import * as THREE from 'three';
 import { scene, camera, renderer, terrainMesh_ } from '../world.js';
 import { sun, ambLight, hemiLight, sunDisc, sunHalo, clouds, skyMesh, starsMat } from '../sky.js';
 import { addBoxCollider, clearColliders } from '../collision.js';
-import { getPlayer, setSurfaceFn, snapCamera } from '../player.js';
+import { getPlayer, setSurfaceFn, snapCamera, setPlayerFrozen } from '../player.js';
 import { playTone, playNoise } from '../audio/sfx.js';
 import { burst, setBoltWalls } from '../minigames/railshooter/shots.js';
 import { startIslandShooter, isIslandShooterActive, takePendingMission, disposeIslandShooter, getIslandShooterRecord } from '../minigames/islandShooter/index.js';
@@ -20,6 +20,7 @@ import { surfaceAt } from '../minigames/islandShooter/hazards.js';
 import { G } from '../minigames/islandShooter/state.js';
 import { ISLAND_SHOOTER as T } from '../dialogues.js';
 import { returnToStation } from './mountains.js';
+import { playReel } from '../cinematics/stationReel.js';
 import { LV } from '../levelIds.js';
 
 const MISSION = 7;
@@ -485,7 +486,9 @@ function _enterFloor(i) {
   scene.fog?.color.setHex(F.sky);
 }
 
-// Fondu au noir, l'étage change, la sonde arrive sur la plateforme du monte-charge.
+// Fondu au noir, l'étage change, la sonde arrive sur la plateforme du monte-charge. Chaque
+// montée vers l'étage i projette la bobine d'archive i (cinematics/stationReel.js) sous le noir :
+// _moving reste levé jusqu'au bout, la vague suivante ne s'ouvre pas pendant le clip.
 function _goToFloor(i, sound = true) {
   _moving = true;
   _fade.style.opacity = '1';
@@ -494,8 +497,12 @@ function _goToFloor(i, sound = true) {
     _enterFloor(i);
     getPlayer().position.set(LIFT.x, 0, LIFT.z);
     snapCamera(0);
-    _fade.style.opacity = '0';
-    _moving = false;
+    const done = () => { G.cinema = false; setPlayerFrozen(false); if (_fade) _fade.style.opacity = '0'; _moving = false; };
+    if (sound && i > 0) {
+      G.cinema = true; setPlayerFrozen(true);
+      if (playReel(i - 1, done)) return;
+    }
+    done();
   }, 420);
 }
 
@@ -571,7 +578,7 @@ export function updateStation(dt) {
         storyWin: !getIslandShooterRecord(MISSION)?.won,
         onClose: () => returnToStation() });
     } else if (!isIslandShooterActive()) {
-      // Arrivé ici sans mission (sauvegarde, touches de debug) : retour à Madère.
+      // Arrivé ici sans mission (sauvegarde, touches de debug) : retour à la montagne.
       window._loadLevel(LV.MOUNTAINS);
     }
     return;

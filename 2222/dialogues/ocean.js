@@ -4,6 +4,11 @@
 
 // ── PNJ
 export const DIALOGUES = {
+  // PLACEHOLDER — la créature libérée qui s'est installée ici (mignon.js), après la traque du Vicieux au planétarium.
+  creature_ocean: [
+    'Blub. On respire sous l\'eau, nous, tu savais ? Moi non plus.',
+    'Merci pour la cage. Enfin, pour l\'avoir ouverte.',
+  ],
   essaim: [ // makeSporeWisp — ocean
     'Atchoum, satané spore, et dire que je suis sorti sans mes antihistaminiques.',
     '...Tu sais que t\'en as respiré au moins douze depuis que t\'es là ?',
@@ -20,7 +25,7 @@ export const MONOLOGUES = {
   l4_perte_saut:    'Module de saut : hors ligne.',
   l4_perte_vitesse: 'Module de propulsion : hors ligne.',
   l4_perte_planeur: 'Module de vol plané : hors ligne.',
-  l4_perte_fin:     'Cause non identifiée. Reprise du protocole en mode dégradé.',
+  l4_perte_fin:     'Reprise du protocole en mode dégradé.',
   // PLACEHOLDER — flash du passé au monolithe (cinematics/monolithOcean.js), comme celui de la forêt
   l4_archive_debut: 'Archive. Lecture forcée',
   l4_archive_fin:   '',
@@ -29,10 +34,10 @@ export const MONOLOGUES = {
 // ── SONAR — nodes fixes (fixed), collectables (nodes), 9e node de fin de zone (completion)
 export const SONAR = {
   fixed: [
-    'Pression atmosphérique imprévue. Adaptation en cours.',
-    'Les organismes bioluminescents émettent des patterns réguliers.',
+    'Espèce autoluminescente identifiée.',
+    'Les organismes émettent des patterns réguliers.',
     'Les spores se développent normalement. Bon signe pour la vie.',
-    'Aucun référentiel architectural ici. Ce monde se construit autrement.',
+    'Pattern spirale antérieure ressentie.',
   ],
   nodes: [
     'Prélevement effectué.',
@@ -45,7 +50,6 @@ export const SONAR = {
 
 // ── VESTIGES
 export const VESTIGES = {
-  l4_sphere: '...',
   l4_monolith: 'ALERTE SECHERESSE — NIVEAU -6M', // PLACEHOLDER
 };
 

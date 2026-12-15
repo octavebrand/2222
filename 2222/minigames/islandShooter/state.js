@@ -21,6 +21,7 @@ export const G = {
   hurt: null,              // () — le joueur encaisse (respecte l'invulnérabilité)
   invulnerable: null,      // () → bool
   say: null,               // (texte, durée) — la radio parle
+  cinema: false,           // station : une bobine d'archive se joue (cinematics/stationReel.js)
   dropItem: null,          // (pos) — lâche un ravitaillement
   dropLoot: null,          // (pos, boss) — lâche parfois le butin de la mission (loot.js), toujours pour un boss
   lootPicked: null,        // (n) — un morceau de butin ramassé

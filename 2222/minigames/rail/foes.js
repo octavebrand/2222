@@ -26,6 +26,7 @@ import * as THREE from 'three';
 import { scene } from '../../world.js';
 import { fireBolt, burst } from '../railshooter/shots.js';
 import { playTone } from '../../audio/sfx.js';
+import { killTarget } from '../railshooter/combat.js';
 import { initFlora, disposeFlora, drawFlower, drawPollenGlow, commitFlora, clearFloraParts, floraSpeciesBurst, floraPop,
          FLORA_COL, BUD_COLS } from './flora.js';
 import { drawCreature, faunaSpeciesBurst, nautilusOpen, FAUNA_COL, JELLY_COLS } from './fauna.js';
@@ -54,7 +55,7 @@ const SEED_SPEED = 16;    // graines du pissenlit : lentes, on a le temps de les
 export const foes = [];
 let _wireIM = null, _coreIM = null, _haloIM = null;
 let _cols = COLORS;   // couleurs des prochains groupes (palette du décor)
-let _skin = 'drone', _art = false;   // 'flora' | 'fauna' : dessin de flora.js / fauna.js (mêmes InstancedMesh)
+let _skin = 'drone', _art = false;   // 'flora' | 'fauna' : dessin de flora.js / fauna.js (mêmes InstancedMesh) ; 'navette' : drone en aile delta (Espace)
 const ART = {
   flora: { col: FLORA_COL, cols: BUD_COLS, def: 'bud', rows: 'sunflower', burst: floraSpeciesBurst },
   fauna: { col: FAUNA_COL, cols: JELLY_COLS, def: 'jelly', rows: 'nautilus', burst: faunaSpeciesBurst },
@@ -62,6 +63,11 @@ const ART = {
 const HARMLESS = ['pollen', 'plankton'];
 const _lastPlayer = new THREE.Vector3(), _lastVel = new THREE.Vector3();
 let _path = null, _roadHalf = 8, _beatLen = 0.5, _distAt = null, _groupIdx = 0, _gid = 0;
+// Étalement à l'écran (retour du 19/11 : « beaucoup trop au centre ») : la place d'un membre est agrandie en proportion
+// de sa distance, si bien qu'il garde sa place à l'écran (bords, haut, lignes larges) pendant toute l'approche au lieu
+// de se tasser au point de fuite ; il ne rejoint sa place près du rail qu'à l'arrivée. 1 : pas d'étalement.
+let _spread = 1;
+const SPREAD_H0 = 3;   // hauteur autour de laquelle on étale (le milieu de l'image, à peu près)
 const _dummy = new THREE.Object3D();
 const _col   = new THREE.Color();
 const _p     = new THREE.Vector3();
@@ -70,10 +76,10 @@ const _UP    = new THREE.Vector3(0, 1, 0);
 const _smooth = x => x * x * (3 - 2 * x);
 
 // distAt : distance du rail au temps t du morceau (rail/index.js), pour les tourelles posées.
-// skin : 'drone' (Espace) | 'flora' (Forêt) | 'fauna' (Océan).
-export function initFoes(path, roadHalf, beatLen, distAt, skin = 'drone') {
+// skin : 'drone' | 'navette' (Espace) | 'flora' (Forêt) | 'fauna' (Océan). spread : étalement à l'écran à 150 u (1 : aucun).
+export function initFoes(path, roadHalf, beatLen, distAt, skin = 'drone', spread = 1) {
   disposeFoes();
-  _path = path; _roadHalf = roadHalf; _beatLen = beatLen; _distAt = distAt; _groupIdx = 0;
+  _path = path; _roadHalf = roadHalf; _beatLen = beatLen; _distAt = distAt; _groupIdx = 0; _spread = spread;
   _skin = skin; _art = !!ART[skin];
   _cols = _art ? ART[skin].cols : COLORS;
   if (_art) initFlora(FOE_N);
@@ -99,9 +105,21 @@ function _killed(f) {
   for (const d of [-2.5, 0, 2.5]) fireBolt(f.pos, _a.copy(_lastPlayer).addScaledVector(_p, d), _lastVel, 0xFFFFFF, f.vel, false, SEED_SPEED);
 }
 
+// Navette de l'exode (la pub HORIZONS) : une aile delta et sa dérive, le nez vers +z, dessinée au trait.
+function _navetteGeo(s) {
+  const v = [[0, 0, 2.2], [-2, 0, -1.2], [2, 0, -1.2], [0, 0, -0.6], [0, 0.9, -1.1], [0, -0.3, -0.4], [0, 0, 0.6]];
+  const tri = [[0, 1, 3], [0, 3, 2], [3, 4, 6], [0, 5, 1], [0, 2, 5]];
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(tri.flat().flatMap(i => v[i].map(c => c * s)), 3));
+  g.computeVertexNormals();
+  return g;
+}
+
 function _initDrones() {
-  _wireIM = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1.6, 0), new THREE.MeshBasicMaterial({ wireframe: true }), FOE_N);
-  _coreIM = new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.75), new THREE.MeshBasicMaterial({ color: 0x0A0614 }), FOE_N);
+  const nav = _skin === 'navette';
+  _wireIM = new THREE.InstancedMesh(nav ? _navetteGeo(1) : new THREE.IcosahedronGeometry(1.6, 0), new THREE.MeshBasicMaterial({ wireframe: true }), FOE_N);
+  _coreIM = new THREE.InstancedMesh(nav ? _navetteGeo(0.96) : new THREE.OctahedronGeometry(0.75),
+    new THREE.MeshBasicMaterial({ color: 0x0A0614, side: nav ? THREE.DoubleSide : THREE.FrontSide }), FOE_N);
   _haloIM = new THREE.InstancedMesh(new THREE.SphereGeometry(1.9, 10, 8),
     new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.12, depthWrite: false, blending: THREE.AdditiveBlending }), FOE_N);
   for (const m of [_wireIM, _coreIM, _haloIM]) {
@@ -163,7 +181,7 @@ export function spawnFoes(g, t0, now = t0) {
     f.q.identity();
     f.fire = g.fire && k % every === 0 ? g.fire.map(b => f.t0 + b * _beatLen) : [];
     f.fireI = f.fire.filter(x => x < now).length;
-    f.hull = g.hull; f.hull0 = g.hull ?? 1; f.value = g.hull ? g.hull * 10 : f.harmless ? 5 : undefined;
+    f.doomed = false; f.hull = g.hull; f.hull0 = g.hull ?? 1; f.value = g.hull ? g.hull * 10 : f.harmless ? 5 : undefined;
     f.size = !_art && g.hull ? Math.min(2.4, 1 + (g.hull - 1) * 0.3) : 1;
     f.col = col; f.spin = k * 0.9;
     if (!_art) { _wireIM.setColorAt(f.i, _col.setHex(col)); _haloIM.setColorAt(f.i, _col); }
@@ -196,13 +214,19 @@ function _place(f, t, playerDist) {
   const [a0, l0, h0] = f.from, w = (1 - u) * (1 - u);   // le latéral et la hauteur se résorbent d'abord
   const planted = PLANTED.includes(f.form);
   const ahead = planted ? f.D - playerDist : (a0 + Math.sign(a0) * f.a) * (1 - u);
-  let lat = f.lat + l0 * w, h = f.h + h0 * w;
+  let lat = f.lat, h = f.h;
   if (f.form === 'ring') {
     const A = f.k / f.n * Math.PI * 2 + age * 1.3;
     lat += Math.cos(A) * 4.5; h += Math.sin(A) * 4.5;
   } else if (f.form === 'snake') lat += Math.sin(age * 1.6) * _roadHalf * 0.7;
   else if (!planted) h += Math.sin(age * 2.4 + f.k) * 0.6;
-  f.ra = ahead; f.rl = lat;
+  f.ra = ahead; f.rl = lat + l0 * w;   // le regard (threatAngle) suit la place près du rail, pas l'étalement
+  // Linéaire en distance : l'angle à l'écran reste à peu près le même jusqu'à l'arrivée.
+  if (_spread > 1 && !planted) {
+    const F = 1 + (_spread - 1) * Math.max(0, ahead) / AHEAD;
+    lat *= F; h = SPREAD_H0 + (h - SPREAD_H0) * F;
+  }
+  lat += l0 * w; h += h0 * w;
   const { pos, right } = _path.getAt(playerDist + ahead);
   _p.set(pos.x + right.x * lat, pos.y + h, pos.z + right.z * lat);
   return ahead;
@@ -227,6 +251,8 @@ export function updateFoes(dt, t, playerPos, playerVel, playerDist, beat, camPos
       f.spin += dt * 2.2;
       if (f.sp === 'nautilus') f.immune = !nautilusOpen(ph);
       if (f.plant && t > f.tm + 0.6) f.alive = false;   // dépassée
+      // Condamné (la salve lâchée l'abattra) : il ne touche plus la sonde, il tombe là où il arrive.
+      else if (s >= 1 && !f.plant && f.doomed) { f.pend = false; killTarget(f); }
       else if (s >= 1 && !f.plant) {
         f.alive = false;
         if (_art) ART[_skin].burst(f);
@@ -239,7 +265,7 @@ export function updateFoes(dt, t, playerPos, playerVel, playerDist, beat, camPos
       } else {
         if (f.tm - t < BLINK_T && !f.plant && !f.harmless) heat = Math.sin(t * 30) > 0 ? 0.8 : 0;
         while (f.fireI < f.fire.length && t >= f.fire[f.fireI]) {
-          if (Math.abs(ahead) > FIRE_MIN) fireBolt(f.pos, playerPos, playerVel, f.col, f.vel);
+          if (Math.abs(ahead) > FIRE_MIN && !f.doomed) fireBolt(f.pos, playerPos, playerVel, f.col, f.vel);
           f.fireI++;
         }
         const next = f.fire[f.fireI];
@@ -257,10 +283,17 @@ export function updateFoes(dt, t, playerPos, playerVel, playerDist, beat, camPos
       continue;
     }
     if (f.alive) _dummy.position.copy(f.pos); else _dummy.position.set(0, -500, 0);
-    _dummy.rotation.set(f.spin * 0.7, f.spin, 0);
+    if (_skin === 'navette' && f.alive && f.vel.lengthSq() > 1) {
+      // Le nez dans le sens de la course, avec un léger roulis : une navette ne tourne pas sur elle-même.
+      _dummy.lookAt(_a.copy(f.pos).add(f.vel));
+      _dummy.rotateZ(Math.sin(f.spin * 0.8) * 0.35);
+    } else _dummy.rotation.set(f.spin * 0.7, f.spin, 0);
     _dummy.scale.setScalar(sc); _dummy.updateMatrix();
     _wireIM.setMatrixAt(f.i, _dummy.matrix); _coreIM.setMatrixAt(f.i, _dummy.matrix);
-    _dummy.scale.setScalar(sc * (f.fire.length ? 1.5 : 1) * (1 + heat * 0.6)); _dummy.updateMatrix();   // les tireurs se repèrent
+    // Les tireurs se repèrent à leur halo ; la navette, plate, n'en a que pour un tir qui charge (sinon, en plongeant sur
+    // la sonde, la sphère passait contre la caméra et voilait l'écran).
+    const halo = _skin === 'navette' ? heat * 0.9 : (f.fire.length ? 1.5 : 1) * (1 + heat * 0.6);
+    _dummy.scale.setScalar(sc * halo + 0.0001); _dummy.updateMatrix();
     _haloIM.setMatrixAt(f.i, _dummy.matrix);
     if (f.alive) {
       _col.setHex(f.col).lerp(HOT, heat);

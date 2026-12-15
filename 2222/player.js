@@ -955,6 +955,9 @@ let _gpNavTimer = 0, _gpMenuIdx = 0, _gpLastItemCount = 0, _gpActiveId = null;
 let _gpDUWas = false, _gpDDWas = false, _gpDLWas = false, _gpDRWas = false;
 let _gpNavAWas = false, _gpNavBWas = false;
 let _gpMenuActive = false;
+// Item qui a reçu le dernier 'gp-focus' : un menu qui affiche quelque chose au survol (bulle,
+// carte choisie) l'écoute, la manette ne déclenchant aucun événement souris.
+let _gpFocusEl = null;
 
 document.addEventListener('mouseover', e => {
   if (!_gpActiveId) return;
@@ -962,7 +965,7 @@ document.addEventListener('mouseover', e => {
   if (!menu) return;
   const items = menu.items();
   const idx = items.findIndex(el => el === e.target || el.contains(e.target));
-  if (idx >= 0) { _gpMenuIdx = idx; _setFocus(items, idx); }
+  if (idx >= 0) { _gpMenuIdx = idx; _gpFocusEl = items[idx]; _setFocus(items, idx); }
 });
 
 function _setFocus(items, idx) {
@@ -1023,6 +1026,7 @@ export function updateGamepadMenuNav(dt) {
         el.style.outline = ''; el.style.boxShadow = '';
       }));
       _gpActiveId = null;
+      _gpFocusEl = null;
     }
     _gpMenuActive = false;
     _gpNavAWas = !!(gp?.buttons[0]?.pressed); _gpNavBWas = !!(gp?.buttons[1]?.pressed);
@@ -1090,6 +1094,10 @@ export function updateGamepadMenuNav(dt) {
   _gpDUWas = gpDU; _gpDDWas = gpDD; _gpDLWas = gpDL; _gpDRWas = gpDR;
 
   _setFocus(items, _gpMenuIdx);
+  if (items[_gpMenuIdx] !== _gpFocusEl) {
+    _gpFocusEl = items[_gpMenuIdx];
+    _gpFocusEl.dispatchEvent(new CustomEvent('gp-focus', { bubbles: true }));
+  }
 
   if (gpA && !_gpNavAWas) items[_gpMenuIdx]?.click();
   if (gpB && !_gpNavBWas) menu.close();

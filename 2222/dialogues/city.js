@@ -4,6 +4,10 @@
 
 // ── PNJ
 export const DIALOGUES = {
+  // PLACEHOLDER — la créature libérée qui s'est installée ici (mignon.js), après la traque du Vicieux au planétarium.
+  creature_city: [
+    'Je me suis perdue dans les rues. C\'est pas grave, j\'ai tout mon temps maintenant.',
+  ],
   l5_frere_droide_1: [
     'Si tu le vois tu pourras aller dire à mon frère que la navette va bientôt partir ?',
   ],
@@ -14,13 +18,13 @@ export const DIALOGUES = {
 
   // — levelRestaurant —
   lr_barman: [
-    'Bienvenue. Nous sommes complets.',
+    'Bienvenue à Surimi Dream. Nous sommes complets.',
     'Désolé. Complets, capische ?',
   ],
 
   lr_chef: [
-    'Nos poissons de synthèse sont toujours aussi délicieux.',
-    'Le poisson synthétique traditionel par excellence. La technique est authentique — tra-di-tio-nelle',
+    'Nos surimis de synthèse sont toujours aussi délicieux.',
+    'Le surimi traditionel par excellence. La technique est authentique — tra-di-tio-nelle',
   ],
 
   lr_serveur: [

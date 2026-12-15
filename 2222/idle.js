@@ -106,7 +106,7 @@ export const upgrades = {
   shieldRuns:         0,
   vortexFloor:        0, // 0 = pas acheté, 1 = acheté/off, 2 = acheté/on (cf wireframe)
   timeWatch:              false, // débloque la touche T : maintenue, avance le temps ×5 (worldClock.js)
-  rainUmbrella:           false, // inverse la pluie du niveau courant — événement calendaire ou pluie permanente (Madère)
+  rainUmbrella:           false, // inverse la pluie du niveau courant — événement calendaire ou pluie permanente (mountains)
   parabole:               0,     // portée de l'Observatoire, 0 à 3 (observatory.js)
   walkman:                false, // onglet Walkman du menu Tab (walkman.js)
 };

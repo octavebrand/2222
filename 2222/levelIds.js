@@ -18,12 +18,12 @@ export const LV = {
   ARENA:      11, // levels/arena.js — arène du mode de tir (mission 4), accès par la soucoupe
   GLACIER:    12, // levels/glacier.js — montagne enneigée du mode de tir (mission 5), accès par le voyage dans le temps
   DUNGEON:    13, // levels/dungeon.js — donjon vu de haut du mode de tir (mission 2), accès par la cartouche
-  STATION:    14, // levels/station.js — intérieur de la station météo de Madère (mission 7), accès par la porte de la tour
+  STATION:    14, // levels/station.js — intérieur de la station météo de la montagne (mission 7), accès par la porte de la tour
 };
 
 // Ordre de l'histoire — distinct des index ci-dessus, qui ne bougent jamais (saves,
 // tables). Les portails avant/arrière et le déblocage du niveau suivant suivent
 // cet ordre : réordonner l'histoire = changer cette ligne seulement.
-export const STORY_ORDER = [LV.FOREST, LV.OCEAN, LV.ISLAND, LV.MOUNTAINS, LV.SPACE, LV.DESERT, LV.CITY];
+export const STORY_ORDER = [LV.FOREST, LV.OCEAN, LV.MOUNTAINS, LV.SPACE, LV.ISLAND, LV.DESERT, LV.CITY];
 export const storyNext = lv => STORY_ORDER[STORY_ORDER.indexOf(lv) + 1];
 export const storyPrev = lv => STORY_ORDER[STORY_ORDER.indexOf(lv) - 1];

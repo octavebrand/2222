@@ -138,7 +138,7 @@ export function buildDesertPts() {
   return new THREE.CatmullRomCurve3(ctrl, true, 'centripetal').getPoints(1400);
 }
 
-// Circuit Madère : col de montagne en lacets. Segments droits + arcs de rayon
+// circuit Montagne : col de montagne en lacets. Segments droits + arcs de rayon
 // exact (≥ 27 partout, cf buildOvalPts) plutôt qu'une spline : un Catmull-Rom
 // rogne les épingles et ferait descendre le rayon sous le seuil suivable à
 // SPEED_MAX. Convention de cap θ : direction = (sin θ, cos θ) en (x, z) ;
@@ -204,7 +204,7 @@ function _madWalk(segs, st) {
   return { xz, marks, crests, end: [x, z, th], s };
 }
 
-export function buildMaderePts() {
+export function buildMountainsPts() {
   const main = _madWalk(_MAD_SEGS, _MAD_START);
   const [xe, ze] = main.end;
   const tail = [['a', -90, 30], ['s', xe - 130], ['a', -90, 30], ['s', ze - 20]];
@@ -290,7 +290,7 @@ export function buildIslandPts() {
 // Circuit Espace : boucle flottante, deux longues lignes droites pour viser.
 // Vérifié hors jeu : rayon mini ≈ 32 (> 27, cf buildOvalPts), ≥ 74u entre deux
 // tronçons non voisins. Altitude en deux houles par tour — sans effet sur la
-// vitesse (la pente ne joue que sur Madère), c'est la caméra qui la fait sentir.
+// vitesse (la pente ne joue que sur la montagne), c'est la caméra qui la fait sentir.
 export function buildSpacePts() {
   const raw = [
     [-117, -117], [-117,   65], [-104,  169], [ -52,  234], [  39,  247],

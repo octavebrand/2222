@@ -663,7 +663,7 @@ function buildPerimeterRing(innerR, outerR, count) {
 // ── LOAD ──────────────────────────────────────────────────────────────────────
 export function load(_scene) {
   triggerMonologue(MONOLOGUES.l5_arrival, 'l5_arrival');
-  triggerMonologue(MONOLOGUES.l9_arrival, 'l9_arrival'); // ex-island : trop tôt depuis qu'island est 3e dans l'histoire
+  triggerMonologue(MONOLOGUES.l9_arrival, 'l9_arrival'); // ex-island : trop tôt quand island était 3e dans l'histoire
 
   if (_gtaViewPending) {
     _gtaViewPending = false;

@@ -36,7 +36,9 @@ export function makeFolkKit() {
     const g = new THREE.Group();
     g.add(mesh(G.torso, suit, 0, 1.34, 0));
     g.add(mesh(G.head, helm, 0, 1.98, 0));
-    const visor = mesh(G.visor, visorMat, 0, 2.0, 0.24); g.add(visor);
+    // z 0.26 : un sommet de l'icosaèdre du casque pointe à (0, 1.98, 0.27) — plus en
+    // retrait, il perçait la visière comme un petit nez.
+    const visor = mesh(G.visor, visorMat, 0, 2.0, 0.26); g.add(visor);
     g.add(mesh(G.tank, tankM, 0, 1.42, -0.27));
     const legs = [-0.14, 0.14].map(x => { const l = mesh(G.leg, suit, x, 0.95, 0); g.add(l); return l; });
     const arms = [-0.37, 0.37].map(x => { const a = mesh(G.arm, suit, x, 1.7, 0); g.add(a); return a; });

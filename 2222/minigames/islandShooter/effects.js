@@ -11,7 +11,8 @@
 //   hole     — une salve pleine ouvre un trou noir qui aspire les ennemis au sol 2 s
 //   reflect  — un tir ennemi qui te frôle repart frapper son tireur ×2 (les tirs ne sont plus des cibles, 27/10)
 //   thorns   — perdre un cœur lance 12 missiles
-//   spring   — retomber d'un saut blesse et repousse les ennemis proches
+//   snowball — salves pleines d'affilée : +1 verrou à chaque fois (jusqu'à +4, 11/11), une salve pas pleine remet à zéro
+//   top      — une salve pleine lance 8 petits missiles sur les ennemis autour de la sonde
 //   trail    — en se déplaçant (marche ou course), on laisse une traînée de lave
 //   drum     — une salve pleine sonne les ennemis proches (dégâts ×2, 1 s)
 //   frenzy   — 8 abattus en 4 s : 5 s de verrouillage instantané
@@ -50,7 +51,7 @@ const VENOM_T = 5;
 const CLOUD_N = 6, CLOUD_T = 3, CLOUD_R = 3, CLOUD_TICK = 0.5;
 const HOLE_T = 2, HOLE_PULL_R = 14, HOLE_SPEED = 7;
 const THORNS_N = 12;
-const SPRING_R = 5, SPRING_PUSH = 3;
+const SNOW_MAX = 4, TOP_N = 8, TOP_R = 18, TOP_MUL = 0.5;
 // Une flaque tous les PUDDLE_GAP u parcourus : traînée régulière, quelle que soit la vitesse.
 const PUDDLE_N = 32, PUDDLE_T = 3, PUDDLE_R = 1.4, PUDDLE_TICK = 0.4, PUDDLE_GAP = 1.15, PUDDLE_POP = 0.15;
 const DRUM_R = 18;
@@ -86,7 +87,7 @@ const _puddleData = [];
 const _dm = new THREE.Object3D(), _pc = new THREE.Color();
 let _kills = [], _frenzyT = 0;
 let _waveKills = 0, _stormT = STORM_EVERY, _bolts = null, _eclipseT = 0, _eclipseEl = null;
-let _air = 0, _peak = 0, _wasAir = false, _depth = 0;
+let _depth = 0, _snow = 0;
 let _hermit = 0, _waveHit = false, _slowT = 0, _slowEl = null, _sonarRing = null;
 let _whale = null, _whaleT = WHALE_EVERY;
 const _pull = { x: 0, y: 0 }, _shown = { x: 0, y: 0 };
@@ -115,6 +116,7 @@ export function newWave() {
 }
 // Bernard-l'ermite : verrous gagnés vague après vague, tant qu'on ne prend pas de coup.
 export const hermitLocks = () => F.hermit ? _hermit : 0;
+export const snowLocks = () => F.snowball ? _snow : 0;
 // Fin de vague (items.js) : une vague finie sans coup reçu lui vaut un verrou de plus.
 export function waveDone() {
   if (!F.hermit || _waveHit || _hermit >= HERMIT_MAX) return;
@@ -325,6 +327,16 @@ function onKill(tgt) {
 
 function onFire(locks, full) {
   const { origin } = combatState();
+  // Boule de neige : elle grossit à chaque salve pleine d'affilée et fond à la première qui ne l'est pas.
+  if (F.snowball && locks.length) {
+    const was = _snow;
+    _snow = full ? Math.min(SNOW_MAX, _snow + 1) : 0;
+    if (_snow !== was) {
+      _applyCb?.();
+      if (_snow > was) { flashJudge(T.snowball(_snow, SNOW_MAX), '#E8F4FF'); playTone(880 + _snow * 220, { dur: 0.2, vol: 0.07, type: 'triangle' }); }
+    }
+  }
+  if (full && F.top && origin) _top(origin);
   // Lucioles : deux missiles de plus, sur les deux ennemis les plus proches de la sonde.
   if (F.fireflies && origin && locks.length) {
     const near = _foes().filter(t => !t.immune).sort((a, b) => a.pos.distanceTo(origin) - b.pos.distanceTo(origin)).slice(0, 2);
@@ -621,14 +633,7 @@ export function updateEffects(dt, p) {
     if (h.userData.t <= 0) { h.visible = false; burst(h.position, 0xB67CFF, 20, 10); }
   }
 
-  // Ressort : retombé d'un saut, une onde blesse et repousse les ennemis au sol proches.
   const grounded = p.y - G.H(p.x, p.z) < GROUNDED;
-  if (!grounded) { _air += dt; _peak = Math.max(_peak, p.y - G.H(p.x, p.z)); }
-  else {
-    if (_wasAir && _peak > 0.8 && F.spring) _spring(p, base);
-    _air = 0; _peak = 0;
-  }
-  _wasAir = !grounded;
 
   // Sillage de lave : en se déplaçant au sol (marche comme course : on court presque tout le temps,
   // retour du 25/10), une flaque tous les PUDDLE_GAP u ; elle brûle 3 s en refroidissant.
@@ -685,17 +690,13 @@ export function updateEffects(dt, p) {
   } else if (_shadow) _shadow.visible = false;
 }
 
-function _spring(p, base) {
-  burst(_v.set(p.x, p.y + 0.3, p.z), 0xFFE0A0, 30, 14);
-  playTone(90, { dur: 0.3, vol: 0.2, type: 'sine', to: 50 });
-  playNoise(500, { dur: 0.25, vol: 0.1, to: 200, q: 0.8 });
-  for (const t of _foes()) {
-    if (!_isGround(t)) continue;
-    const dx = t.pos.x - p.x, dz = t.pos.z - p.z, d = Math.hypot(dx, dz);
-    if (d > SPRING_R) continue;
-    hitTarget(t, base * 1.5, false);
-    if (t.alive) { t.pos.x += dx / (d || 1) * SPRING_PUSH; t.pos.z += dz / (d || 1) * SPRING_PUSH; t.hold = 0.5; }
-  }
+// Toupie : huit petits missiles sur les ennemis autour de la sonde (les plus proches reprennent les
+// coups en trop s'il y en a moins de huit), et un anneau d'éclats.
+function _top(origin) {
+  const near = _foes().filter(t => !t.immune && t.pos.distanceTo(origin) < TOP_R).sort((a, b) => a.pos.distanceTo(origin) - b.pos.distanceTo(origin)).slice(0, TOP_N);
+  for (let k = 0; k < 8; k++) { const a = k / 8 * Math.PI * 2; burst(_v.set(origin.x + Math.cos(a) * 1.6, origin.y + 1, origin.z + Math.sin(a) * 1.6), 0xFF7FB0, 4, 6); }
+  playTone(520, { dur: 0.35, vol: 0.08, type: 'triangle', to: 1560 });
+  if (near.length) fireMissiles(Array.from({ length: TOP_N }, (_, i) => near[i % near.length]), TOP_MUL);
 }
 
 
@@ -720,7 +721,7 @@ export function disposeEffects() {
   _eclipseEl?.remove(); _eclipseEl = null;
   for (const b of _bolts ?? []) { b.traverse(o => { o.geometry?.dispose(); o.material?.dispose(); }); scene.remove(b); }
   _bolts = null;
-  _air = 0; _peak = 0; _wasAir = false; _puddleD = 0; _emberT = 0;
+  _snow = 0; _puddleD = 0; _emberT = 0;
   for (const m of [_puddles, _puddleGlow]) if (m) { m.geometry.dispose(); m.material.map?.dispose(); m.material.dispose(); scene.remove(m); }
   _puddleGlow = null; _puddleData.length = 0;
   for (const pool of [_clouds, _holes]) for (const m of pool ?? []) {

@@ -144,9 +144,6 @@ export const SHAPES = {
   // Neige marine : partout sous l'eau, de plus en plus visible quand la lumière baisse.
   snow:    { geo: () => new THREE.IcosahedronGeometry(0.08, 0), sp: 0.45, max: 320, solid: true, alpha: 0.7, bob: true,
              cols: [0xE8F4FF], place: (i, r) => [(r - 0.5) * 40, (r * 7.3 % 1) * 18 - 6, 1] },
-  // Siphonophores, autour de la lueur de la Méduse.
-  siph:    { geo: _siph, sp: 13, max: 22, up: true, solid: true, bob: true, sway: true, cols: [0xB48CFF, 0x7CFFE0, 0xFF8FC8],
-             place: (i, r) => [(i % 2 ? 1 : -1) * (14 + r * 30), 3 + (r * 3.3 % 1) * 18, 1 + r * 0.6] },
   // Plancton lumineux : au fond de la fosse, puis celui de la Méduse dans la remontée.
   glowp:   { geo: () => new THREE.IcosahedronGeometry(0.13, 0), sp: 0.6, max: 280, solid: true, bob: true, pulse: 0.6,
              cols: [0xFF8FC8, 0x7CFFE0, 0xFFD27A], place: (i, r) => [(r - 0.5) * 70, (r * 5.9 % 1) * 40 - 12, 1] },
@@ -158,12 +155,6 @@ export function fishGeometry() {
   const tail = petalGeometry().scale(0.5, 0.55, 1).rotateX(-PI / 2).rotateZ(PI / 2).translate(0, 0, -0.5).toNonIndexed();
   [body, tail].forEach(g => g.deleteAttribute('uv'));
   return mergeGeometries([body, tail]);
-}
-// Siphonophore : une chaîne de perles lumineuses qui serpente.
-function _siph() {
-  const parts = [];
-  for (let k = 0; k < 16; k++) parts.push(new THREE.IcosahedronGeometry(0.28 - k * 0.008, 0).translate(Math.sin(k * 0.5) * 1.2, -k * 0.9, Math.cos(k * 0.4) * 0.6));
-  return mergeGeometries(parts);
 }
 
 function _gflower(i, r) { return [(i % 2 ? 1 : -1) * (11 + r * 16), -0.5, 0.7 + (r * 5.3 % 1) * 0.7]; }

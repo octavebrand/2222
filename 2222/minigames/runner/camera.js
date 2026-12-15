@@ -275,7 +275,7 @@ export function updateRaceCamera(camera, dt, speed, playerPos, facingYaw, vehicl
     scene.fog.near = Math.max(16, (26 - t * 6) - pulse * 8);
     scene.fog.far  = Math.max(65, (115 - t * 30) - pulse * 30 - fogExtra * 20);
   } else if (_theme === 4) {
-    // Madère : fog dense et pluvieux en vallée, qui s'ouvre au-dessus des
+    // Montagne : fog dense et pluvieux en vallée, qui s'ouvre au-dessus des
     // nuages (crestK). Dernier tour : on resserre fort, planchers stricts
     // pour que les cailloux restent visibles ~1 s avant l'impact à 42 u/s.
     const a    = crestK(playerPos.y);

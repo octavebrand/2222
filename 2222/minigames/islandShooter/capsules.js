@@ -17,7 +17,7 @@ import { isLite } from '../../quality.js';
 import { playHoverClick, playValidateClick, playConfirmClick } from '../../audio/sfx.js';
 
 // Objets « chiffrés » disponibles dès la première partie (board des capsules).
-const START = ['owl', 'heart', 'shield2', 'feather', 'overdrive', 'scope', 'sap', 'magnet', 'stone', 'fin', 'flint', 'bone', 'periscope',
+const START = ['owl', 'heart', 'shield2', 'feather', 'overdrive', 'scope', 'sap', 'top', 'stone', 'fin', 'flint', 'bone', 'periscope',
                'crab', 'walrus', 'albatross'];   // phase 6 : objets de départ
 // Poids d'une boule : les légendaires sortent plutôt vers la fin, sans être garantis à la fin.
 const WEIGHT = { c: 6, u: 4, r: 2, l: 1 };
@@ -237,14 +237,23 @@ function _pull(n) {
 }
 
 // Bulle près du curseur : nom, rareté et texte complet (retour du 29/10 sur la board).
-function _showTip(e) {
+function _showTip(e) { _tipAt(e.target.closest('[data-id]'), e.clientX, e.clientY); }
+
+// Manette : la bulle se pose à côté de la case choisie, ramenée dans la vue.
+function _gpTip(e) {
   const c = e.target.closest('[data-id]');
+  c?.scrollIntoView({ block: 'nearest' });
+  const r = c?.getBoundingClientRect();
+  _tipAt(c, r?.right, r?.top);
+}
+
+function _tipAt(c, cx, cy) {
   if (!c) { _tip.style.display = 'none'; return; }
   const id = c.dataset.id, b = _ball(id) ?? { id, pieces: [id], tier: _tier(ITEMS[id].w) }, has = START.includes(id) || _drawn(id);
   _tip.style.setProperty('--c', TIER_COL[b.tier]);
   _tip.innerHTML = `<b>${has ? _name(b) : T.unknown}</b><i>${START.includes(id) ? T.tiers.start : T.tier[b.tier]}</i><br>${has ? _desc(b) : T.inMachine}`;
   _tip.style.display = 'block';
-  const x = Math.min(e.clientX + 16, innerWidth - _tip.offsetWidth - 8), y = Math.min(e.clientY + 16, innerHeight - _tip.offsetHeight - 8);
+  const x = Math.min(cx + 16, innerWidth - _tip.offsetWidth - 8), y = Math.min(cy + 16, innerHeight - _tip.offsetHeight - 8);
   _tip.style.left = `${x}px`; _tip.style.top = `${y}px`;
 }
 
@@ -271,6 +280,7 @@ function _build() {
     if (b && !b.disabled) _pull(+b.dataset.pull);
   });
   _el.addEventListener('mousemove', _showTip);
+  _el.addEventListener('gp-focus', _gpTip);
   _el.addEventListener('mouseover', e => {
     const h = e.target.closest('.cp-btn:not(:disabled), .cp-cell');
     if (h && h !== _lastHover) playHoverClick();

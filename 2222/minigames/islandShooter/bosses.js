@@ -18,7 +18,7 @@
 //           de feu en cône annoncé au sol, éventail de boules de feu, squelettes appelés par
 //           les portes. Sous la moitié de sa vie, il plonge dans le sol entre deux attaques
 //           (intouchable) et ressort ailleurs dans la salle. Il ne vole pas.
-//   coeur — Pluie infinie (station de Madère) : la tour-turbine au sommet, un orage enfermé derrière
+//   coeur — Pluie infinie (station de la montagne) : la tour-turbine au sommet, un orage enfermé derrière
 //           son hublot. Quatre antennes l'alimentent, une par élément ; tant qu'une est debout il est
 //           intouchable et lance, à tour de rôle, l'attaque des antennes encore debout. On choisit
 //           l'ordre dans lequel on les abat ; les quatre à terre, le hublot vire au rouge. Le Cœur a
@@ -505,6 +505,9 @@ function _saucerAttack(B, sc, mark, dt, p) {
 // Après chaque attaque, six plaques de givre poussent sur son dos et sa tête : des cibles à
 // part (3 coups chacune). Tant qu'il en reste une, lui est intouchable ; brisées, il chancelle (×2).
 const MAM_SCALE = 3, MAM_WALK = 3.4, MAM_RUN = 22, MAM_HIT_R = 4.5, MAM_PATTERNS = ['charge', 'stomp', 'trumpet'];
+// MAM_PACE : tempo de toutes ses attaques (retour du 12/11, il était trop lent) — délais, pas,
+// charge, onde et éclats ; l'armure de givre et son chancellement gardent leur durée.
+const MAM_PACE = 1.5;
 const MAM_AIM = 1.5, MAM_BACK = 22, STUN_T = 3.2, ICE_STUN_T = 6.5, STAGGER_T = 2.8, FROST_GROW = 1.6, PLATE_HULL = 3;
 const PLATES = [[0.5, 3.3, 0.2], [-0.5, 3.3, 0.2], [0, 3.55, -0.6], [0.55, 3.0, -1.0], [-0.55, 3.0, -1.0], [0, 3.85, 1.25]];
 const TRUNK_TIP = new THREE.Vector3(0, 0.55, 2.55);
@@ -567,7 +570,8 @@ function _mammoth(B, p) {
       speed = MAM_WALK * 1.5;
       if (d < 26 || B.st <= 0) begin();
     } else if (B.state === 'attack') {
-      ({ speed, face, rear } = _mammothAttack(B, dt, p, d, toP));
+      ({ speed, face, rear } = _mammothAttack(B, dt * MAM_PACE, p, d, toP));
+      speed *= MAM_PACE;
       if (B.sub === 'done') frost();
     } else if (B.state === 'frost') {
       const u = 1 - Math.max(0, B.st / FROST_GROW);
@@ -576,7 +580,7 @@ function _mammoth(B, p) {
     } else if (B.state === 'armored') {
       // Il garde ses distances et tire un éclat de sa trompe de temps en temps.
       speed = d > 26 ? MAM_WALK : d < 16 ? -MAM_WALK * 0.6 : 0;
-      if (G.phase === 'play' && (B.fireT -= dt) <= 0) { B.fireT = 2.6; fireBolt(_trunk(g), p, G.vel, B.col, null, true, 20); }
+      if (G.phase === 'play' && (B.fireT -= dt) <= 0) { B.fireT = 2.6 / MAM_PACE; fireBolt(_trunk(g), p, G.vel, B.col, null, true, 20 * MAM_PACE); }
       if (!plates.some(pl => pl.alive)) {
         B.state = 'stagger'; B.st = STAGGER_T; B.immune = false; B.weak = 2;
         flashJudge(B.texts.armorBroken, '#9FE8FF');
@@ -598,7 +602,7 @@ function _mammoth(B, p) {
     let dy = face - B.yaw;
     while (dy > Math.PI) dy -= Math.PI * 2;
     while (dy < -Math.PI) dy += Math.PI * 2;
-    B.yaw += dy * Math.min(1, dt * (B.sub === 'run' ? 0 : 2));
+    B.yaw += dy * Math.min(1, dt * (B.sub === 'run' ? 0 : B.state === 'attack' ? 2 * MAM_PACE : 2));
     B.ground.x += Math.sin(B.yaw) * speed * dt; B.ground.z += Math.cos(B.yaw) * speed * dt;
     const r = Math.hypot(B.ground.x, B.ground.z), lim = G.bound - 4;
     // Revenu de la pente après une charge : il redescend dans la cuvette sans à-coup.
@@ -700,7 +704,7 @@ function _mammothAttack(B, dt, p, d, toP) {
       out.rear = -Math.sin((1 - B.subT / 0.7) * Math.PI * 0.5) * 0.9;
       if (B.subT <= 0) {
         const fx = B.ground.x + Math.sin(B.yaw) * 5, fz = B.ground.z + Math.cos(B.yaw) * 5;
-        G.ring(fx, fz, B.col, 12, 42);
+        G.ring(fx, fz, B.col, 12 * MAM_PACE, 42);
         G.impact?.(fx, fz, 2);
         burst(_v.set(fx, G.H(fx, fz) + 0.5, fz), 0xF4F8FF, 60, 18);
         addCameraShake(0.7);
@@ -725,7 +729,7 @@ function _mammothAttack(B, dt, p, d, toP) {
       const from = _trunk(B.g), a0 = Math.atan2(p.x - from.x, p.z - from.z), dd = Math.hypot(p.x - from.x, p.z - from.z);
       for (const da of [-0.5, -0.25, 0, 0.25, 0.5]) {
         _v.set(from.x + Math.sin(a0 + da) * dd, p.y, from.z + Math.cos(a0 + da) * dd);
-        fireBolt(from, _v, _zero, 0x9FE8FF, null, false, 19);
+        fireBolt(from, _v, _zero, 0x9FE8FF, null, false, 19 * MAM_PACE);
       }
       playNoise(4500, { dur: 0.35, vol: 0.1, to: 1500, q: 2 });
       B.sub = --B.n > 0 ? 'fan' : 'done'; B.subT = 0.9;

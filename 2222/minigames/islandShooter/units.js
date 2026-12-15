@@ -394,7 +394,7 @@ export function birdGeos() {
   };
 }
 
-// ── LA STATION DE MADÈRE (mission 7) ────────────────────────────────────────
+// ── LA STATION DE LA MONTAGNE (mission 7) ────────────────────────────────────────
 // Les techniciens, cousins du mécano (mecanoMesh.js) : bidon sur roue, tête crème, livrée de la
 // station délavée et rouillée. La bande du ventre dit l'élément ; les yeux et la boule d'antenne
 // (marques) prennent la couleur du rôle. Validés sur la board de la station (30/10).

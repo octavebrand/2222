@@ -1,4 +1,4 @@
-// Textes du niveau Espace (5e dans l'histoire) — tout ce que le joueur lit ou entend ici.
+// Textes du niveau Planétarium (4e dans l'histoire ; `space` dans le code) — tout ce que le joueur lit ou entend ici.
 // Assemblé par 2222/dialogues.js (les fichiers du jeu importent toujours depuis
 // dialogues.js : rien à toucher ailleurs quand on réécrit un texte).
 
@@ -7,7 +7,8 @@ export const DIALOGUES = {
   l2_fantomes: [
     'Déliiiivre nous...', 'snif, snif...',
     'Le Vicieux est mort, mais le sort n\'est pas conjuré. Déliiiivre nous. Pité...',
-    'Son fantome est toujours là, il est quelque part dans le niveau précédent. L\'enculééééé. Snif, snif.'
+    'Son fantome est toujours là, il tourne autour de la cage. L\'enculééééé. Snif, snif.', // PLACEHOLDER — ex-« quelque part dans le niveau précédent »
+    'Tu le vois pas, hein ? Personne le voit. Sauf à travers ton appareil photo. Sors-le. Mitraille-le. Il déteste ça.', // PLACEHOLDER
   ],
 
   // Le Vicieux, traqué à l'objectif près de la cage (vicieux.js makeHuntedVicieux) :
@@ -21,9 +22,15 @@ export const DIALOGUES = {
 
   l2_entite: ['...', 'le monde s\'est fragmenté, ici tout est possible.', 'sauras tu retrouver les nœuds perdus ?'],
 
-  l2_pierre_gravee: [
-    '"a au carré plus b au carré égal c au carré. Bim bam boum. Carré. Capisce ?"',
+  // Le mouton loucheur de la montagne, planté près du terminal sans qu'on sache pourquoi.
+  l2_mouton_loucheur: [
+    'a au carré plus b au carré égal c au carré. Bim bam boum. Carré. Capisce ?',
   ],
+};
+
+// ── NOMS DES PNJ
+export const NAMES = {
+  entite: 'Le Projecteur', // PLACEHOLDER — ex-« L'Entité » : le projecteur de la salle, qui lance le wireframe
 };
 
 // ── MONOLOGUES — voix off (triggerMonologue)
@@ -52,12 +59,56 @@ export const SONAR = {
 
 // ── VESTIGES
 export const VESTIGES = {
-  l2_monolith_1: 'RADIOACTIVITE IMPORTANTE',
   l2_monolith_2: 'NAVETTES - NOUVEAU MONDE - DEPART LE 11 ',
 };
 
 // ── SPHÈRE ROUGE — course-poursuite (race.js)
 export const SPHERE_ROUGE = ['On fait la course ? On parlera au prochain niveau, j\'ai des choses à te dire.'];
+
+// ── LA SÉANCE — cinématique de la première arrivée (cinematics/seance.js) : la pub HORIZONS projetée
+// sur le dôme (cinematics/seanceAd.js). PLACEHOLDER, tout le bloc. Les noms des planètes viennent de
+// l'Observatoire (OBSERVATOIRE.sources, dialogues/antenna.js) ; ARIA ouvre avec ARIA.opening.
+export const SEANCE = {
+  // Voix off de la pub, plan par plan (sous-titres + fichiers public/audio/voix/seance-<plan>-<n>). Une liste =
+  // plusieurs répliques qui se partagent le plan au prorata de leur longueur ; avec un fichier de voix, la
+  // suivante attend qu'il ait fini. Le fil : notre monde s'épuise → les voisines, exploitées, ne sont pas
+  // habitables → on en a trouvé une, plus loin → elle est à vous.
+  voice: {
+    ouverture:   ['« Notre planète est à bout de souffle. »', '« J\'ai donc l\'immense honneur de vous présenter le programme HORIZONS. »'],
+    voisines:    ['« Autour de nous, huit planètes. Aucune n\'est habitable. »', '« Elles nous ont donné tout ce qu\'elles avaient. DRILL BABY DRILL. »'],
+    eldorado:    ['« Nous avons donc cherché plus loin, et nous l\'avons trouvée : l\'eldorado, un monde parfait. »', '« Un ciel bleu. Deux soleils. Et toute la place qu\'il nous faut. »'],
+    destination: '« home-XB_089. Votre nouvelle maison. »',
+    packshot:    '« HORIZONS. Places limitées. »',
+  },
+  speakers: { aria: 'ARIA' },
+  // Voix off de la sonde (triggerMonologue), image arrêtée sur les petites lignes.
+  fissure: 'Ces coordonnées… c\'est l\'adresse de mes transmissions. Coïncidence. Note ignorée.',
+  // Ce qui est écrit dans la pub.
+  ad: {
+    brand:          'HORIZONS',
+    tagline:        'Il est temps de voir plus loin.',
+    thanks:         'Merci à nos voisines.',
+    exploited:      '✓ EXPLOITÉE',
+    exploitedCount: 'MONDES EXPLOITÉS · AUCUN HABITABLE',
+    systemRows:     [['RESSOURCES RESTANTES', '0,3 %'], ['ATMOSPHÈRE RESPIRABLE', 'AUCUNE']],
+    breathe:        'Respirez.',
+    breatheSub:     'Là-bas, l\'air est gratuit.',
+    breatheData:    'OXYGÈNE 21,4 %  ·  EAU LIBRE  ·  DEUX SOLEILS',
+    forKids:        'pour vos enfants',
+    destination:    'MONDE HABITABLE',
+    destName:       'home-XB_089', // le monde retenu
+    destRows:       [['OXYGÈNE', '21,4 %'], ['GRAVITÉ', '1,02 g'], ['EAU LIQUIDE', '71 %'], ['TEMPÉRATURE MOYENNE', '17 °C']],
+    destLine:       'Une seconde chance, à notre portée.',
+    pass:           [['NAVETTE', 'HZ-011'], ['DÉPART', 'LE 11'], ['PORTE', '4']],
+    oneWay:         ['ALLER', 'SIMPLE'],
+    // Les petites lignes ; coords doit y figurer tel quel (encadré à l'image arrêtée). Très loin : la sonde
+    // communique mal, les réponses arrivent tard.
+    fine:           'Destination : α 19h 02m 11s · δ +41° 17′ · 11 400 années-lumière. Durée du voyage non contractuelle. Retour non prévu.',
+    coords:         'α 19h 02m 11s · δ +41° 17′',
+    play:           'PLAY ▶',
+    pause:          'PAUSE ❚❚',
+  },
+};
 
 // ── ARIA — terminal IA (space.js le construit, minigames/terminus.js l'exécute)
 export const ARIA = {

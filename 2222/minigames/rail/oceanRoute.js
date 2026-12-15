@@ -4,12 +4,12 @@
 // mer d'estampe et la vague, « pas clair, pas joli », et la baleine, « pas un reportage télé ») ; au drop, les
 // vestiges révélés au sonar (ruins.js, planche du 07/11 : ils remplacent la ville engloutie, « manque de peps »),
 // la porte du break, et derrière elle le récif sur le thème principal, un plateau au-dessus des ruines ; le bord
-// du récif, le tombant (la migration), la chute dans la fosse ; le rail fait le tour de la Méduse en montant (lobes) puis se resserre au-dessus de
-// l'ombrelle (cœur) ; on remonte vers la lumière sans jamais sortir de l'eau. Les longueurs sont tirées de
+// du récif, le tombant (la migration), la chute dans la fosse ; le rail file droit au fond de la fosse pendant que la Méduse tourne
+// autour de la sonde (planche « Dans le noir » du 09/11) ; on remonte vers la lumière sans jamais sortir de l'eau. Les longueurs sont tirées de
 // railSpeed (ocean-circuit.js), mesure par mesure : changer la vitesse garde les lieux calés sur la musique.
 // Ici : le tracé, le fond (sable, caustiques), la surface de l'eau, les lanternes, l'épave, la lampe de la
-// sonde. Les vestiges sont dans ruins.js, le récif et ses bancs de sardines dans reef.js, la falaise du tombant et la migration dans migration.js, le décor dans setpieces.js (champ `set` des cues), la Méduse dans meduse.js,
-// posée sur oceanSite. Les lumières du ciel (sky.js) sont baissées avec la profondeur (atmosphereOceanRoute).
+// sonde. Les vestiges sont dans ruins.js, le récif et ses bancs de sardines dans reef.js, la falaise du tombant et la migration dans migration.js,
+// le fond de la fosse dans fosse.js, le décor dans setpieces.js (champ `set` des cues), la Méduse dans meduse.js. Les lumières du ciel (sky.js) sont baissées avec la profondeur (atmosphereOceanRoute).
 import * as THREE from 'three';
 import { scene, camera, renderer } from '../../world.js';
 import { sun, ambLight, hemiLight, sunSpriteMat, haloSpriteMat, skyMat } from '../../sky.js';
@@ -17,18 +17,19 @@ import { buildPath } from '../runner/path.js';
 import { barToTime } from '../../audio/CueManager.js';
 import { makeFishingBoat } from '../../wreck.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { buildRuins, updateRuins, disposeRuins, ruinsLight } from './ruins.js';
-import { buildReef, updateReef, disposeReef } from './reef.js';
+import { buildRuins, updateRuins, disposeRuins, ruinsLight, ruinsBurst } from './ruins.js';
+import { buildReef, updateReef, disposeReef, reefFlash } from './reef.js';
 import { buildMigration, updateMigration, disposeMigration, migrationFlash } from './migration.js';
+import { buildFosse, updateFosse, disposeFosse } from './fosse.js';
+import { meduseGlow, meduseLit, meduseWave } from './meduse.js';
 import { track as CUES } from '../../audio/cues/ocean-circuit.js';
 
 export const ROAD_HALF_O = 5.3;
-export const oceanSite   = new THREE.Vector3();   // centre de l'ombrelle de la Méduse
 export let   oceanPath   = null;
 
 const STEP = 2;
 const D2R  = Math.PI / 180;
-// [mesure de début, mesure de fin, virage en degrés (+ : à gauche), dénivelé] jusqu'au pied de la Méduse.
+// [mesure de début, mesure de fin, virage en degrés (+ : à gauche), dénivelé] jusqu'à la remontée.
 // Les vestiges vont droit (la nef et ses arcs sont posés en travers du tracé) ; le tombant descend en pente le long
 // de la falaise (migration.js), la chute pique tout droit en accélérant (m.57-63, retour du 08/11 : plus longue).
 const SEGS = [
@@ -37,14 +38,10 @@ const SEGS = [
   [33, 34.5, 0, 8], [34.5, 39, 30, 0], [39, 45, -30, 2],   // le récif, un plateau au-dessus des ruines
   [45, 46, 0, 0], [46, 49, 60, -60], [49, 57, 20, -120],   // le bord du récif, le tombant : la migration, le long de la falaise
   [57, 57.5, 0, -6], [57.5, 63, 0, -500], [63, 65, 0, 0],   // la chute, la lueur
+  [65, 75, 8, 0], [75, 85, -8, 0],                          // au fond de la fosse : la Méduse tourne autour de la sonde (meduse.js)
 ];
-// Autour de la Méduse, en polaire : [mesure de fin, rayon d'arrivée, dénivelé]. Lobes en cercle, puis le
-// rail se resserre au-dessus de l'ombrelle pour le cœur.
-const ORBIT_R = 140;
-const AROUND  = [[77, ORBIT_R, 100], [85, 85, 70]];
-const RISE    = [[89, 205], [97, 295], [101, 36]];          // la remontée, dans le prolongement du cercle
-const BELL_Y  = -608;                                   // l'ombrelle, sous le rail du cœur
-const TRENCH_FLOOR = -730;
+const RISE    = [[89, 205], [97, 295], [101, 36]];          // la remontée, [mesure de fin, dénivelé]
+const FOSSE_DEPTH = 18;                                  // le fond de la fosse, sous le rail du combat
 const Y0 = -8;
 
 // Distance parcourue à une mesure : intégrale de railSpeed, comme rail/index.js.
@@ -73,26 +70,10 @@ function _route() {
     const L3 = oceanDistAtBar(b1) - oceanDistAtBar(b0), L = Math.sqrt(Math.max(1, L3 * L3 - dy * dy)), n = Math.ceil(L3 / STEP);
     for (let i = 0; i < n; i++) { h += turn * D2R / n; x += Math.sin(h) * L / n; z += Math.cos(h) * L / n; y += dy / n; push(); }
   }
-  // Le cercle autour de la Méduse, à gauche (comme la fleur de Forêt).
-  const cx = x + Math.cos(h) * ORBIT_R, cz = z - Math.sin(h) * ORBIT_R;
-  oceanSite.set(cx, BELL_Y, cz);
-  let th = Math.atan2(z - cz, x - cx), r = ORBIT_R, bar = 65;
-  const sgn = Math.sign(Math.cos(th) * Math.cos(h) - Math.sin(th) * Math.sin(h)) || 1;   // sens de la marche
-  for (const [b1, r1, dy] of AROUND) {
-    const L3 = oceanDistAtBar(b1) - oceanDistAtBar(bar), n = Math.ceil(L3 / STEP), r0 = r;
-    const ds = Math.sqrt(Math.max(1, L3 * L3 - dy * dy)) / n;
-    for (let i = 1; i <= n; i++) {
-      const rn = r0 + (r1 - r0) * i / n, dr = rn - r;
-      r = rn; th += sgn * Math.sqrt(Math.max(0.01, ds * ds - dr * dr)) / r; y += dy / n;
-      x = cx + r * Math.cos(th); z = cz + r * Math.sin(th); push();
-    }
-    bar = b1;
-  }
-  const a = pts.at(-1), b = pts.at(-2), l = Math.hypot(a.x - b.x, a.z - b.z);
-  const dx = (a.x - b.x) / l, dz = (a.z - b.z) / l;
+  let bar = SEGS.at(-1)[1];
   for (const [b1, dy] of RISE) {
     const L3 = oceanDistAtBar(b1) - oceanDistAtBar(bar), L = Math.sqrt(Math.max(1, L3 * L3 - dy * dy)), n = Math.ceil(L3 / STEP);
-    for (let i = 0; i < n; i++) { x += dx * L / n; z += dz * L / n; y += dy / n; push(); }
+    for (let i = 0; i < n; i++) { x += Math.sin(h) * L / n; z += Math.cos(h) * L / n; y += dy / n; push(); }
     bar = b1;
   }
   return pts;
@@ -112,13 +93,13 @@ const T = (bar, beat) => barToTime(CUES, bar, beat);
 // ── Le fond ─────────────────────────────────────────────────────────────────
 // Hauteur du fond sous le point d du tracé : hors de vue sous les lanternes, sous le sol de ruins.js aux
 // vestiges (de la descente à la porte), sous les coraux au récif, puis le fond de la fosse, du bord du récif
-// (le vide du tombant) à la fin du cercle ; il remonte avec le rail.
+// (le vide du tombant) à la fin du combat ; il remonte avec le rail.
 function _floor(d, y) {
   if (d < _D.descent) return y - 90;
   if (d < _D.reef + 24) return _D.ruinFloor - 0.5;   // un peu au-delà de la porte : le sable du récif ne perce pas le sol des ruines
   if (d < _D.tombant) return y - 3.5;
-  if (d < _D.rise)    return TRENCH_FLOOR;
-  return TRENCH_FLOOR + (-45 - TRENCH_FLOOR) * _smooth(_D.rise, _D.rise + 900, d);
+  if (d < _D.rise)    return _D.trench;
+  return _D.trench + (-45 - _D.trench) * _smooth(_D.rise, _D.rise + 900, d);
 }
 let _D = null;
 
@@ -141,6 +122,11 @@ function _causticMat() {
   return m;
 }
 
+// Hauteur du sol en (x, z), à lat u du tracé dont le fond est à f : des dunes au loin, des rides de sable.
+function _groundY(x, z, f, lat) {
+  const n = 3 * Math.sin(x * 0.021 + 0.5) * Math.sin(z * 0.017 + 1.2) + 2 * Math.sin(x * 0.053 + 1.8) * Math.cos(z * 0.047 + 0.7);
+  return f + _smooth(25, 120, lat) * 3 * Math.max(0, n + 2) + Math.sin(x * 0.4) * Math.cos(z * 0.37) * 0.25;
+}
 const C_RUIN = new THREE.Color(0x2E3550), C_SAND = new THREE.Color(0xE8D6A8), C_DEEP = new THREE.Color(0x1A2A3A), C_DARK = new THREE.Color(0x05080C);
 function _ground(pts) {
   const samples = [];
@@ -157,9 +143,7 @@ function _ground(pts) {
     const x = pos.getX(i), z = pos.getZ(i);
     let best = samples[0], bd = Infinity;
     for (const s of samples) { const q = (s.x - x) ** 2 + (s.z - z) ** 2; if (q < bd) { bd = q; best = s; } }
-    const dl = Math.sqrt(bd);
-    const n = 3 * Math.sin(x * 0.021 + 0.5) * Math.sin(z * 0.017 + 1.2) + 2 * Math.sin(x * 0.053 + 1.8) * Math.cos(z * 0.047 + 0.7);
-    const y = best.f + _smooth(25, 120, dl) * 3 * Math.max(0, n + 2) + Math.sin(x * 0.4) * Math.cos(z * 0.37) * 0.25;   // dunes au loin, rides de sable
+    const y = _groundY(x, z, best.f, Math.sqrt(bd));
     pos.setY(i, y);
     if (best.ruin) c.copy(C_RUIN);   // autour des vestiges : de la pierre, pas du sable clair
     else c.copy(C_SAND).lerp(C_DEEP, _smooth(-25, -140, y)).lerp(C_DARK, _smooth(-140, -300, y));
@@ -203,7 +187,7 @@ function _updateSurface(t, dist) {
 // des méduses fantômes et une longue chaîne de perles (un siphonophore), sans brouillard, révélés par l'éclair.
 // La nef les éteint au drop. Décor seulement : les cibles sont les petites méduses cyan de foes.js.
 const LANT_N = 190, FLASH_T = 0.28, WAVE_V = 95, WAVE_LIFE = 2, WAVE_W = 7, WAVE_FADE = 1.1;
-const C_MIG_FLASH = new THREE.Color(0x2A6FA0);
+const C_MIG_FLASH = new THREE.Color(0x2A6FA0), C_ROSE = new THREE.Color(0x2A0E22), C_DOOR = new THREE.Color(0xBFF4FF);
 const C_VIOLET = new THREE.Color(0x8844CC), C_HOT = new THREE.Color(0xD9B8FF), C_FLASH = new THREE.Color(0x2A1E62), C_FLASH_SKY = new THREE.Color(0x8A70E0);
 const GHOSTS = [[4.5, -70, 14, 26], [8.5, 85, 6, 34], [12, -95, -4, 40], [15.5, 70, -30, 30]];   // mesure, latéral, hauteur, taille
 let _lant = null, _ghosts = null, _chain = null, _ghostMat = null, _pearlMat = null;
@@ -318,17 +302,21 @@ export function initOceanRoute() {
   disposeOceanRoute();
   const pts = _route();
   oceanPath = buildPath(pts, false);
-  _D = { descent: oceanDistAtBar(13), reef: oceanDistAtBar(33), tombant: oceanDistAtBar(45), rise: oceanDistAtBar(85),
-    ruinFloor: oceanPath.getAt(oceanDistAtBar(17)).pos.y - 5 };
+  // Le sol ne remonte qu'après l'explosion (m.89) : le rail remonte dès m.85, pendant le cœur, et la Méduse, sous la
+  // sonde, s'enfonçait dans le sol qui le suivait.
+  _D = { descent: oceanDistAtBar(13), reef: oceanDistAtBar(33), tombant: oceanDistAtBar(45), rise: oceanDistAtBar(89),
+    ruinFloor: oceanPath.getAt(oceanDistAtBar(17)).pos.y - 5, trench: oceanPath.getAt(oceanDistAtBar(63)).pos.y - FOSSE_DEPTH };
   _ground(pts);
   _surface();
   _lanternsBuild();
   buildRuins(oceanPath, { d13: _D.descent, d17: oceanDistAtBar(17), d25: oceanDistAtBar(25), d29: oceanDistAtBar(29), d33: _D.reef,
     head: oceanDistAtBar(26.8), distAtT: _distAtT, pings: (CUES.sonar ?? []).map(c => T(c.bar, c.beat)).sort((a, b) => a - b),
-    lit: [T(17), T(29)], full: [T(29), T(32, 3)], door: [T(28, 3), T(32, 3)], on: [T(12), T(34)] });
+    lit: [T(17), T(29)], full: [T(29), T(32, 3)], door: [T(28, 3), T(32, 3)], on: [T(12), T(34)], rush: T(29), rays: T(32), burst: T(33) });
   _wreck();
-  buildReef(oceanPath, { d0: _D.reef, d1: _D.tombant, shoals: CUES.shoals, toT: T, on: [T(31), T(47)] });
+  buildReef(oceanPath, { d0: _D.reef, d1: _D.tombant, shoals: CUES.shoals, toT: T, on: [T(31), T(47)], stage: CUES.stage, spotsOff: [T(43), T(44, 3)] });
   buildMigration(oceanPath, { d0: _D.tombant, d1: oceanDistAtBar(63), groups: CUES.migration, toT: T, distAtT: _distAtT, on: [T(44, 3), T(63, 3)], fall: T(57) });
+  buildFosse(oceanPath, { d0: oceanDistAtBar(61), d1: oceanDistAtBar(88), show: [oceanDistAtBar(57), oceanDistAtBar(92)],
+    ground: (x, z, lat) => _groundY(x, z, _D.trench, lat) });
   // La lampe de la sonde : seule lumière dans le noir (la profondeur éteint celles du ciel).
   _lamp = new THREE.PointLight(0xCFF8FF, 0, 50, 1.2);
   scene.add(_lamp); _objs.push(_lamp);
@@ -356,6 +344,22 @@ export function atmosphereOceanRoute({ light }) {
     ambLight.intensity += _flash * 0.3;
   }
   hemiLight.intensity += ruinsLight;   // les vestiges s'éclairent au fil du drop
+  // Les projecteurs du récif éclatent sur les stabs : l'eau s'éclaircit un peu autour d'eux.
+  if (reefFlash > 0.01) {
+    scene.fog.color.lerp(C_DOOR, reefFlash * 0.18);
+    scene.fog.far += reefFlash * 25;
+    renderer.setClearColor(scene.fog.color);
+    for (const u of ['botColor', 'midColor', 'topColor']) skyMat.uniforms[u].value.lerp(C_DOOR, reefFlash * 0.15);
+    hemiLight.intensity += reefFlash * 0.35;
+  }
+  // La porte des vestiges a cédé : sa lumière inonde le récif, puis décroît.
+  if (ruinsBurst > 0.01) {
+    scene.fog.color.lerp(C_DOOR, ruinsBurst * 0.85);
+    scene.fog.far += ruinsBurst * 120;
+    renderer.setClearColor(scene.fog.color);
+    for (const u of ['botColor', 'midColor', 'topColor']) skyMat.uniforms[u].value.lerp(C_DOOR, ruinsBurst * 0.7);
+    hemiLight.intensity += ruinsBurst * 1.4;
+  }
   // La migration : chaque bête abattue éclaire l'eau un instant.
   if (migrationFlash > 0) {
     scene.fog.color.lerp(C_MIG_FLASH, migrationFlash);
@@ -363,6 +367,13 @@ export function atmosphereOceanRoute({ light }) {
     renderer.setClearColor(scene.fog.color);
     for (const u of ['botColor', 'midColor', 'topColor']) skyMat.uniforms[u].value.lerp(C_MIG_FLASH, migrationFlash);
     hemiLight.intensity += migrationFlash * 1.2;
+  }
+  // La Méduse allumée teinte l'eau de rose et l'ouvre au loin ; son explosion l'éclaire.
+  if (meduseGlow > 0 || meduseLit > 0) {
+    scene.fog.color.lerp(C_ROSE, Math.min(1, meduseGlow));
+    scene.fog.far += 60 * meduseLit;
+    renderer.setClearColor(scene.fog.color);
+    for (const u of ['botColor', 'midColor', 'topColor']) skyMat.uniforms[u].value.lerp(C_ROSE, Math.min(1, meduseGlow));
   }
 }
 
@@ -374,9 +385,10 @@ export function updateOceanRoute(dt, playerPos, beat, t = 0, dist = 0) {
   _updateLanterns(t, dist);
   updateRuins(t, dist);
   updateReef(t, dist, beat);
+  updateFosse(t, dist, meduseLit, meduseWave);
   _lamp.position.copy(playerPos).y += 1.5;
   _lamp.intensity = 60 * _smooth(0.45, 0.08, _light) * (1 + beat * 0.15) + _flash * 140;
-  return updateMigration(dt, t, dist, playerPos, beat);
+  return updateMigration(dt, t, dist, playerPos);
 }
 
 export function disposeOceanRoute() {
@@ -389,5 +401,6 @@ export function disposeOceanRoute() {
   disposeRuins();
   disposeReef();
   disposeMigration();
+  disposeFosse();
   _surf = _lamp = _lant = _ghosts = _chain = _ghostMat = _pearlMat = null; _flash = 0; oceanPath = null; _D = null;
 }

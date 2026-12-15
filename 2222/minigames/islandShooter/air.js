@@ -105,7 +105,7 @@ export function spawnFormation(shape, p, { shooterK = 0.35, origin = null, escor
     const d = _drones.find(v => !v.alive);
     if (!d) return;
     const gyre = shape === 'gyre';
-    Object.assign(d, { alive: true, form: f, slot, k, col, dart, diving: false, armed: false, hull: 1,
+    Object.assign(d, { alive: true, doomed: false, form: f, slot, k, col, dart, diving: false, armed: false, hull: 1,
       value: dart || gyre ? 15 : 10, shooter: !dart && !gyre && Math.random() < shooterK, fireT: rr(...FIRE_EVERY), charge: 0,
       spinPh: Math.random() * 6, life: 0, dv: new THREE.Vector3(), escort, armT: 0, climb: 0 });
     d.onKill = () => { tally(d.kind); G.dropLoot?.(d.pos); };
@@ -180,10 +180,10 @@ export function updateAir(dt, p) {
     if (d.diving) {
       d.pos.addScaledVector(d.dv, dt);
       d.life -= dt;
-      if (dist < DART_HIT_R && G.phase === 'play') { d.alive = false; burst(d.pos, d.col, 30, 16); G.hurt(); continue; }
+      if (dist < DART_HIT_R && G.phase === 'play' && !d.doomed) { d.alive = false; burst(d.pos, d.col, 30, 16); G.hurt(); continue; }
       if (d.life <= 0 || d.pos.y < G.H(d.pos.x, d.pos.z) + 0.3) { d.alive = false; burst(d.pos, d.col, 30, 16); continue; }
     }
-    if (d.shooter && G.phase === 'play') {
+    if (d.shooter && G.phase === 'play' && !d.doomed) {
       if (d.charge > 0) {
         if ((d.charge -= dt) <= 0) fireBolt(d.pos, p, G.vel, d.col, null, false, BOLT_SPEED);
       } else if ((d.fireT -= dt) <= 0) {
@@ -241,7 +241,7 @@ function _updateBirds(dt, p) {
     if (d.diving) {
       d.pos.addScaledVector(d.dv, dt);
       d.life -= dt;
-      const hit = dist < DART_HIT_R && G.phase === 'play';
+      const hit = dist < DART_HIT_R && G.phase === 'play' && !d.doomed;
       if (hit) { G.hurt(); burst(d.pos, d.col, 16, 10); }
       if (hit || d.life <= 0 || d.pos.y < G.H(d.pos.x, d.pos.z) + 0.6) { d.diving = false; d.climb = CLIMB_T; d.dv.y = Math.abs(d.dv.y); }
     } else if (d.climb > 0) {
@@ -251,7 +251,7 @@ function _updateBirds(dt, p) {
       d.dv.multiplyScalar(1 - Math.min(1, dt * 0.8));
       d.pos.addScaledVector(d.dv, dt);
     }
-    if (d.shooter && G.phase === 'play' && !d.diving) {
+    if (d.shooter && G.phase === 'play' && !d.diving && !d.doomed) {
       if (d.charge > 0) {
         if ((d.charge -= dt) <= 0) fireBolt(d.pos, p, G.vel, d.col, null, false, BOLT_SPEED);
       } else if ((d.fireT -= dt) <= 0) {

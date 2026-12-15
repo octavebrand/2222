@@ -7,11 +7,10 @@ import { makeRedBall, npcs, openDialogueRaw, scheduleAutoClose } from '../npc.js
 import { initPhotoZone, disposePhotoZone } from '../minigames/photo.js';
 import { makeHuntedVicieux } from '../vicieux.js';
 import * as race           from '../minigames/race.js';
-import * as catchGame      from '../minigames/catch.js';
-import * as memoryGame     from '../minigames/memory.js';
 import * as wireframeGame  from '../minigames/wireframe.js';
 import { openTerminus, isTerminusOpen } from '../minigames/terminus.js';
-import { unlockLevel, isSonarCollected, markSonarCollected } from '../idle.js';
+import { unlockLevel, isSonarCollected, markSonarCollected, showFlash } from '../idle.js';
+import { addLook } from '../inventory.js';
 import { refreshPortalLocks } from '../portals.js';
 import { getLastMainLevel, currentLevel } from '../levelManager.js';
 import { save, isExplorationMode } from '../saveManager.js';
@@ -21,7 +20,9 @@ import { makeMonolith, removeVestige } from '../vestiges.js';
 import { makeDirector } from '../director.js';
 import { makeJukebox } from '../jukebox.js';
 import { makeMecano } from '../mecano.js';
-import { DIALOGUES, MONOLOGUES, VESTIGES, SONAR_NODES, SONAR_FIXED, SONAR_COMPLETION, ARIA, MISC } from '../dialogues.js';
+import { makeCreatureMesh, waveTail, FREED_KEY } from '../mignon.js';
+import { queueSeance, stopSeanceMusic } from '../cinematics/seance.js';
+import { DIALOGUES, MONOLOGUES, VESTIGES, SONAR_NODES, SONAR_FIXED, SONAR_COMPLETION, ARIA, MISC, NAMES, LOOKS } from '../dialogues.js';
 import { LV, storyNext } from '../levelIds.js';
 
 // Complétion sonar → débloque le niveau suivant de l'histoire (STORY_ORDER).
@@ -41,7 +42,8 @@ export const atmosphere = {
 
 const COLS = [0xFFEE44, 0x44DDFF, 0xFF88AA, 0x88FF44, 0xAA44FF, 0xFFAA22, 0x44FFCC, 0xFFFFAA];
 const _objects   = [];
-const _decoBalls = [];
+const WIRE_BALLS = [10, 45, 90, 140];
+const _decoBalls = []; // les quatre nœuds du wireframe seulement
 const _planets   = [];
 const _textures  = [];
 let _origTerrainMat   = null;
@@ -52,11 +54,11 @@ let _jukebox          = null;
 let _wireMindNPC      = null;
 let _hexTex           = null;
 let _monolithNPC      = null;
-let _monolithNPC2     = null;
 let _anchorColumns    = [];
 let _terminalScreenMat = null;
+let _marker = null, _ballMat = null, _starMat = null;
 let _terminalSensor   = null;
-let _stoneSensor      = null;
+let _sheepSensor      = null;
 let _terminalWon      = false;
 let _unregisterZone   = null;
 let _unregisterCage   = null;
@@ -98,6 +100,20 @@ function makeGroundTexture() {
 const _terrainMat = new THREE.MeshPhongMaterial({
   color: 0xFFFFFF, flatShading: true, transparent: true, opacity: 0.52,
 });
+// Plancher de projection : la séance l'allume en cercle autour de la sonde (cinematics/seance.js).
+// Glow à 0 en jeu : rien ne change.
+const _floorU = { uSeanceC: { value: new THREE.Vector3() }, uSeanceR: { value: 0 }, uSeanceGlow: { value: 0 } };
+_terrainMat.onBeforeCompile = sh => {
+  Object.assign(sh.uniforms, _floorU);
+  sh.vertexShader = 'varying vec3 vSeanceW;\n' + sh.vertexShader.replace('#include <project_vertex>',
+    '#include <project_vertex>\n  vSeanceW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+  sh.fragmentShader = 'varying vec3 vSeanceW;\nuniform vec3 uSeanceC;\nuniform float uSeanceR;\nuniform float uSeanceGlow;\n' +
+    sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+  float sd = distance(vSeanceW.xz, uSeanceC.xz);
+  float lit = 1.0 - smoothstep(uSeanceR - 6.0, uSeanceR, sd);
+  float rim = smoothstep(uSeanceR - 3.0, uSeanceR - 0.5, sd) * lit;
+  totalEmissiveRadiance += uSeanceGlow * (lit * diffuseColor.rgb * 1.4 + rim * vec3(0.35, 0.6, 1.0));`);
+};
 
 function add(obj) { scene.add(obj); _objects.push(obj); return obj; }
 
@@ -138,7 +154,6 @@ function orbitPos(angle, r, tilt, axisAngle) {
   };
 }
 
-const GHOST_COLS         = [0xF0EEFF, 0xEEF4FF, 0xFFEEF5, 0xEEFFF8, 0xFFF5EE, 0xF5F0FF];
 const CAGE_CX             = 40;
 const CAGE_CZ             = 38;
 const CAGE_R              = 4.0;
@@ -179,62 +194,12 @@ function makeBigCage(cx, cz) {
 }
 
 function makeGhostMesh(cx, cz, angle, r, floatH) {
-  const bodyCol = GHOST_COLS[Math.floor(Math.random() * GHOST_COLS.length)];
-  const scale   = rr(0.72, 1.05);
-  const g       = new THREE.Group();
-
-  const bodyMat = new THREE.MeshPhongMaterial({
-    color: bodyCol, emissive: bodyCol, emissiveIntensity: 0.06,
-    flatShading: true, transparent: true, opacity: 0.93,
-  });
-  const body = new THREE.Mesh(new THREE.SphereGeometry(0.42, 9, 7), bodyMat);
-  body.scale.y = 0.88;
-  g.add(body);
-
-  const tailMat  = new THREE.MeshPhongMaterial({ color: bodyCol, flatShading: true, transparent: true, opacity: 0.70 });
-  const tailData = [];
-  for (let t = 0; t < 3; t++) {
-    const tb = new THREE.Mesh(new THREE.SphereGeometry(0.16 - t * 0.03, 5, 4), tailMat);
-    tb.position.set((t - 1) * 0.22, -0.44 - t * 0.14, 0);
-    tb.scale.y = 0.6;
-    g.add(tb);
-    tailData.push(tb);
-  }
-
-  const eyeGeo = new THREE.SphereGeometry(0.13, 7, 6);
-  const eyeMat = new THREE.MeshPhongMaterial({ color: 0x111122, shininess: 80 });
-  const eyeL   = new THREE.Mesh(eyeGeo, eyeMat);
-  eyeL.position.set(-0.15, 0.05, 0.34);
-  g.add(eyeL);
-  const eyeR = new THREE.Mesh(eyeGeo, eyeMat);
-  eyeR.position.set( 0.15, 0.05, 0.34);
-  g.add(eyeR);
-
-  const hlGeo = new THREE.SphereGeometry(0.048, 4, 3);
-  const hlMat = new THREE.MeshBasicMaterial({ color: 0xFFFFFF });
-  const hlL   = new THREE.Mesh(hlGeo, hlMat);
-  hlL.position.set(-0.10, 0.10, 0.44);
-  g.add(hlL);
-  const hlR = new THREE.Mesh(hlGeo, hlMat);
-  hlR.position.set( 0.20, 0.10, 0.44);
-  g.add(hlR);
-
-  const blushGeo = new THREE.CircleGeometry(0.10, 10);
-  const blushMat = new THREE.MeshBasicMaterial({ color: 0xFF99AA, transparent: true, opacity: 0.45, side: THREE.DoubleSide, depthWrite: false });
-  const blushL   = new THREE.Mesh(blushGeo, blushMat);
-  blushL.position.set(-0.28, -0.06, 0.28);
-  blushL.rotation.y = 0.5;
-  g.add(blushL);
-  const blushR = new THREE.Mesh(blushGeo, blushMat);
-  blushR.position.set( 0.28, -0.06, 0.28);
-  blushR.rotation.y = -0.5;
-  g.add(blushR);
+  const { group: g, mat: bodyMat, scale, tail: tailData } = makeCreatureMesh();
 
   const x     = cx + Math.cos(angle) * r;
   const z     = cz + Math.sin(angle) * r;
   const baseY = H(cx, cz) + floatH;
 
-  g.scale.setScalar(scale);
   g.position.set(x, baseY, z);
   g.rotation.y = Math.random() * Math.PI * 2;
   scene.add(g);
@@ -284,7 +249,6 @@ function makeGhosts(count = 8) {
 
 // Libération par le Vicieux (traque photo, vicieux.js) — mémorisée : une fois
 // libérées, les créatures errent librement à chaque visite, sans cage.
-const FREED_KEY = 'vicieux:libere';
 function _freeCreatures() {
   if (!_mainCage) return;
   markSonarCollected(FREED_KEY);
@@ -348,10 +312,36 @@ function makeStarfield() {
   }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  const mat = new THREE.PointsMaterial({ color: 0xCCDDFF, size: 1.3, sizeAttenuation: true,
+  const mat = _starMat = new THREE.PointsMaterial({ color: 0xCCDDFF, size: 1.3, sizeAttenuation: true,
     transparent: true, opacity: 0.9 });
   mat.fog = false;
   add(new THREE.Points(geo, mat));
+}
+
+// Le monde retenu, marqué sur la voûte : posé par la séance, il reste ensuite. userData.lock (0 à 1) :
+// l'anneau large qui se resserre pendant la séance.
+function _ringTex() {
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const x = c.getContext('2d');
+  x.strokeStyle = '#FFFFFF'; x.lineWidth = 5;
+  x.beginPath(); x.arc(64, 64, 52, 0, Math.PI * 2); x.stroke();
+  for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2; x.beginPath(); x.moveTo(64 + Math.cos(a) * 40, 64 + Math.sin(a) * 40); x.lineTo(64 + Math.cos(a) * 62, 64 + Math.sin(a) * 62); x.stroke(); }
+  const t = new THREE.CanvasTexture(c);
+  _textures.push(t);
+  return t;
+}
+function makeMarker() {
+  const g = new THREE.Group();
+  const sprite = (map, color, s) => {
+    const m = new THREE.SpriteMaterial({ map, color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
+    const sp = new THREE.Sprite(m); sp.scale.setScalar(s); g.add(sp); return sp;
+  };
+  sprite(null, 0xFFE2A0, 3);
+  g.userData.ring = sprite(_ringTex(), 0xFFC860, 18);
+  g.userData.lock = 0;
+  g.position.set(-24, 96, -112);
+  add(g);
+  _marker = g;
 }
 
 function makeWireMind() {
@@ -376,20 +366,14 @@ function makeWireMind() {
   _objects.push(g);
 
   _wireMindNPC = {
-    mesh: g, name: 'L\'Entité',
+    mesh: g, name: NAMES.entite,
     lines: DIALOGUES.l2_entite,
     lineIndex: 0, type: 'immobile', visible: true, hitR: 1.2,
     gameModule: null, raceState: null, fogState: null, pacteState: null,
   };
   _wireMindNPC.onDialogueEnd = () => {
     triggerMonologue(MONOLOGUES.l2_entity, 'l2_entity');
-    wireframeGame.load([
-      ..._anchorColumns,
-      _decoBalls[10],
-      _decoBalls[45],
-      _decoBalls[90],
-      _decoBalls[140],
-    ]);
+    wireframeGame.load([..._anchorColumns, ..._decoBalls]);
   };
   npcs.push(_wireMindNPC);
   _ghostNpcs.push(_wireMindNPC);
@@ -453,24 +437,58 @@ function _buildTerminal() {
   npcs.push(termNPC);
   _ghostNpcs.push(termNPC);
 
+  // Le mouton loucheur de la montagne, planté là sans raison. Même dessin que ses
+  // instances de mountains.js (_initSheepIM / animateMoutons), immobile, qui fixe le terminal.
   const sx = tx + 3.5, sz = tz - 2.5;
   const sy = H(sx, sz);
-  const stoneMat = new THREE.MeshPhongMaterial({ color: 0x887766, flatShading: true });
-  const stoneMesh = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.45, 0.18), stoneMat);
-  stoneMesh.rotation.y = -0.6;
-  stoneMesh.position.set(sx, sy + 0.22, sz);
-  add(stoneMesh);
+  const sheep = new THREE.Group();
+  sheep.position.set(sx, sy, sz);
+  sheep.rotation.y = Math.atan2(tx - sx, tz - sz);
+  // Lueur fixe : la salle est sombre et un mouton noir y disparaîtrait.
+  const bodyMat = new THREE.MeshPhongMaterial({ color: 0x221100, emissive: 0xFF2266, emissiveIntensity: 1.2, flatShading: true });
+  const faceMat = new THREE.MeshPhongMaterial({ color: 0x110800, emissive: 0xFF2266, emissiveIntensity: 0.9, flatShading: true });
+  const legMat  = new THREE.MeshPhongMaterial({ color: 0x998877, flatShading: true });
+  const eyeSMat = new THREE.MeshPhongMaterial({ color: 0xFFFFFF, emissive: 0x888888, emissiveIntensity: 0.15 });
+  const eyePMat = new THREE.MeshPhongMaterial({ color: 0x111111 });
+  const body = new THREE.Mesh(new THREE.IcosahedronGeometry(0.50, 1), bodyMat);
+  body.scale.set(1.35, 0.80, 0.92);
+  body.position.set(0, 0.70, 0);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.33, 7, 6), faceMat);
+  head.position.set(0, 0.96, 0.52);
+  sheep.add(body, head);
+  const legGeo = new THREE.CylinderGeometry(0.058, 0.072, 0.48, 4);
+  for (const [lx, lz] of [[-0.22, 0.24], [0.22, 0.24], [-0.22, -0.24], [0.22, -0.24]]) {
+    const leg = new THREE.Mesh(legGeo, legMat);
+    leg.position.set(lx, 0.28, lz);
+    sheep.add(leg);
+  }
+  const eyeSGeo = new THREE.SphereGeometry(0.075, 5, 4);
+  const eyePGeo = new THREE.SphereGeometry(0.038, 4, 3);
+  for (const k of [-1, 1]) {
+    const sclera = new THREE.Mesh(eyeSGeo, eyeSMat);
+    sclera.position.set(0.07 * k, 1.11, 0.87);
+    const pupil = new THREE.Mesh(eyePGeo, eyePMat);
+    pupil.position.set(0.04 * k, 1.11, 0.915);
+    sheep.add(sclera, pupil);
+  }
+  const smile = new THREE.Mesh(new THREE.RingGeometry(0.068, 0.092, 10, 1, 0, Math.PI),
+    new THREE.MeshBasicMaterial({ color: 0x1A0A06, side: THREE.DoubleSide }));
+  smile.rotation.z = Math.PI;
+  smile.scale.y = 0.38;
+  smile.position.set(0, 0.89, 0.851);
+  sheep.add(smile);
+  add(sheep);
 
-  _stoneSensor = new THREE.Object3D();
-  _stoneSensor.position.set(sx, sy + 0.5, sz);
-  scene.add(_stoneSensor);
-  const stoneNPC = {
-    mesh: _stoneSensor, name: 'Pierre gravée',
-    lines: DIALOGUES.l2_pierre_gravee,
-    lineIndex: 0, visible: true, hitR: 0.35,
+  _sheepSensor = new THREE.Object3D();
+  _sheepSensor.position.set(sx, sy + 1.0, sz);
+  scene.add(_sheepSensor);
+  const sheepNPC = {
+    mesh: _sheepSensor, name: 'Mouton loucheur',
+    lines: DIALOGUES.l2_mouton_loucheur,
+    lineIndex: 0, visible: true, hitR: 0.6,
   };
-  npcs.push(stoneNPC);
-  _ghostNpcs.push(stoneNPC);
+  npcs.push(sheepNPC);
+  _ghostNpcs.push(sheepNPC);
 }
 
 function _onAriaWin() {
@@ -485,7 +503,6 @@ function _onAriaWin() {
 
 export function load(_scene) {
   _terminalWon = !!localStorage.getItem('terminus_l2_won');
-  triggerMonologue(MONOLOGUES.l2_arrival, 'l2_arrival');
   initSonar({
     heightFn: H,
     color: 0x4488FF,
@@ -503,8 +520,7 @@ export function load(_scene) {
   addSonarTextNodes(SONAR_NODES.space);
   // Avant tout placement aléatoire : cage + orbite du Vicieux (rayon 6) dégagées.
   _unregisterCage = registerExclusionZone(CAGE_CX, CAGE_CZ, CAGE_R + 6);
-  _monolithNPC  = makeMonolith(-20, -32, H, VESTIGES.l2_monolith_1);
-  _monolithNPC2 = makeMonolith( 15,  30, H, VESTIGES.l2_monolith_2);
+  _monolithNPC = makeMonolith(15, 30, H, VESTIGES.l2_monolith_2);
   _buildTerminal();
 
   _origTerrainMat         = terrainMesh_.material;
@@ -514,6 +530,7 @@ export function load(_scene) {
   terrainMesh_.material   = _terrainMat;
 
   makeStarfield();
+  makeMarker();
 
   makePlanet({
     radius: 48, color: 0x4466BB, emissive: 0x112244, atmColor: 0x5588FF,
@@ -583,20 +600,43 @@ export function load(_scene) {
     orbitPhase: 0.91, axisAngle: Math.PI * 1.65,
   });
 
+  // Maquettes des mondes candidats : une InstancedMesh, sauf les quatre nœuds du wireframe
+  // (WIRE_BALLS, rangs parmi les boules posées), dont wireframe.js remplace la matière.
+  const balls = [];
   for (let i = 0; i < 200; i++) {
     const x = rr(-70, 70), z = rr(-70, 70);
     if (Math.hypot(x - CAGE_CX, z - CAGE_CZ) < CAGE_R + 2) continue;
+    if (Math.hypot(x, z) < 10) continue; // arrivée dégagée : la caméra de la séance y tourne autour de la sonde
     const r = rr(0.2, 1.8), dy = rr(0, 7);
     const col = COLS[Math.floor(Math.random() * COLS.length)];
-    const ball = new THREE.Mesh(
-      new THREE.SphereGeometry(r, 24, 16),
-      new THREE.MeshPhongMaterial({ color: col, emissive: col, emissiveIntensity: 0.12, flatShading: true })
-    );
-    ball.position.set(x, H(x, z) + r + dy, z);
-    add(ball);
-    _decoBalls.push(ball);
+    const y = H(x, z) + r + dy;
+    if (WIRE_BALLS.includes(balls.length)) {
+      const ball = new THREE.Mesh(
+        new THREE.SphereGeometry(r, 24, 16),
+        new THREE.MeshPhongMaterial({ color: col, emissive: col, emissiveIntensity: 0.12, flatShading: true })
+      );
+      ball.position.set(x, y, z);
+      add(ball);
+      _decoBalls.push(ball);
+    }
+    balls.push({ x, y, z, r, col });
     occupiedPositions.push({ x, z });
   }
+  const crowd = balls.filter((_, k) => !WIRE_BALLS.includes(k));
+  // L'émissif de chaque boule valait sa couleur × 0,12 : la couleur d'instance ne teinte que le
+  // diffus, on la fait aussi passer dans l'émissif (blanc × 0,12).
+  const ballMat = _ballMat = new THREE.MeshPhongMaterial({ color: 0xFFFFFF, emissive: 0xFFFFFF, emissiveIntensity: 0.12, flatShading: true });
+  ballMat.onBeforeCompile = sh => {
+    sh.fragmentShader = sh.fragmentShader.replace('vec3 totalEmissiveRadiance = emissive;', 'vec3 totalEmissiveRadiance = emissive * vColor.rgb;');
+  };
+  const ballIM = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 24, 16), ballMat, crowd.length);
+  const m4 = new THREE.Matrix4(), c3 = new THREE.Color();
+  crowd.forEach((b, k) => {
+    ballIM.setMatrixAt(k, m4.makeScale(b.r, b.r, b.r).setPosition(b.x, b.y, b.z));
+    ballIM.setColorAt(k, c3.setHex(b.col));
+  });
+  ballIM.computeBoundingSphere();
+  add(ballIM);
 
   _anchorColumns = [];
   for (let i = 0; i < 15; i++) {
@@ -614,7 +654,13 @@ export function load(_scene) {
       home:     { x: CAGE_CX, z: CAGE_CZ },
       lines:    DIALOGUES.l2_vicieux,
       say:      text => { openDialogueRaw('Le Vicieux', text); scheduleAutoClose(3500); },
-      onFreed:  _freeCreatures,
+      // Récompense ici, pas dans _freeCreatures : celle-ci repasse à chaque chargement une fois libérées.
+      onFreed:  () => {
+        _freeCreatures();
+        addLook('trail', 'mignons');
+        showFlash(LOOKS.freed, true);
+        save(currentLevel);
+      },
     });
     initPhotoZone({
       heightFn: H,
@@ -624,15 +670,26 @@ export function load(_scene) {
   }
 
   _redBallNPC = makeRedBall(-38, 38, 3);
-  catchGame.load();
-  memoryGame.load(_decoBalls);
   makeWireMind();
   _director = makeDirector(5, { near: true }); // circuit Espace
   _jukebox  = makeJukebox(3, { far: true });
   _mecano   = makeMecano();
+
+  // Première arrivée : la séance (le monologue d'arrivée suit sa fin).
+  const seance = !isExplorationMode() && !isSonarCollected('cine:seance');
+  _marker.visible = !seance;
+  if (seance) {
+    queueSeance({
+      planets: _planets, starMat: _starMat, floor: _floorU, marker: _marker, ballMat: _ballMat, nodes: _decoBalls,
+      orbitPos: (a, r, tilt, axis, out) => { const p = orbitPos(a, r, tilt, axis); return out.set(p.x, p.y, p.z); },
+    });
+  } else triggerMonologue(MONOLOGUES.l2_arrival, 'l2_arrival');
 }
 
 export function unload(_scene) {
+  stopSeanceMusic(); // séance abandonnée avant son départ : la musique du niveau suivant ne doit pas rester retenue
+  _floorU.uSeanceGlow.value = 0;
+  _marker = _ballMat = _starMat = null;
   clearAmbientPool();
   disposeSonar();
   if (_origTerrainMat) {
@@ -655,6 +712,7 @@ export function unload(_scene) {
   _objects.forEach(o => {
     scene.remove(o);
     o.traverse(child => {
+      if (child.isInstancedMesh) child.dispose();
       if (child.geometry) child.geometry.dispose();
       if (child.material) {
         if (Array.isArray(child.material)) child.material.forEach(m => m.dispose());
@@ -664,18 +722,15 @@ export function unload(_scene) {
   });
   _textures.forEach(t => t.dispose());
   if (_hexTex) { _hexTex.dispose(); _hexTex = null; _terrainMat.map = null; }
-  catchGame.stop();
-  memoryGame.stop();
   wireframeGame.stop();
   _wireMindNPC = null;
   _anchorColumns = [];
   if (_terminalScreenMat) { _terminalScreenMat.dispose(); _terminalScreenMat = null; }
   if (_terminalSensor)    { scene.remove(_terminalSensor); _terminalSensor = null; }
-  if (_stoneSensor)       { scene.remove(_stoneSensor); _stoneSensor = null; }
+  if (_sheepSensor)       { scene.remove(_sheepSensor); _sheepSensor = null; }
   if (_unregisterZone)    { _unregisterZone(); _unregisterZone = null; }
   if (_unregisterCage)    { _unregisterCage(); _unregisterCage = null; }
-  removeVestige(_monolithNPC);  _monolithNPC  = null;
-  removeVestige(_monolithNPC2); _monolithNPC2 = null;
+  removeVestige(_monolithNPC); _monolithNPC = null;
   _mainCage     = null;
   _creaturesNPC = null;
   disposePhotoZone();
@@ -733,11 +788,14 @@ export function updateLevel2(dt, playerPos) {
                           + 1.1 + Math.sin(gh.phase) * 0.22;
     }
 
-    // Queue qui ondule
-    for (let t = 0; t < gh.tailData.length; t++) {
-      gh.tailData[t].position.x = (t - 1) * 0.22 + Math.sin(gh.phase * 1.2 + t) * 0.08;
-      gh.tailData[t].position.y = -0.44 - t * 0.14 + Math.sin(gh.phase + t * 1.1) * 0.05;
-    }
+    waveTail(gh.tailData, gh.phase);
+  }
+
+  if (_marker) {
+    const ring = _marker.userData.ring;
+    ring.scale.setScalar(18 * (1 + 4 * _marker.userData.lock) * (1 + 0.06 * Math.sin(now * 2.2)));
+    ring.material.rotation += dt * 0.25;
+    ring.material.opacity = 0.55 + 0.35 * Math.sin(now * 2.2);
   }
 
   if (_wireMindNPC) {
@@ -746,7 +804,5 @@ export function updateLevel2(dt, playerPos) {
     _wireMindNPC.mesh.userData.inner.rotation.y -= dt * 0.7;
   }
 
-  catchGame.update(dt, playerPos);
-  memoryGame.update(dt, playerPos);
   wireframeGame.update(dt, playerPos);
 }

@@ -13,7 +13,7 @@
 // par      — score visé pour une bonne course. Sert à normaliser la performance
 //            entre des circuits incomparables. Contre la montre : temps visé (s),
 //            perf = par / temps. Longueurs : Neon 410u, Océan 538u, Désert 728u,
-//            Forêt 1206u, Madère 1640u (Espace 1326u, Lagon 915u).
+//            Forêt 1206u, Montagne 1640u (Espace 1326u, Lagon 915u).
 // duration — durée de la course, en repli si le morceau n'est pas encore décodé.
 // rain     — true : la pluie tombe pendant la course (main.js, shouldRain du niveau 7).
 // drones   — true : couche de rail shooter sur un circuit aux tours (vagues de
@@ -35,10 +35,10 @@ export const CIRCUITS = [
   // la poursuite), puis remonté (232 sardines dans le récif à la place de 40 ennemis). Repasser mode à 'spores' rend l'ancienne course (sur l'ancien morceau).
   { id: 2, name: 'Circuit Océan',  audio: 'ocean-circuit',  mode: 'rail',   par: 45000, duration: 178, endLaps: 5 },
   { id: 3, name: 'Circuit Désert', audio: 'desert-circuit', mode: 'laps',   par: 115, duration: 264, endLaps: 6, drones: true },
-  { id: 4, name: 'Circuit Madère', audio: 'mountains-circuit', mode: 'laps',   par: 120, duration: 240, endLaps: 2, rain: true },
-  // par provisoire (02/11) : estimé sans les as, que le rail n'a plus. À recaler une
-  // fois joué à la main. Repasser mode à 'shoot' rend l'ancienne course de tir.
-  { id: 5, name: 'Circuit Espace', audio: 'space-circuit',  mode: 'rail',   par: 40000, duration: 199 },
+  { id: 4, name: 'Circuit Montagne', audio: 'mountains-circuit', mode: 'laps',   par: 120, duration: 240, endLaps: 2, rain: true },
+  // Refait le 18/11 sur neon-circuit.mp3 (4:43 ; le slug reste space-circuit, ses cues pointent sur le mp3).
+  // par provisoire : l'ancien (40000 pour 199 s) au prorata de la durée, à recaler une fois joué.
+  { id: 5, name: 'Circuit Espace', audio: 'space-circuit',  mode: 'rail',   par: 56000, duration: 283 },
   // Course libre en attendant le choix du mode : tours bouclés sur la durée du
   // morceau (provisoire : island.mp3, 209 s). par ≈ 7 tours de 915u à ~36 u/s
   // de moyenne, non calibré.

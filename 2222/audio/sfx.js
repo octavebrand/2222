@@ -143,6 +143,72 @@ export function playTone(freq, { dur = 0.14, vol = 0.18, type = 'triangle', to =
   osc.stop(t + dur + 0.02);
 }
 
+// Note pincée des impacts façon planche « Circuit Horizons » (18/11) : une triangle et une carrée discrète à l'octave
+// (un peu désaccordée), dans un filtre qui se ferme très vite ; attaque sèche, decay court. Entendue des centaines de
+// fois par morceau (retour du 21/11, « usant ») : carrée à mi-volume, filtre plus bas, et chaque note varie un peu en
+// volume et en brillance pour ne pas sonner en mitraillette ; pan : place dans la stéréo (-1 gauche, 1 droite).
+export function playPluck(freq, vol = 0.155, pan = 0) {
+  if (!_ctx) _ctx = new (window.AudioContext || window.webkitAudioContext)();
+  if (_ctx.state === 'suspended') _ctx.resume();
+  const t = _ctx.currentTime, h = 0.85 + Math.random() * 0.3;
+  const o = _ctx.createOscillator(), o2 = _ctx.createOscillator(), g2 = _ctx.createGain(), fl = _ctx.createBiquadFilter(), g = _ctx.createGain();
+  o.type = 'triangle'; o2.type = 'square'; o.frequency.value = freq; o2.frequency.value = freq * 2.003; g2.gain.value = 0.45;
+  fl.type = 'lowpass'; fl.frequency.setValueAtTime(4200 * h, t); fl.frequency.exponentialRampToValueAtTime(500, t + 0.05);
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol * h * _toneGain, t + 0.003); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.085);
+  o.connect(fl); o2.connect(g2).connect(fl); fl.connect(g);
+  if (pan && _ctx.createStereoPanner) { const p = _ctx.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, pan)); g.connect(p).connect(_out()); }
+  else g.connect(_out());
+  o.start(t); o2.start(t); o.stop(t + 0.1); o2.stop(t + 0.1);
+}
+
+// Blip du verrou (son « horizons ») : sinus + triangle qui tombe d'une quinte sur sa note, très court ; delay (s)
+// le pose sur la grille du morceau.
+export function playBlip(freq, delay = 0, vol = 0.1) {
+  if (!_ctx) _ctx = new (window.AudioContext || window.webkitAudioContext)();
+  if (_ctx.state === 'suspended') _ctx.resume();
+  const t = _ctx.currentTime + delay;
+  const o = _ctx.createOscillator(), o2 = _ctx.createOscillator(), g = _ctx.createGain();
+  o.type = 'sine'; o2.type = 'triangle';
+  o.frequency.setValueAtTime(freq * 1.5, t); o.frequency.exponentialRampToValueAtTime(freq, t + 0.018);
+  o2.frequency.setValueAtTime(freq * 3, t); o2.frequency.exponentialRampToValueAtTime(freq * 2, t + 0.018);
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol * _toneGain, t + 0.002); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.09);
+  const g2 = _ctx.createGain(); g2.gain.value = 0.35;
+  o.connect(g); o2.connect(g2).connect(g); g.connect(_out());
+  o.start(t); o2.start(t); o.stop(t + 0.1); o2.stop(t + 0.1);
+}
+
+// Mélodie du son « horizons » : un motif de degrés de la pentatonique mineure, tiré à chaque verrouillage (jamais
+// deux fois de suite le même), départ décalé de ±2 degrés, parfois à l'envers. Les verrous la jouent, les impacts la rejouent.
+const PENTA  = [0, 3, 5, 7, 10];
+const MOTIFS = [
+  [0, 1, 2, 3, 4, 5, 6, 7],   // montée
+  [0, 2, 1, 3, 2, 4, 3, 5],   // tierces
+  [0, 4, 1, 5, 2, 6, 3, 7],   // sauts
+  [0, 1, 2, 1, 3, 2, 4, 3],   // vague
+  [2, 1, 3, 0, 4, 1, 5, 2],   // autour
+  [0, 0, 2, 1, 4, 3, 5, 7],   // appel
+  [4, 2, 3, 1, 2, 0, 1, 5],   // retombée
+];
+let _lastMotif = -1;
+export function pickMelody() {
+  let i; do i = Math.floor(Math.random() * MOTIFS.length); while (i === _lastMotif);
+  _lastMotif = i;
+  const m = Math.random() < 0.35 ? [...MOTIFS[i]].reverse() : MOTIFS[i];
+  return { m, s: Math.floor(Math.random() * 5) - 2 };
+}
+// Au-delà de 8 notes (super attaque), le motif reprend une octave plus haut.
+export function melodyFreq(root, mel, k) {
+  const d = mel.s + mel.m[k % 8] + 5 * Math.floor(k / 8);
+  return root * Math.pow(2, (PENTA[((d % 5) + 5) % 5] + 12 * Math.floor(d / 5)) / 12);
+}
+
+// Son du tir des circuits et du mode de tir : 'horizons' (note pincée en pentatonique mineure sur la tonique, impacts et verrous
+// sur les doubles croches, blip de verrou, une mélodie tirée par verrouillage, rien au relâché) ou 'classic' (l'ancien, par défaut). Choisi dans le menu pause du rail, gardé d'une partie à l'autre.
+let _shotSound = 'classic';
+try { _shotSound = localStorage.getItem('shotSound') === 'horizons' ? 'horizons' : 'classic'; } catch {}
+export const getShotSound = () => _shotSound;
+export function setShotSound(v) { _shotSound = v; try { localStorage.setItem('shotSound', v); } catch {} }
+
 // Bruit filtré, sans fichier : souffle de sable, sifflement, impact sourd. freq : centre du
 // filtre (passe-bande par défaut) ; to : où il glisse pendant dur ; q : sa résonance.
 let _noiseBuf = null;

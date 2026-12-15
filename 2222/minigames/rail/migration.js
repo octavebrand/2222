@@ -4,24 +4,23 @@
 // couleurs avec la profondeur, dans l'ordre où l'eau les avale : le rouge, puis le jaune, puis le vert. Toute la faune
 // des profondeurs monte vers la surface, comme chaque nuit : tout en bas des milliers de points de lumière, et les
 // plus proches passent sur la sonde (liste `migration` des cues) — poissons-lanternes en désordre, nuages de krill,
-// chaînes de salpes ; des méduses Atolla, rouges, qu'on ne peut pas abattre : lentes, elles montent comme des mines
-// dans la zone de la sonde, on les voit venir de loin et on passe entre elles ; et des baudroies chasseuses, un leurre
-// blanc pendu devant une masse sombre, qui montent se poster devant la sonde, la guettent une mesure puis foncent sur
-// elle (deux coups pour les abattre, le temps de la guette pour le faire). Rouge : on évite ; leurre blanc : on abat.
+// chaînes de salpes ; et des baudroies chasseuses, un leurre blanc pendu devant une masse sombre, qui montent se poster
+// devant la sonde, la guettent une mesure et demie puis foncent sur elle (deux coups pour les abattre, le temps de la guette
+// pour le faire). Ce qu'on esquive vient de la Méduse, tout au fond, qui tire vers la sonde (meduse.js ; elle remplace les
+// méduses Atolla le 09/11 : on ne lisait pas leur trajectoire, vues d'en haut).
 // Elles montent toutes droit ; ce qui passe sur la sonde la touche, on l'abat ou on s'écarte. Chaque bête abattue éclate en lumière et éclaire l'eau un instant
-// (migrationFlash, lu par oceanRoute.js). La falaise continue dans la chute.
+// (migrationFlash, lu par oceanRoute.js). La falaise continue dans la chute. Les bêtes ne dépendent pas de la fenêtre
+// du tombant (`on`, celle de la falaise et du décor) : quelques-unes annoncent la migration à la fin de l'intro.
 //
 // Groupe : { bar, beat?, kind, form, n?, lat?, a?, W?, A?, R?, center? }
 //   bar, beat — moment où le groupe croise la hauteur de la sonde
-//   kind      — 'lantern' | 'krill' | 'salp' | 'atolla' | 'angler' | 'siph' (le siphonophore géant, décor, qui monte dans le vide)
+//   kind      — 'lantern' | 'krill' | 'salp' | 'angler' | 'siph' (le siphonophore géant, décor, qui monte dans le vide)
 //   form      — 'scatter' (en désordre dans ±W côté, ±A devant ; center : la première monte sur la sonde),
-//               'cloud' (boule de rayon R), 'chain' (l'une après l'autre, en ondulant), 'aim' (un point au hasard de
-//               la zone de la sonde, graine fixe), 'hunt' (baudroie : monte se poster sous lat, a, guette HOLD_B temps en
+//               'cloud' (boule de rayon R), 'chain' (l'une après l'autre, en ondulant), 'hunt' (baudroie : monte se poster sous lat, a, guette HOLD_B temps en
 //               suivant la sonde du regard, puis fonce là où était la sonde au départ de la charge ; bar, beat : l'arrivée)
 //   lat, a    — place dans le repère du rail (côté, devant ; vue vers le bas : gauche/droite, haut/bas de l'écran)
 // Un saut en arrière dans le morceau (rail/index.js, touches de dev) ranime les bêtes.
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { scene, camera } from '../../world.js';
 import { fishGeometry } from './setpieces.js';
 import { floraBurst } from './flora.js';
@@ -33,17 +32,18 @@ const WALL = 48, WALL_DOWN = 170;          // la falaise, à droite du rail ; ju
 // centre de l'écran, mesuré le 08/11), en s'allumant sur FADE_T s ; sortie par le bas de la caméra ; contact. Une espèce
 // peut avoir sa montée (vr) et sa vue (rise).
 const VR = 34, RISE_T = 2.8, FADE_T = 0.8, PAST_T = 0.12, HIT_R = 1.7;
-const OFF_X = 6, OFF_Z = 5;               // zone de la sonde (rail/index.js)
-// Baudroies (retour du 08/11 : « elles arrivent beaucoup trop vite, on ne peut pas les avoir ») : montée vers leur poste
-// (s), guette (temps), charge (s), poste sous la hauteur de la sonde et d'où elles montent (u), coups pour les abattre.
-const APPROACH = 1.4, HOLD_B = 4, CHARGE = 0.55, HOVER_H = -8, HOVER_DROP = 60, HUNT_HULL = 2;
+// Baudroies (retours du 08/11 : « elles arrivent beaucoup trop vite, on ne peut pas les avoir », puis du 09/11 : encore
+// trop dures, la guette passe d'une mesure à une mesure et demie) : montée vers leur poste (s), guette (temps), charge (s),
+// poste sous la hauteur de la sonde et d'où elles montent (u), coups pour les abattre.
+const APPROACH = 1.8, HOLD_B = 6, CHARGE = 0.55, HOVER_H = -8, HOVER_DROP = 60, HUNT_HULL = 2;
+const FLARE_S = 24, FLARE_K = 2.5;          // la charge : un éclat de leurre plus gros et plus vif (retours du 09/11)
 const FLASH_KILL = 0.07, FLASH_DECAY = 1.6;
 const SIPH_N = 120, SIPH_VR = 16, SIPH_AHEAD = 70, SIPH_LAT = -48;
 const DEEP_N = 2200, DEEP_X = 260, DEEP_Y = 260, DEEP_Z = 320;
 const STREAK_N = 700, ST_X = 70, ST_Y = 80, ST_Z = 90, ST_RISE = 7;
 const TAU = Math.PI * 2, UP = new THREE.Vector3(0, 1, 0);
 // Lumières des bêtes : chacune sa couleur, tirée dans la palette de son espèce (retour du 08/11 : « plus colorés »).
-const BIO = { blanc: 0xF0FFFF, cyan: 0x5FF0FF, bleu: 0x6F8CFF, magenta: 0xFF5FD0, vert: 0x7FFF9A, jaune: 0xFFE070, violet: 0xB07FFF, rouge: 0xFF3050 };
+const BIO = { blanc: 0xF0FFFF, cyan: 0x5FF0FF, bleu: 0x6F8CFF, magenta: 0xFF5FD0, vert: 0x7FFF9A, jaune: 0xFFE070, violet: 0xB07FFF };
 const DEEP_PAL = ['cyan', 'bleu', 'magenta', 'vert', 'jaune', 'violet'];
 const POP = [0xFF5A3C, 0xFF9020, 0xFF4F8B, 0xC060FF, 0xFFE040, 0x3FD08A, 0xFF7070].map(h => new THREE.Color(h));
 const KINDS = {
@@ -54,10 +54,10 @@ const KINDS = {
   salp:    { s: 2.2, gs: 4.5, glow: ['vert', 'cyan', 'jaune'],
              geo: () => new THREE.CylinderGeometry(0.55, 0.45, 1.3, 10, 1, true).rotateX(Math.PI / 2),
              mat: () => new THREE.MeshBasicMaterial({ color: 0x8FF8E8, transparent: true, opacity: 0.4, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }) },
-  angler:  { s: 2.6, gs: 6, glow: ['blanc'], hunt: true,
-             geo: () => fishGeometry().scale(1.8, 1.7, 1.1), mat: () => new THREE.MeshLambertMaterial({ color: 0x262A36, emissive: 0x080A10 }) },
-  atolla:  { s: 1.9, gs: 7, glow: ['rouge'], ring: true, dodge: true, vr: 9, rise: 7,   // on ne peut pas les abattre : on les évite (08/11)
-             geo: () => _atolla(), mat: () => new THREE.MeshLambertMaterial({ color: 0x7A0E22, emissive: 0x3A0410, side: THREE.DoubleSide }) },
+  // Baudroie : plus grosse et plus claire, leurre plus grand (retour du 09/11 : « extrêmement vicieuses », à mieux voir) ;
+  // son contact (hit) reste celui d'avant, pour qu'un écart pendant la charge l'évite toujours.
+  angler:  { s: 3.8, gs: 9, hit: 2.75, glow: ['blanc'], hunt: true,
+             geo: () => fishGeometry().scale(1.8, 1.7, 1.1), mat: () => new THREE.MeshLambertMaterial({ color: 0x4A5470, emissive: 0x161C2C }) },
 };
 const CORALS = [
   { geo: branchCoral, n: 1300, s: [0.7, 1.4] },
@@ -67,7 +67,7 @@ const CORALS = [
 
 export const migTargets = [];
 export let migrationFlash = 0;
-let _path = null, _on = [0, 0], _fall = 0, _lastT = -1, _objs = [], _risers = [], _siph = null, _glowTex = null;
+let _path = null, _on = [0, 0], _fall = 0, _lastT = -1, _objs = [], _scenery = [], _risers = [], _siph = null, _glowTex = null;
 let _deep = null, _deepBase = null, _streaks = null, _stBase = null;
 const _lastCam = new THREE.Vector3(), _camVel = new THREE.Vector3(), _rel = new THREE.Vector3();
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _s = new THREE.Vector3(), _c = new THREE.Color();
@@ -104,6 +104,7 @@ export function buildMigration(path, at) {
   wg.setAttribute('position', new THREE.Float32BufferAttribute(ps, 3)); wg.setAttribute('color', new THREE.Float32BufferAttribute(cs, 3));
   wg.setIndex(idx); wg.computeVertexNormals();
   _add(new THREE.Mesh(wg, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })));
+  _scenery.push(_objs.at(-1));
 
   // Ses coraux, autour de la hauteur où passe le rail : l'eau leur prend le rouge, puis le jaune, puis le vert.
   for (const C of CORALS) {
@@ -118,7 +119,7 @@ export function buildMigration(path, at) {
       const p = POP[Math.floor(rnd() * POP.length)], k = 0.15 + 0.85 * Math.exp(-dep / 90);
       im.setColorAt(i, _c.setRGB(p.r * Math.exp(-dep / 30), p.g * Math.exp(-dep / 85), p.b * Math.exp(-dep / 240) + 0.04 * (1 - Math.exp(-dep / 60))).multiplyScalar(k));
     }
-    _add(im);
+    _add(im); _scenery.push(im);
   }
 
   // Les bêtes : chacune posée à l'endroit où elle croise la hauteur de la sonde, puis elle monte droit.
@@ -128,9 +129,9 @@ export function buildMigration(path, at) {
     _f.copy(g.tan).setY(0).normalize();
     const tgt = { kind: 'drone', pos: new THREE.Vector3(), alive: false, dead: false, col: BIO[K.glow[Math.floor(rnd() * K.glow.length)]], hull: K.hunt ? HUNT_HULL : undefined };
     tgt.onKill = () => _killed(tgt);
-    if (!K.dodge) migTargets.push(tgt);
+    migTargets.push(tgt);
     _risers.push({ kind, tgt, t, lat, a, aim: K.hunt ? new THREE.Vector3() : null,
-      rise: K.hunt ? APPROACH + HOLD_B * beatLen + CHARGE : K.rise ?? RISE_T, vr: K.vr ?? VR, base: g.pos.clone().addScaledVector(g.right, lat).addScaledVector(_f, a).add(_a.set(0, RIDE, 0)),
+      rise: K.hunt ? APPROACH + HOLD_B * beatLen + CHARGE : RISE_T, base: g.pos.clone().addScaledVector(g.right, lat).addScaledVector(_f, a).add(_a.set(0, RIDE, 0)),
       col: new THREE.Color(tgt.col), ph: rnd() * TAU, sw: 0.6 + rnd() * 0.8 });
   };
   for (const g of at.groups ?? []) {
@@ -145,8 +146,7 @@ export function buildMigration(path, at) {
         put(g.kind, t + r * Math.cos(v) / VR, g.lat + r * Math.sin(v) * Math.cos(u), g.a + r * Math.sin(v) * Math.sin(u));
       } else if (g.form === 'chain') {
         put(g.kind, t + i * 0.07 * barLen, g.lat + i * 0.5 + 2 * Math.sin(i * 0.9) + (rnd() - 0.5), g.a - i * 0.3 + 1.5 * Math.cos(i * 0.7));
-      } else if (g.form === 'aim') put(g.kind, t, (rnd() * 2 - 1) * OFF_X, (rnd() * 2 - 1) * OFF_Z);
-      else if (g.form === 'hunt') put(g.kind, t, g.lat, g.a);
+      } else if (g.form === 'hunt') put(g.kind, t, g.lat, g.a);
     }
   }
   for (const name in KINDS) {
@@ -156,12 +156,12 @@ export function buildMigration(path, at) {
     K.im.setColorAt(0, _c.setHex(0xFFFFFF));
     K.gpos = new Float32Array(n * 3); K.gcol = new Float32Array(n * 3);
     K.glow = _points(K.gpos, K.gcol, K.gs);
-    _add(K.im, K.glow);
-    if (K.ring) {
-      K.ringIM = new THREE.InstancedMesh(new THREE.TorusGeometry(1.05, 0.16, 6, 20), new THREE.MeshBasicMaterial({ color: 0xFF2244, fog: false }), n);
-      K.ringIM.frustumCulled = false; K.ringIM.count = 0;
-      _add(K.ringIM);
+    if (K.hunt) {   // l'éclat du leurre pendant la charge
+      K.fpos = new Float32Array(n * 3); K.fcol = new Float32Array(n * 3);
+      K.flare = _points(K.fpos, K.fcol, FLARE_S);
+      _add(K.flare);
     }
+    _add(K.im, K.glow);
   }
 
   // Tout en bas, le gros de la migration ; autour de la caméra, la neige marine qui monte en traits.
@@ -177,7 +177,7 @@ export function buildMigration(path, at) {
   const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(STREAK_N * 6), 3));
   _streaks = new THREE.LineSegments(sg, new THREE.LineBasicMaterial({ color: 0xCFE8FF, transparent: true, opacity: 0.3, depthWrite: false }));
   _streaks.frustumCulled = false;
-  _add(_deep, _streaks);
+  _add(_deep, _streaks); _scenery.push(_deep, _streaks);
 }
 
 // Distance de l'origine (la sonde) au segment [a, b].
@@ -201,13 +201,6 @@ function _makeGlow() {
   x.fillStyle = gr; x.fillRect(0, 0, 64, 64);
   return new THREE.CanvasTexture(c);
 }
-// Atolla : une ombrelle basse et un cône de tentacules, l'axe sur +Z (le nez des bêtes, vers le haut quand elles montent) ;
-// son anneau (TorusGeometry, dans le plan XY) prend la même matrice et ceint l'ombrelle.
-function _atolla() {
-  const dome = new THREE.SphereGeometry(1, 16, 8, 0, TAU, 0, Math.PI / 2).scale(1, 0.45, 1).toNonIndexed();
-  const cone = new THREE.ConeGeometry(0.8, 1.6, 10, 1, true).rotateX(Math.PI).translate(0, -0.8, 0).toNonIndexed();
-  return mergeGeometries([dome, cone]).rotateX(Math.PI / 2);
-}
 // Le siphonophore géant : une chaîne de perles lumineuses de 250 u qui monte lentement dans le vide, à gauche.
 function _siphBuild(g, t) {
   _f.copy(g.tan).setY(0).normalize();
@@ -228,14 +221,13 @@ function _killed(tgt) {
 }
 
 // Retourne true si une bête est passée sur la sonde cette image.
-export function updateMigration(dt, t, dist, playerPos, beat) {
+export function updateMigration(dt, t, dist, playerPos) {
   if (!_path) return false;
   if (t < _lastT - 0.5) for (const r of _risers) { r.tgt.dead = false; if (r.aim) r.tgt.hull = HUNT_HULL; }
   _lastT = t;
   migrationFlash = Math.max(0, migrationFlash - dt * FLASH_DECAY);
   const on = t > _on[0] && t < _on[1];
-  for (const o of _objs) o.visible = on;
-  if (!on) { for (const r of _risers) r.tgt.alive = false; return false; }
+  for (const o of _scenery) o.visible = on;
 
   let hit = false;
   const g = _path.getAt(dist);
@@ -261,7 +253,7 @@ export function updateMigration(dt, t, dist, playerPos, beat) {
         _dir.divideScalar(len || 1);
       }
     } else {
-      T.pos.copy(r.base); T.pos.y += r.vr * u;
+      T.pos.copy(r.base); T.pos.y += VR * u;
       T.pos.x += Math.sin(t * r.sw * 2 + r.ph) * 0.6; T.pos.z += Math.cos(t * r.sw * 1.7 + r.ph) * 0.6;
     }
     // Contact balayé entre deux images, testé encore l'image où elle sort : elle croise la sonde à ~45 u/s, une image
@@ -270,7 +262,7 @@ export function updateMigration(dt, t, dist, playerPos, beat) {
     _f.copy(T.pos).sub(playerPos);
     const near = r.pr ? _segDist(r.pr, _f) : _f.length();
     (r.pr ??= new THREE.Vector3()).copy(_f);
-    if (near < HIT_R + K.s * 0.4) {
+    if (near < (K.hit ?? HIT_R + K.s * 0.4)) {
       T.dead = true; T.alive = false; r.pr = null; hit = true;
       floraBurst(T.pos, [0xFF4060, 0xFFFFFF], { n: 20, speed: 10, petals: false, dust: true });
       continue;
@@ -282,28 +274,29 @@ export function updateMigration(dt, t, dist, playerPos, beat) {
     if (r.aim) _Z.copy(_dir.normalize());
     else _Z.set(Math.cos(t * r.sw * 2 + r.ph) * 0.25, 1, -Math.sin(t * r.sw * 1.7 + r.ph) * 0.25).normalize();
     _X.set(1, 0, 0).cross(_Z).normalize(); _Y.crossVectors(_Z, _X);
-    const fade = Math.min(1, (u + r.rise) / FADE_T), s = K.s * fade * (r.kind === 'atolla' ? 1 + 0.12 * Math.sin(t * 5 + r.ph) : 1);
+    const fade = Math.min(1, (u + r.rise) / FADE_T), s = K.s * fade;
     K.im.setMatrixAt(i, _m.makeBasis(_X.multiplyScalar(s), _Y.multiplyScalar(s), _Z.multiplyScalar(s)).setPosition(T.pos));
-    if (K.ring) K.ringIM.setMatrixAt(i, _m);
     T.pos.toArray(K.gpos, i * 3); _c.copy(r.col).multiplyScalar(fade).toArray(K.gcol, i * 3);
-    if (r.aim) {   // le leurre, pendu devant la tête : il palpite pendant la guette, clignote pendant la charge
+    if (r.aim) {   // le leurre, pendu devant la tête : il palpite pendant la guette ; pendant la charge, il clignote en grand éclat
       _a.copy(T.pos).addScaledVector(_dir, 1.4 * s).y += 0.6 * s;
-      _a.toArray(K.gpos, i * 3);
-      _c.multiplyScalar(u + CHARGE > 0 ? (Math.sin(t * 40) > 0 ? 1 : 0.25) : 0.65 + 0.35 * Math.sin(t * 6 + r.ph)).toArray(K.gcol, i * 3);
+      _a.toArray(K.gpos, i * 3); _a.toArray(K.fpos, i * 3);
+      const charge = u + CHARGE > 0, on = Math.sin(t * 30) > 0;
+      _c.multiplyScalar(charge ? (on ? 1 : 0.25) : 0.65 + 0.35 * Math.sin(t * 6 + r.ph)).toArray(K.gcol, i * 3);
+      _c.copy(r.col).multiplyScalar(charge && on ? FLARE_K : 0).toArray(K.fcol, i * 3);
     }
   }
   for (const name in KINDS) {
     const K = KINDS[name];
     K.im.count = K.n; K.im.instanceMatrix.needsUpdate = true;
     K.glow.geometry.setDrawRange(0, K.n);
-    K.glow.geometry.attributes.position.needsUpdate = K.glow.geometry.attributes.color.needsUpdate = true;
-    if (K.ring) {   // l'alarme des Atolla : l'anneau et la lueur rouges battent le temps
-      K.ringIM.count = K.n; K.ringIM.instanceMatrix.needsUpdate = true;
-      K.ringIM.material.color.setRGB(0.5 + 0.5 * beat, 0.08, 0.15);
-      K.glow.material.opacity = 0.45 + 0.55 * beat;
+    if (K.flare) {
+      K.flare.geometry.setDrawRange(0, K.n);
+      K.flare.geometry.attributes.position.needsUpdate = K.flare.geometry.attributes.color.needsUpdate = true;
     }
+    K.glow.geometry.attributes.position.needsUpdate = K.glow.geometry.attributes.color.needsUpdate = true;
   }
 
+  if (!on) { if (_siph) _siph.im.visible = _siph.glow.visible = false; return hit; }
   if (_siph) {
     const su = t - _siph.t, vis = su > -14 && su < 8;
     _siph.im.visible = _siph.glow.visible = vis;
@@ -347,6 +340,6 @@ export function updateMigration(dt, t, dist, playerPos, beat) {
 export function disposeMigration() {
   for (const o of _objs) { scene.remove(o); o.geometry.dispose(); o.material.dispose(); }
   _glowTex?.dispose();
-  _objs = []; _risers = []; _siph = null; _deep = _deepBase = _streaks = _stBase = null; _glowTex = null;
+  _objs = []; _scenery = []; _risers = []; _siph = null; _deep = _deepBase = _streaks = _stBase = null; _glowTex = null;
   migTargets.length = 0; _path = null; _lastT = -1; migrationFlash = 0;
 }

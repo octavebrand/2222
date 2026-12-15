@@ -1,4 +1,4 @@
-// Dangers au sol de la station de Madère (mission 7, Pluie infinie) : ce que les techniciens
+// Dangers au sol de la station de la montagne (mission 7, Pluie infinie) : ce que les techniciens
 // laissent derrière eux, lisible de haut comme en première personne (board de la station,
 // claude.ai/artifact/RxmgFkqhwkTFg95CEJ7rXZ).
 //   feu        — la boule tombe en cloche ; cercle de flammes 3 s, il brûle au sol (on le saute)

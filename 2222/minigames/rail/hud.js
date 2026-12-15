@@ -2,6 +2,7 @@
 // surcharge et bouclier en bas à gauche, voile plein écran sur les chocs.
 // Réticule, verrous et jugements restent dans railshooter/lockon.js.
 import { RAIL as T, INVENTORY } from '../../dialogues.js';
+import { playTone, playPluck, getShotSound, setShotSound } from '../../audio/sfx.js';
 
 let _root = null, _els = {}, _last = {};
 let _veil = 0, _veilCol = '255,0,60', _veilMax = 0.22;
@@ -42,6 +43,7 @@ export function initRailHUD() {
 export function flashRailHit()   { _veil = 0.5; _veilCol = '255,0,60';  _veilMax = 0.22; }
 export function flashRailNear()  { _veil = 0.35; _veilCol = '0,220,255'; _veilMax = 0.14; }
 export function flashRailBoost() { _veil = 0.4; _veilCol = '255,180,0'; _veilMax = 0.16; }
+export function flashRailDrop(k) { _veil = 0.5; _veilCol = '255,226,196'; _veilMax = k; }
 export function hideRailHint()   { if (_els.hint) _els.hint.style.opacity = '0'; }
 
 function _set(key, value, apply) {
@@ -131,11 +133,20 @@ export function showRailPause(on, onResume, onQuit) {
     const btn = 'background:none;border:1px solid #9FF4FF;color:#9FF4FF;padding:10px 26px;min-width:240px;cursor:pointer;font:14px monospace;letter-spacing:.25em';
     el.innerHTML = `<div style="font-size:26px;margin-bottom:14px">${T.pauseTitle}</div>
       <button id="rp-resume" class="rp-nav" style="${btn}">${T.btnResume}</button>
+      <button id="rp-sound" class="rp-nav" style="${btn};opacity:.85"></button>
       <button id="rp-quit" class="rp-nav" style="${btn};opacity:.75">${T.btnQuit}</button>`;
     document.body.appendChild(el);
   }
   el.querySelector('#rp-resume').onclick = onResume;
   el.querySelector('#rp-quit').onclick = onQuit;
+  // Son du tir : on bascule et on entend tout de suite la différence (une note de chaque).
+  const snd = el.querySelector('#rp-sound');
+  snd.textContent = T.shotSound(getShotSound());
+  snd.onclick = () => {
+    setShotSound(getShotSound() === 'classic' ? 'horizons' : 'classic');
+    snd.textContent = T.shotSound(getShotSound());
+    if (getShotSound() === 'classic') playTone(392, { dur: 0.18, vol: 0.16 }); else playPluck(392);
+  };
   el.style.display = 'flex';
 }
 

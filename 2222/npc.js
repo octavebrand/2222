@@ -185,10 +185,9 @@ export function resolveNPCs(px, pz, radius) {
 // Sonde de reconnaissance envoyée avant la reviabilisation du monde, hors service
 // depuis — elle erre de niveau en niveau. levelIndex sélectionne sa réplique
 // (SPHERE_ROUGE_LINES, dialogues.js) et marque son fil narratif comme vu.
-// Le mini-jeu de course-poursuite (race.js) ne se déclenche que sur ocean et
-// space — ailleurs elle ne fait
-// que parler.
-const RACE_ENABLED_LEVELS = [LV.OCEAN, LV.SPACE];
+// Le mini-jeu de course-poursuite (race.js) ne se déclenche que sur ocean —
+// ailleurs elle ne fait que parler (retirée du planétarium le 13/11).
+const RACE_ENABLED_LEVELS = [LV.OCEAN];
 export function makeRedBall(x, z, levelIndex) {
   const g       = new THREE.Group();
   const ballMat = new THREE.MeshPhongMaterial({

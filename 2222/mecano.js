@@ -4,6 +4,7 @@
 // `upgrades` (idle.js), lus par player.js et le reste : rien d'autre à sauvegarder ici.
 // Écran : maquette validée sur la board du mécano (mise en page du dock, police pixel,
 // spirale du lobby en fond). Textes : MECANO et INVENTORY (dialogues/common.js).
+import * as THREE from 'three';
 import { rr, isFreeSpot, scene, enableShadows, occupiedPositions, setWireframe, currentAtmosphere } from './world.js';
 import { activeHeightFn, currentLevel } from './levelManager.js';
 import { npcs } from './npc.js';
@@ -12,6 +13,7 @@ import { MATERIALS, getMaterial, giveGift, hasMaterials, spendMaterials, materia
          hasMetMecano, setMetMecano, ownsLook, addLook, setLook } from './inventory.js';
 import { addBoxCollider, removeCollider } from './collision.js';
 import { buildMecanoStand } from './mecanoMesh.js';
+import { dayTime, CYCLE } from './sky.js';
 import { isIslandShooterActive } from './minigames/islandShooter/index.js';
 import { MECANO as T, INVENTORY as I, MISC, LOOKS as L } from './dialogues.js';
 import { LOOKS as LOOK_LIST, LOOK_KINDS } from './cosmetics.js';
@@ -25,7 +27,7 @@ import { playHoverClick, playValidateClick, playConfirmClick } from './audio/sfx
 // ── RECETTES ──────────────────────────────────────────────────────────────────
 // tiers : [recette, data d'installation]. get/set : le niveau installé, dans upgrades.
 // needs : module à installer d'abord. soon : affiché, recette pas encore ouverte. hidden : pas
-// encore proposé (le Parapluie attend que Pluie infinie ait arrêté la pluie de Madère).
+// encore proposé (le Parapluie attend que Pluie infinie ait arrêté la pluie de la montagne).
 const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
 const flag = key => ({ get: () => (upgrades[key] ? 1 : 0), set: () => { upgrades[key] = true; } });
 export const MODULES = {
@@ -303,6 +305,12 @@ function _unevenness(x, z) {
   const hs = [[-1.3, -1.3], [1.3, -1.3], [-1.3, 1.3], [1.3, 1.3], [0, 0]].map(([dx, dz]) => activeHeightFn(x + dx, z + dz));
   return Math.max(...hs) - Math.min(...hs);
 }
+// 0 le jour, 1 la nuit : monte au coucher (sky.js, KF 0,74 → 0,84), retombe avant le lever (0,08).
+function _nightness() {
+  const p = dayTime / CYCLE;
+  const k = p >= 0.74 ? Math.min(1, (p - 0.74) / 0.1) : p < 0.08 ? 1 - p / 0.08 : 0;
+  return k * k * (3 - 2 * k);
+}
 export function makeMecano(opts = {}) {
   const cx = opts.cx ?? 0, cz = opts.cz ?? 0, minR = opts.minR ?? 10, maxR = opts.maxR ?? 30;
   // Le plus plat des emplacements libres tirés ; on s'arrête au premier assez plat.
@@ -316,14 +324,26 @@ export function makeMecano(opts = {}) {
   }
   if (x == null) { x = cx + minR; z = cz; }
 
-  const { g, anim } = buildMecanoStand();
+  const { g, anim, pool, setNight } = buildMecanoStand();
   const yaw = Math.round(Math.atan2(cx - x, cz - z) / (Math.PI / 2)) * (Math.PI / 2);
   g.position.set(x, activeHeightFn(x, z), z);
   g.rotation.y = yaw;
   scene.add(g);
   enableShadows(g);
   g.traverse(c => { if (c.material?.transparent) c.castShadow = false; });
-  g.children[0].onBeforeRender = () => anim(performance.now() / 1000);
+  // La flaque de lumière suit le sol autour du stand (jusqu'à 3,8 u, plus loin que la zone plate).
+  g.updateMatrixWorld(true);
+  const pp = pool.geometry.attributes.position, wv = new THREE.Vector3();
+  for (let i = 0; i < pp.count; i++) {
+    pool.localToWorld(wv.fromBufferAttribute(pp, i));
+    pp.setY(i, activeHeightFn(wv.x, wv.z) - g.position.y + 0.05);
+  }
+  pp.needsUpdate = true;
+  pool.geometry.computeBoundingSphere();
+  g.children[0].onBeforeRender = () => {
+    anim(performance.now() / 1000);
+    setNight(_nightness());
+  };
   occupiedPositions.push({ x, z });
   // Comptoir, poteaux et mécano dans une seule boîte : x ∈ [-1,25 ; 1,25], z ∈ [-1,25 ; 0,42] en local.
   const c = Math.round(Math.cos(yaw)), s = Math.round(Math.sin(yaw));
@@ -344,8 +364,8 @@ export function makeMecano(opts = {}) {
     npc,
     dispose() {
       g.traverse(o => {
-        if (!o.isMesh) return;
-        o.geometry?.dispose();
+        if (!o.isMesh && !o.isSprite) return;
+        if (o.isMesh) o.geometry?.dispose();
         [].concat(o.material).forEach(m => m.dispose());
       });
       scene.remove(g);

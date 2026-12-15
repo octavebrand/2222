@@ -13,6 +13,7 @@ class AudioManager {
     this._index      = 0;
     this._loadGen    = 0;
     this._wantPlay   = false; // play() demandé avant la fin du load() en cours
+    this.loadProgress = null; // 0-1 : téléchargement de la 1re piste du load() en cours (loadingScreen.js) ; null = taille inconnue
     this._startTime  = 0;     // AudioContext.currentTime au moment du play()
     this._playing    = false;
     this._volume     = 1;
@@ -51,6 +52,8 @@ class AudioManager {
     this._held = true;
     if (this._gainNode && this._ctx) { const g = this._gainNode.gain; g.cancelScheduledValues(this._ctx.currentTime); g.setValueAtTime(0, this._ctx.currentTime); }
   }
+  // Lâche la retenue sans rien relancer : niveau quitté avant la fin de la cinématique qui retenait.
+  unhold() { this._held = false; }
   release(fade = 3) {
     if (!this._held) return;
     this._held = false;
@@ -69,11 +72,30 @@ class AudioManager {
     g.linearRampToValueAtTime(this._volume * (1 - 0.65 * k), t + sec);
   }
 
-  async _fetch(url) {
+  async _fetch(url, onProgress) {
     try {
       const res  = await fetch(url);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = await res.arrayBuffer();
+      const total = Number(res.headers.get('Content-Length'));
+      let data;
+      if (onProgress && total && res.body) {
+        const reader = res.body.getReader(), chunks = [];
+        let got = 0;
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          chunks.push(value);
+          got += value.length;
+          // Plafonné : avec une compression HTTP, Content-Length compte les octets compressés.
+          onProgress(Math.min(1, got / total));
+        }
+        const bytes = new Uint8Array(got);
+        let o = 0;
+        for (const c of chunks) { bytes.set(c, o); o += c.length; }
+        data = bytes.buffer;
+      } else {
+        data = await res.arrayBuffer();
+      }
       return await this._getCtx().decodeAudioData(data);
     } catch (e) {
       console.warn('[AudioManager] load failed:', url, e.message);
@@ -95,7 +117,8 @@ class AudioManager {
     // La lecture est alors différée à la fin du chargement.
     this._buffer = null; this._buffers = []; this._urls = [];
     this._wantPlay = false;
-    const first = await this._fetch(list[0]);
+    this.loadProgress = null;
+    const first = await this._fetch(list[0], p => { if (gen === this._loadGen) this.loadProgress = p; });
     if (gen !== this._loadGen) return false; // un autre load() est passé entre-temps
     this._buffer     = first;
     this._buffers    = first ? [first] : [];
@@ -258,6 +281,10 @@ class AudioManager {
   getOutputLatency() { return this._ctx ? (this._ctx.outputLatency || this._ctx.baseLatency || 0) : 0; }
 
   getDuration() { return this._buffer?.duration ?? this._stems[0]?.buffer.duration ?? 0; }
+
+  // Contexte et volume partagés avec un morceau joué à part (la séance du planétarium).
+  getContext() { return this._getCtx(); }
+  getVolume()  { return this._volume; }
 
   setVolume(v) {
     this._volume = Math.max(0, Math.min(1, v));

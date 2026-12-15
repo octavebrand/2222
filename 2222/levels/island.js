@@ -21,9 +21,8 @@ import { isCinematicQueued } from '../cinematics/index.js';
 import { unlockLevel } from '../idle.js';
 import { refreshPortalLocks } from '../portals.js';
 import { getLastMainLevel, currentLevel } from '../levelManager.js';
-import { save, isExplorationMode } from '../saveManager.js';
-import { initPhotoZone, disposePhotoZone, inFrame, isPhotoUnlocked, grantCamera } from '../minigames/photo.js';
-import { playOpticModule, stopOpticModule } from '../minigames/opticModule.js';
+import { save } from '../saveManager.js';
+import { initPhotoZone, disposePhotoZone, inFrame } from '../minigames/photo.js';
 import { startIslandShooter, disposeIslandShooter, setPendingMission } from '../minigames/islandShooter/index.js';
 import { MISSIONS } from '../minigames/islandShooter/missions.js';
 import { playAbduction } from '../minigames/islandShooter/abduction.js';
@@ -142,6 +141,7 @@ const inBubbleZone = (x, z) => {
 };
 
 const WATER_LEVEL = 0.25; // doit rester synchro avec buildWater() ci-dessous
+export const creatureMinY = WATER_LEVEL + 0.2; // la créature libérée (mignon.js) se pose au sec
 
 // Apparition (lue par levelManager), choisie par l'utilisateur le 19/10 : dégagée
 // pour la cinématique du module optique (au centre de l'île, les arbres
@@ -194,7 +194,6 @@ let _seagrassResult   = null;
 let _fishResult       = null;
 let _ray              = null; // espèce inconnue (cliché du relevé)
 let _plant            = null; // plante inconnue, au fond du cratère
-let _introTimer       = null;
 const _reefMaterials   = []; // [{ mat, baseOpacity }] — assombris hors de l'eau
 let _wasUnderwater    = false;
 let _baseFov          = null;
@@ -601,14 +600,6 @@ export function load(_scene) {
     if (h > WATER_LEVEL + 0.1 && h < 1.5 && isFreeSpot(x, z, 5)) { rx = x; rz = z; break; }
   }
   _initReleve();
-  // Première venue : la sonde se découvre un module optique (cinématique), une
-  // fois le fondu d'arrivée passé et le joueur posé à son point d'apparition.
-  if (!isPhotoUnlocked() && !isExplorationMode()) {
-    _introTimer = setTimeout(() => {
-      _introTimer = null;
-      playOpticModule(() => { grantCamera(); save(currentLevel); });
-    }, 1400);
-  }
 
   // Mission de l'arène : la soucoupe enlève le joueur, puis on charge l'arène (levels/arena.js),
   // qui lance la mission et nous ramène ici au bilan.
@@ -716,7 +707,6 @@ function _initReleve() {
   _plant = makeCraterPlant();
   initPhotoZone({
     heightFn: H9,
-    reward:   800,
     endLine:  RELEVE.ui.unlocked,
     needsCamera: true, // pas de P avant l'éveil du module optique
     targets: [
@@ -735,14 +725,12 @@ function _initReleve() {
 
 // ── UNLOAD ────────────────────────────────────────────────────────────────────
 export function unload(_scene) {
-  clearTimeout(_introTimer); _introTimer = null;
   if (isCinematicQueued('monolithe-island')) setPlayerFrozen(false);
   if (_pastNow) _setPast(false);
   removeVestige(_steleNPC); _steleNPC = null;
   _siteZones.forEach(u => u()); _siteZones = []; _site = null;
   _radio = _machine = null;
   for (const k of Object.keys(_pastCols)) delete _pastCols[k];
-  stopOpticModule();
   disposePhotoZone();
   for (const o of [_ray?.g, _plant?.g]) {
     if (!o) continue;

@@ -8,7 +8,7 @@
 import * as THREE from 'three';
 import { renderer, camera } from '../world.js';
 import { setPhotoView, setCamPhi, resetCamPhi, setPlayerFrozen } from '../player.js';
-import { addData, getGauge, getGaugeMax, markSonarCollected, isSonarCollected } from '../idle.js';
+import { addData, getGaugeMax, markSonarCollected, isSonarCollected } from '../idle.js';
 import { triggerMonologue } from '../monologue.js';
 import { playValidateClick, playConfirmClick } from '../audio/sfx.js';
 import { RELEVE } from '../dialogues.js';
@@ -20,7 +20,7 @@ const MAX_FREE  = 30;                // clichés libres gardés — les clichés
 const SHOT_W    = 480;
 
 let _active = false, _albumOpen = false, _sheetOpen = false;
-let _cfg = null;           // { heightFn, targets: [{ id, check }], final: { id, check, progress } | null, reward, onComplete, endLine, needsCamera, update(dt, lensOn), onShot() → tag | null }
+let _cfg = null;           // { heightFn, targets: [{ id, check }], final: { id, check, progress } | null, onComplete, endLine, needsCamera, update(dt, lensOn), onShot() → tag | null }
 let _zoneDone = false;      // le dernier cliché vient de compléter la zone → planche de fin
 let _pendingShot = false;
 let _album = _loadAlbum(); // [{ img, tag, t }] — tag = id de cible ou null
@@ -325,12 +325,9 @@ function _evaluate() {
   const pool = pending.length || !_cfg.final || _isDone(_cfg.final.id) ? pending : [_cfg.final];
   const hit = pool.find(tg => tg.check());
   if (!hit) return null;
-  // Même règle que le sonar : jauge pleine = mémoire saturée, il faut transmettre.
-  if (getGauge() >= getGaugeMax()) { triggerMonologue(RELEVE.ui.gaugeFull); return null; }
 
   markSonarCollected(`releve:${hit.id}`);
   triggerMonologue(RELEVE[hit.id].sonde);
-  addData(_cfg.reward);
   _refreshList();
   if (_cfg.targets.every(tg => _isDone(tg.id)) && (!_cfg.final || _isDone(_cfg.final.id))) {
     _zoneDone = true;
@@ -367,6 +364,8 @@ function _openSheet() {
     _sheetEl.style.display = 'none';
     _sheetOpen = false;
     setPlayerFrozen(false);
+    // Pas de signal cliché par cliché : le relevé entier remplit la jauge, à transmettre à l'antenne.
+    addData(getGaugeMax());
     if (endLine) triggerMonologue(endLine);
   });
   _sheetEl.appendChild(btn);

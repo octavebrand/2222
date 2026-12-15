@@ -72,9 +72,10 @@ export function loadSave() {
 
 export function applyLoad(data) {
   _restoreFromSave(data);
-  // Ordre de l'histoire changé depuis la save (island passée avant mountains) :
-  // tout niveau situé avant un niveau déjà débloqué l'est aussi, sinon le
-  // joueur resterait bloqué devant un portail fermé au milieu de sa progression.
+  // Ordre de l'histoire changé depuis la save (island passée avant mountains,
+  // puis après space le 13/11) : tout niveau situé avant un niveau déjà
+  // débloqué l'est aussi, sinon le joueur resterait bloqué devant un portail
+  // fermé au milieu de sa progression.
   const last = STORY_ORDER.findLastIndex(lv => isLevelUnlocked(lv));
   for (let i = 0; i < last; i++) unlockLevel(STORY_ORDER[i]);
   initSeenMonologues(data.monologuesSeen);

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { scene } from '../../world.js';
-import { buildPath, buildMaderePts } from './path.js';
+import { buildPath, buildMountainsPts } from './path.js';
 import { BOOST_COUNT } from './obstacles.js';
 
 export const ROAD_W6    = 16;
@@ -20,7 +20,7 @@ let _totalLen = 1;
 let _marks = {};
 let _planarLen = 1;
 
-// Distance sur le tracé d'un repère de buildMaderePts + décalage en mètres
+// Distance sur le tracé d'un repère de buildMountainsPts + décalage en mètres
 // (planaires ; l'écart avec la longueur 3D reste sous 0,5 %).
 const _at = (mark, off = 0) => (_marks[mark] + off) / _planarLen * _totalLen;
 
@@ -758,7 +758,7 @@ export function updateTrack6(px, pz, dt = 0) {
 export function initTrack6() {
   if (_inScene) return;
   _objs.length = 0; _rings.length = 0;
-  const { pts, crestIdx, marks, planarLen } = buildMaderePts();
+  const { pts, crestIdx, marks, planarLen } = buildMountainsPts();
   circuitPath6 = buildPath(pts);
   _totalLen    = circuitPath6.totalLen;
   _marks = marks; _planarLen = planarLen;

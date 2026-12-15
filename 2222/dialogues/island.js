@@ -1,9 +1,14 @@
-// Textes du niveau Île (3e dans l'histoire) — tout ce que le joueur lit ou entend ici.
+// Textes du niveau Île (5e dans l'histoire) — tout ce que le joueur lit ou entend ici.
 // Assemblé par 2222/dialogues.js (les fichiers du jeu importent toujours depuis
 // dialogues.js : rien à toucher ailleurs quand on réécrit un texte).
 
 // ── PNJ
 export const DIALOGUES = {
+  // PLACEHOLDER — la créature libérée qui s'est installée ici (mignon.js), après la traque du Vicieux au planétarium.
+  creature_island: [
+    'Une île ! Avec du sable ! Le Vicieux nous montrait jamais rien.',
+    'Merci, merci, merci.',
+  ],
   mollusque: [ // makeMollusk — island, plage
     'Dégage, mollusque.',
     'Je ne supporte pas ces bestioles. Molles, même pas une once de colonne vertébrale.',
@@ -49,11 +54,6 @@ export const RELEVE = {
     sonde:     'Une plante au fond du cratère. Elle éclaire.',
     protocole: 'Végétal non répertorié — potentiel pharmaceutique',
   },
-};
-
-// ── BULLE — fin de la cinématique du module optique (minigames/opticModule.js)
-export const TUTORIAL = {
-  photo:  'Touche P pour utiliser le module photo', // fin de la cinématique du module optique (island)
 };
 
 // ── SPHÈRE ROUGE
@@ -107,7 +107,7 @@ export const ISLAND_SHOOTER = {
     overdrive: { name: 'Surcharge',        desc: 'la surcharge se remplit deux fois plus vite' },
     scope:     { name: 'Longue-vue',       desc: 'tu verrouilles de plus loin' },
     sap:       { name: 'Sève',             desc: 'un cœur tous les 25 abattus' },
-    magnet:    { name: 'Aimant',           desc: 'les ravitaillements viennent à toi' },
+    top:       { name: 'Toupie',           desc: 'chaque salve pleine lance 8 petits missiles autour de toi' },
     pearl:     { name: 'Perle de Rez',     desc: 'chaîne jusqu\'à ×6, un coup ne la casse plus' },
     glass:     { name: 'Masque de verre',  desc: 'dégâts ×2, un seul cœur rouge… et 3 cœurs bleus' },
     stone:     { name: 'Cœur de pierre',   desc: '+2 cœurs, mais tu es plus lent' },
@@ -128,7 +128,7 @@ export const ISLAND_SHOOTER = {
     hole:      { name: 'Trou noir',        desc: 'une salve pleine ouvre un trou qui aspire les ennemis' },
     reflect:   { name: 'Renvoi',           desc: 'un tir ennemi qui te frôle repart frapper son tireur ×2' },
     thorns:    { name: 'Hérisson',         desc: 'un cœur perdu lance douze missiles' },
-    spring:    { name: 'Ressort',          desc: 'en retombant d\'un saut, une onde blesse et repousse' },
+    snowball:  { name: 'Boule de neige',   desc: 'salves pleines d\'affilée : +1 verrou à chaque fois (jusqu\'à +4)' },
     trail:     { name: 'Sillage de lave',  desc: 'en te déplaçant, tu laisses une traînée de lave' },
     drum:      { name: 'Tambour de guerre', desc: 'une salve pleine sonne les ennemis proches : dégâts ×2' },
     frenzy:    { name: 'Frénésie',         desc: '8 abattus en 4 s : verrouillage instantané 5 s' },
@@ -198,6 +198,7 @@ export const ISLAND_SHOOTER = {
   glitchSwap:   (a, b) => `${a} → ${b}`,
   frenzy:       'FRÉNÉSIE',
   swarm:        (n, max) => `ESSAIM ${n}/${max}`,
+  snowball:     (n, max) => `BOULE DE NEIGE ${n}/${max}`,
   eclipse:      'ÉCLIPSE',
   // Phase 6 : déclenchements des objets (flashJudge, au-dessus du réticule).
   hermit:       (n, max) => `BERNARD ${n}/${max}`,

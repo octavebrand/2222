@@ -118,8 +118,9 @@ function _build() {
 }
 
 // Les flèches défilent tout ; ce qui est fabriqué est porté aussitôt, le reste n'est qu'essayé.
+// Un cosmétique sans recette (cadeau de l'histoire) n'apparaît qu'une fois obtenu.
 function _cycle(kind, d) {
-  const list = LOOK_LIST[kind], i = list.findIndex(x => x.id === _try[kind]);
+  const list = LOOK_LIST[kind].filter(x => x.rec || ownsLook(kind, x.id)), i = list.findIndex(x => x.id === _try[kind]);
   _try[kind] = list[(i + d + list.length) % list.length].id;
   if (ownsLook(kind, _try[kind])) setLook(kind, _try[kind]);
 }
