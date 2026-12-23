@@ -23,15 +23,15 @@ import { isCinematicQueued } from '../cinematics/index.js';
 import { setPlayerFrozen } from '../player.js';
 import { findWreckSpot, placeWreck } from '../wreck.js';
 import { clearColliders, addCircleCollider } from '../collision.js';
-import { refreshPortalLocks } from '../portals.js';
-import { getLastMainLevel, currentLevel } from '../levelManager.js';
+import { announceTravel } from '../worldMap.js';
+import { currentLevel } from '../levelManager.js';
 import { save } from '../saveManager.js';
 import { LV, storyNext } from '../levelIds.js';
 
 // Complétion sonar → débloque le niveau suivant de l'histoire (STORY_ORDER).
 function _onSonarComplete() {
   unlockLevel(storyNext(LV.OCEAN));
-  refreshPortalLocks(getLastMainLevel());
+  announceTravel(storyNext(LV.OCEAN));
   save(currentLevel);
 }
 
@@ -48,10 +48,6 @@ function slope4(x, z) {
   const dz = (H4(x, z+e) - H4(x, z-e)) / (2*e);
   return Math.min(1, Math.sqrt(dx*dx + dz*dz) * 0.6);
 }
-
-// Les portails gardent leur position de départ (tirée une fois pour tous les niveaux, sans connaître celui-ci) :
-// qu'aucun ne tombe près de l'épave ni dans le couloir de vue de la stèle, où se tourne le flash du passé.
-export function portalAllowed(x, z) { return !_wreck || !_wreck.tooClose(x, z); }
 
 export const atmosphere = {
   fogColor:     0x0A0A1A,

@@ -12,26 +12,23 @@ import { initSonar, disposeSonar, addSonarTextNodes } from '../minigames/sonar.j
 import { makeMonolith, removeVestige, readStele, setSteleHidden } from '../vestiges.js';
 import { makeDirector } from '../director.js';
 import { makeJukebox } from '../jukebox.js';
-import { makeDancer } from '../minigames/dance.js';
 import { buildScenery, disposeScenery, setSceneryVisible, inScenery } from './forestScenery.js';
-import { MONOLOGUES, VESTIGES, SONAR_NODES, SONAR_FIXED, SONAR_COMPLETION, CINEMATICS } from '../dialogues.js';
-import { queuePortalGuide } from '../cinematics/portalGuide.js';
+import { MONOLOGUES, VESTIGES, SONAR_NODES, SONAR_FIXED, SONAR_COMPLETION } from '../dialogues.js';
 import { queueSphereIntercept } from '../cinematics/sphereIntercept.js';
 import { queueMonolithFlashback } from '../cinematics/monolithFlashback.js';
 import { isCinematicQueued } from '../cinematics/index.js';
 import { unlockLevel } from '../idle.js';
-import { refreshPortalLocks, stashPortals } from '../portals.js';
-import { getLastMainLevel, currentLevel, getLevelSeed } from '../levelManager.js';
+import { announceTravel } from '../worldMap.js';
+import { currentLevel, getLevelSeed } from '../levelManager.js';
 import { save } from '../saveManager.js';
 import { LV, storyNext } from '../levelIds.js';
 
 // Complétion sonar → débloque le niveau suivant de l'histoire (STORY_ORDER).
 function _onSonarComplete() {
   unlockLevel(storyNext(LV.FOREST));
-  queuePortalGuide('zone-forest', storyNext(LV.FOREST), CINEMATICS.portalNext); // montre où aller ensuite
+  announceTravel(storyNext(LV.FOREST));
   // Jamais parlé à la Sphère rouge : elle vient intercepter la sonde avant le départ.
   queueSphereIntercept('sphere-forest', _redBallNPC, LV.FOREST);
-  refreshPortalLocks(getLastMainLevel());
   save(currentLevel);
 }
 
@@ -60,7 +57,6 @@ let _redBallNPC     = null;
 let _goddessNPC     = null;
 let _director       = null;
 let _jukebox        = null;
-let _dancer         = null;
 let _monolithNPC    = null;
 
 // Clairières : les nodes sonar y sont posés (initSonar({ spots })). Tirés au
@@ -134,7 +130,7 @@ function _setPast(on) {
   _decorObjects.forEach(({ obj }) => { obj.visible = !on; });
   for (const m of [_rocksMesh, _grassMesh, ..._fernsMeshes, ..._flowerMeshes, _craterClods]) if (m) m.visible = !on;
   setSceneryVisible(!on);
-  // PNJ (Déesse, Directeur, Danseur, Sphère rouge…) et portails : n'existaient pas.
+  // PNJ (Déesse, Directeur, Danseur, Sphère rouge…) : n'existaient pas.
   // Maillages masqués, lumières mises à 0 sans être retirées : en changer le nombre
   // recompilerait tous les shaders en pleine scène.
   for (const n of npcs) {
@@ -146,7 +142,6 @@ function _setPast(on) {
       } else if (c.isMesh || c.isPoints || c.isSprite || c.isLine) c.visible = !on;
     });
   }
-  stashPortals(on);
   setSteleHidden(_monolithNPC, on); // la borne aussi : elle dénotait dans le passé
 }
 
@@ -453,9 +448,8 @@ export function load(_scene) {
   });
   // Chacun son flux : leur présence ou leur nombre de tirages peut dépendre de la progression.
   randStream('directeur'); _director = makeDirector(1, { near: true }); // circuit Forêt
-  // Dock près de l'entrée, dans sa clairière, Danseur plus loin : échangés le 20/10.
+  // Dock près de l'entrée, dans sa clairière.
   randStream('jukebox');   _jukebox  = makeJukebox(LV.FOREST, _dockSpot ?? { far: true, minR: 14, boundR: 26 });
-  randStream('danseur');   _dancer   = makeDancer(H, { minR: 25, maxR: 52 });
 
   randStream('vestiges');
   addSonarTextNodes(SONAR_NODES.forest);
@@ -522,7 +516,6 @@ export function unload(_scene) {
 
   if (_director) { _director.dispose(); _director = null; }
   if (_jukebox)  { _jukebox.dispose();  _jukebox  = null; }
-  if (_dancer)   { _dancer.dispose();   _dancer   = null; }
   _clearingZones.forEach(unregister => unregister());
   _clearingZones.length = 0;
   _restoreGround();

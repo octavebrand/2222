@@ -7,8 +7,8 @@ import { dayTime, CYCLE, skyMat, sun, sunSpriteMat, haloSpriteMat, starsMat } fr
 import { npcs, makeRedBall, openDialogueRaw, closeDialogue, scheduleAutoClose } from '../npc.js';
 import { addData, unlockLevel, isSonarCollected, markSonarCollected } from '../idle.js';
 import { addCircleCollider } from '../collision.js';
-import { refreshPortalLocks } from '../portals.js';
-import { getLastMainLevel, currentLevel } from '../levelManager.js';
+import { announceTravel } from '../worldMap.js';
+import { currentLevel } from '../levelManager.js';
 import { save, isExplorationMode } from '../saveManager.js';
 import { triggerMonologue, clearAmbientPool } from '../monologue.js';
 import { initPhotoZone, disposePhotoZone, countInFrame, viewPitch, isPhotoUnlocked, grantCamera } from '../minigames/photo.js';
@@ -35,7 +35,7 @@ import { LV, storyNext } from '../levelIds.js';
 // sonde remarque la station dans les nuages : sa porte s'allume.
 function _onReleveComplete() {
   unlockLevel(storyNext(LV.MOUNTAINS));
-  refreshPortalLocks(getLastMainLevel());
+  announceTravel(storyNext(LV.MOUNTAINS));
   triggerMonologue(MONOLOGUES.l3_station, 'l3_station');
   _refreshDoor();
   _refreshElder();

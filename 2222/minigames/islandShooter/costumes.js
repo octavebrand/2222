@@ -921,11 +921,35 @@ function makeProbe() {
   const core = M(new T.SphereGeometry(.5, 18, 12), mat.b(0xFFFFFF));
   return { g: G(halo, shell, core), shell, core, halo };
 }
+// Avec le Scaphandre (scaphandre.js), la sonde est son casque, parti au combat (helmetLaunch.js) :
+// la même sphère, plus les écouteurs, l'antenne, le liseré de la visière (vers la visée) et la tuyère
+// dessous. Proportions du casque de scaphandre.js ramenées au rayon 1.
+function helmetParts() {
+  const orange = mat.l(0xFF7A3D), dark = mat.l(0x5B566A);
+  const ears = G(...[-1, 1].map(s => { const m = at(M(new T.CylinderGeometry(.22, .22, .2, 18), orange), s * .98, 0, 0); m.rotation.z = Math.PI / 2; return m; }));
+  const ant = G(at(M(new T.CylinderGeometry(.035, .035, 1, 6), dark), 0, .5, 0), at(M(new T.SphereGeometry(.14, 12, 10), mat.b(0xFF9A5A)), 0, 1.05, 0));
+  ant.position.set(.4, .82, .3); ant.rotation.z = -.2;
+  const visor = G(at(M(new T.TorusGeometry(.79, .08, 10, 36), orange), 0, 0, -.61), cap(1.008, .92, 0x1B2140, [0, 0, -1]));
+  const ring = at(M(new T.TorusGeometry(.32, .07, 8, 24), dark), 0, -.9, 0); ring.rotation.x = Math.PI / 2;
+  const flame = at(M(new T.ConeGeometry(.24, 1.1, 14, 1, true), mat.add(0xFF8A3D, .7)), 0, -1.5, 0); flame.rotation.x = Math.PI;
+  const core = at(M(new T.ConeGeometry(.12, .7, 10, 1, true), mat.add(0xFFF0B0, .85)), 0, -1.3, 0); core.rotation.x = Math.PI;
+  const jet = G(ring, flame, core);
+  return { ears, ant, visor, jet, tick: t => { const k = .85 + .2 * Math.sin(t * 47); flame.scale.set(1, k, 1); core.scale.set(1, k, 1); } };
+}
 // ids dans l'ordre de ramassage (ownedItems). Renvoie le groupe, ses pièces de base et
-// tick(t, beat) qui anime les costumes.
-export function dress(ids) {
+// tick(t, beat) qui anime les costumes. helmet : la sonde en casque du Scaphandre ; une pièce du
+// casque cède la place au costume de sa zone (écouteurs / côtés, antenne / dessus, tuyère / dessous).
+export function dress(ids, helmet = false) {
   const P = makeProbe(), by = {}, ticks = [];
   ids.forEach(id => { if (COST[id]) (by[COST[id].zone] ??= []).push(id); });
+  if (helmet) {
+    const H = helmetParts();
+    P.shell.material.opacity = .78;
+    if (!by.coque) P.g.add(H.visor);
+    if (!by.coque && !by.cotes) P.g.add(H.ears);
+    if (!by.dessus) P.g.add(H.ant);
+    if (!by.dessous) { P.g.add(H.jet); ticks.push(H.tick); }
+  }
   const has = x => ids.includes(x);
   const use = (id, parent, ctx) => { const r = COST[id].build({ P, has, ...ctx }); parent.add(r.o); if (r.tick) ticks.push(r.tick); };
   if (by.coque) { P.shell.visible = false; use(by.coque.at(-1), P.g, {}); }

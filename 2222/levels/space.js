@@ -11,8 +11,8 @@ import * as wireframeGame  from '../minigames/wireframe.js';
 import { openTerminus, isTerminusOpen } from '../minigames/terminus.js';
 import { unlockLevel, isSonarCollected, markSonarCollected, showFlash } from '../idle.js';
 import { addLook } from '../inventory.js';
-import { refreshPortalLocks } from '../portals.js';
-import { getLastMainLevel, currentLevel } from '../levelManager.js';
+import { announceTravel } from '../worldMap.js';
+import { currentLevel } from '../levelManager.js';
 import { save, isExplorationMode } from '../saveManager.js';
 import { triggerMonologue, clearAmbientPool } from '../monologue.js';
 import { initSonar, disposeSonar, addSonarTextNodes } from '../minigames/sonar.js';
@@ -28,7 +28,7 @@ import { LV, storyNext } from '../levelIds.js';
 // Complétion sonar → débloque le niveau suivant de l'histoire (STORY_ORDER).
 function _onSonarComplete() {
   unlockLevel(storyNext(LV.SPACE));
-  refreshPortalLocks(getLastMainLevel());
+  announceTravel(storyNext(LV.SPACE));
   save(currentLevel);
 }
 

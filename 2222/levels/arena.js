@@ -14,7 +14,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { scene, renderer, terrainMesh_ } from '../world.js';
 import { sun, ambLight, hemiLight, sunDisc, sunHalo, clouds, skyMat, starsMat } from '../sky.js';
 import { addBoxCollider, clearColliders } from '../collision.js';
-import { getPlayer, launchPlayer, snapCamera, getCamTheta, addCameraShake } from '../player.js';
+import { getPlayer, snapCamera, getCamTheta, addCameraShake } from '../player.js';
 import { burst, setBoltWalls } from '../minigames/railshooter/shots.js';
 import { playTone, playNoise } from '../audio/sfx.js';
 import { LV } from '../levelIds.js';
@@ -38,15 +38,12 @@ const GATE_N   = 6;
 // pour fuir ou prendre les ennemis à revers. Les deux autres portes restent des portes.
 const TELE_PAIRS = [[0, 3, 0x7FE3E0], [2, 5, 0xFFE14D]];
 const TELE_IN = 1.9, TELE_OUT = 4.5, TELE_COOL = 1.2;
-// Trampolines : propulsent le joueur à ~11 u (v²/2g avec g = 22) : vu de haut, la sonde
-// monte vers la caméra et passe par-dessus les tirs.
-const PAD_N = 3, PAD_R = 1.6, PAD_DIST = 9, PAD_VY = 22, PAD_COOL = 1;
 const TIERS    = [[R + 4, 3.5], [R + 7, 5.5], [R + 10, 7.5], [R + 13, 9.5]];   // [rayon du bord, hauteur]
 const SEAT_GAP = 1.7;
 const AUDIENCE_PAINTS = [0x5A5880, 0x6A6898, 0xD8352B, 0xF0BE2C, 0x2F68DC, 0x9A9CB0];
 const VISOR_COLS = [CYAN, PINK, GOLD, 0x7CFF8A];
 
-let _decor = [], _origTerrainMat = null, _gates = [], _crowd = null, _visors = null, _seats = [], _pads = [];
+let _decor = [], _origTerrainMat = null, _gates = [], _crowd = null, _visors = null, _seats = [];
 let _grid = null, _coverPos = [], _pylonHeads = [], _teleCool = 0, _teleFlash = null;
 let _cheer = 0, _boo = 0, _t = 0, _host = null, _started = false;
 const _dummy = new THREE.Object3D(), _col = new THREE.Color(), _v3 = new THREE.Vector3();
@@ -222,56 +219,10 @@ function _boltBlocked(x, y, z) {
   return false;
 }
 
-// Trois trampolines néon autour du centre : anneau, disque lumineux, chevrons qui montent.
-function _launchPads() {
-  for (let k = 0; k < PAD_N; k++) {
-    const a = k / PAD_N * Math.PI * 2 + Math.PI / 6, x = Math.sin(a) * PAD_DIST, z = Math.cos(a) * PAD_DIST;
-    const g = new THREE.Group();
-    g.position.set(x, 0.04, z);
-    const ring = new THREE.Mesh(new THREE.RingGeometry(PAD_R - 0.2, PAD_R, 40), glow(0x7CFF8A, { side: THREE.DoubleSide }));
-    ring.rotation.x = -Math.PI / 2;
-    const disc = new THREE.Mesh(new THREE.CircleGeometry(PAD_R - 0.2, 40), glow(0x7CFF8A, { transparent: true, opacity: 0.25,
-      depthWrite: false, blending: THREE.AdditiveBlending }));
-    disc.rotation.x = -Math.PI / 2; disc.position.y = 0.01;
-    g.add(ring, disc);
-    const chevrons = [];
-    for (let i = 0; i < 3; i++) {
-      const c = new THREE.Mesh(new THREE.TorusGeometry(0.9 - i * 0.2, 0.05, 6, 24), glow(0x7CFF8A, { transparent: true, opacity: 0.6,
-        depthWrite: false, blending: THREE.AdditiveBlending }));
-      c.rotation.x = Math.PI / 2; g.add(c); chevrons.push(c);
-    }
-    add(g);
-    _pads.push({ x, z, disc, chevrons, cool: 0, armed: true });
-  }
-}
-
-function _updatePads(dt) {
-  const p = getPlayer().position;
-  for (const pad of _pads) {
-    pad.cool = Math.max(0, pad.cool - dt);
-    pad.chevrons.forEach((c, i) => {
-      const u = (_t * 0.8 + i / 3) % 1;
-      c.position.y = u * 2.4; c.material.opacity = 0.6 * (1 - u);
-    });
-    pad.disc.material.opacity = 0.2 + Math.sin(_t * 5) * 0.08 + pad.cool * 0.5;
-    // Il faut en sortir pour qu'il resserve : sinon, retombé dessus sans bouger, on rebondissait sans fin.
-    const on = Math.hypot(p.x - pad.x, p.z - pad.z) < PAD_R;
-    if (!on) pad.armed = true;
-    if (pad.armed && !pad.cool && p.y < 0.3 && on) {
-      pad.cool = PAD_COOL; pad.armed = false;
-      launchPlayer(PAD_VY);
-      playTone(180, { dur: 0.5, vol: 0.18, type: 'sine', to: 900 });
-      playNoise(800, { dur: 0.4, vol: 0.12, to: 3000, q: 1.2 });
-    }
-  }
-}
-
-export function getPads() { return _pads; }
-
 // ── SOLS ─────────────────────────────────────────────────────────────────────
 // Le sol change à chaque vague (missions.js : floors), choix du 17/10 :
 //   manege     — deux anneaux tournent en sens contraires et entraînent ce qui marche dessus ;
-//                le centre (où sont les trampolines) reste immobile.
+//                le centre reste immobile.
 //   extinction — les projecteurs s'éteignent : restent les néons, les visières, et une lumière
 //                douce qui suit le joueur (la seule du niveau).
 //   spirale    — (25/10) la spirale violette s'ouvre au sol et tourne : un tourbillon qui entraîne
@@ -492,7 +443,7 @@ export function load() {
   sunDisc.visible = false; sunHalo.visible = false;
   clouds.forEach(c => { c.visible = false; });
   renderer.setClearColor(0x0B1030, 1);
-  _floor(); _wall(); _stands(); _pylons(); _cover(); _launchPads(); _audience(); _hostDroid(); _buildFloorModes();
+  _floor(); _wall(); _stands(); _pylons(); _cover(); _audience(); _hostDroid(); _buildFloorModes();
   setBoltWalls(_boltBlocked);
 }
 
@@ -504,7 +455,7 @@ export function unload() {
     o.traverse?.(c => { if (c.geometry) c.geometry.dispose(); if (c.material) [].concat(c.material).forEach(m => m.dispose()); });
     scene.remove(o);
   }
-  _decor = []; _gates = []; _seats = []; _pads = []; _crowd = _visors = _host = null;
+  _decor = []; _gates = []; _seats = []; _crowd = _visors = _host = null;
   _teleFlash?.remove(); _teleFlash = null; _teleCool = 0;
   _grid = null; _coverPos = []; _pylonHeads = []; _rings = []; _spiral = null;
   _floorMode = 'normal'; _darkK = 0; _lamp = null;
@@ -520,7 +471,6 @@ export function updateArena(dt) {
   _t += dt;
   _cheer = Math.max(0, _cheer - dt); _boo = Math.max(0, _boo - dt);
   if (_crowd) _drawCrowd(dt);
-  _updatePads(dt);
   _updateFloor(dt);
   for (const g of _gates) {
     g.openT = Math.max(0, g.openT - dt);
@@ -535,7 +485,7 @@ export function updateArena(dt) {
   const mission = takePendingMission();
   if (mission != null) {
     // Vue de haut depuis le 25/10 (« particulièrement galère » en première personne), comme le donjon.
-    startIslandShooter({ heightFn, waterY: -50, mission, away: true, bound: bound - 1, gates: _gates, pads: [..._pads, ...getTeleports()],
+    startIslandShooter({ heightFn, waterY: -50, mission, away: true, bound: bound - 1, gates: _gates, pads: getTeleports(),
       // Caméra un peu plus haute que dans le donjon (28 u) : « difficile », on voyait trop peu autour (25/10).
       floor: setFloorMode, drift: floorDrift, topDown: true, topDist: 32,
       react: arenaReact, onClose: () => returnToRadio() });

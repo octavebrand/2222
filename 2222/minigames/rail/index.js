@@ -25,7 +25,6 @@ import { getPlayer } from '../../player.js';
 import { setBeatAmp } from '../../beat.js';
 import { addDataFlat } from '../../idle.js';
 import { addMaterial } from '../../inventory.js';
-import { setPortalsBlocked, setPortalsVisible } from '../../portals.js';
 import { lockDayTime, unlockDayTime, CYCLE, skyMat } from '../../sky.js';
 import { audioManager } from '../../audio/AudioManager.js';
 import { cueManager, registerCueHandler, unregisterCueHandler, barToTime } from '../../audio/CueManager.js';
@@ -366,7 +365,6 @@ export function load() {
   _fwd.copy(_a).sub(_path.getAt(-4).pos).setY(0).normalize();
 
   if (terrainMesh_) terrainMesh_.visible = false;
-  setPortalsBlocked(true); setPortalsVisible(false);
   _savedFov = camera.fov; _savedFar = camera.far;
   camera.far = _track.far ?? camera.far;
   _speed = _speedAt(0);
@@ -419,7 +417,6 @@ export function unload() {
 
   getPlayer().rotation.set(0, 0, 0);
   if (terrainMesh_) terrainMesh_.visible = true;
-  setPortalsBlocked(false); setPortalsVisible(true);
   unlockDayTime();
   unregisterCueHandler('impact');
   disposeCombat();

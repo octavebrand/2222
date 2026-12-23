@@ -17,23 +17,22 @@
 // setShooterView), Espace saute. Manette : stick droit vise, RT/RB verrouille.
 // Tab quitte (main.js). Perdre la souris (Échap) met en pause.
 import * as THREE from 'three';
-import { camera, renderer } from '../../world.js';
+import { camera, renderer, scene } from '../../world.js';
 import { getPlayer, setShooterView, setPlayerFrozen, addCameraShake, setCamPhi, resetCamPhi, isGamepadMenuActive,
-         setPhiRangeOverride, setCamDistOverride, setCamYawLocked, setAvatarHidden, snapCamera, getCamTheta } from '../../player.js';
+         setPhiRangeOverride, setCamDistOverride, setCamYawLocked, setAvatarHidden, getCamTheta, setJumpBlocked } from '../../player.js';
 import { audioManager } from '../../audio/AudioManager.js';
 import { cueManager } from '../../audio/CueManager.js';
 import { playTone, playNoise, playSfx, setToneGain } from '../../audio/sfx.js';
 import { sfxEmerge, sfxSink, sfxWoodShot, sfxWhistle, sfxSplit, sfxHowl, sfxGrowl, sfxPounce, sfxSnort, sfxCrash, sfxRoar, sfxSplash } from './sounds.js';
 import { initOrb, disposeOrb, placeOrb, renderOrb, orbMuzzle, orbFire, setOrbTint, orbHurt, setOrbTopDown } from './orb.js';
 import { initCombat, disposeCombat, combatStats, pressFire, releaseFire, updateCombat,
-         absorbShield, combatPlayerHit, enemyBolts, killTarget, fireMissiles, addShield, LOCK_MAX } from '../railshooter/combat.js';
+         absorbShield, combatPlayerHit, enemyBolts, killTarget, fireMissiles, addShield, setReload, setDamageBase, damageBase, superSpeed, LOCK_MAX } from '../railshooter/combat.js';
 import { fireBolt, burst, setBrightGround as brightMarks } from '../railshooter/shots.js';
-import { flashJudge, setReticleTint, hitMarker, padMoveReticle, lockRangeMul, isLocked } from '../railshooter/lockon.js';
+import { flashJudge, setReticleTint, hitMarker, padMoveReticle, isLocked, setSuperGauge, nudgeSuper, setLockUncapped, setLockBase, popScore } from '../railshooter/lockon.js';
 import { fmtNumber } from '../index.js';
-import { initHud, disposeHud, setZone, drawRadar, itemIcon, joltZone, showRadar } from './hud.js';
+import { initHud, disposeHud, setZone, drawRadar, itemIcon, activeIcon, joltZone, showRadar } from './hud.js';
 import { addDataFlat } from '../../idle.js';
 import { npcs } from '../../npc.js';
-import { setPortalsVisible } from '../../portals.js';
 import { resolvePosition } from '../../collision.js';
 import { CUE_MODULES, playLevelMusic } from '../../levelManager.js';
 import { isExplorationMode } from '../../saveManager.js';
@@ -45,13 +44,14 @@ import { buildUnits, disposeUnits, drawMerc, hideMerc, drawBoat, hideBoat, drawI
 import { MISSIONS, MISSION_IDS, RADIO_IDS } from './missions.js';
 import { initLoot, dropLoot, lootTargets, updateLoot, disposeLoot, lootPicked, lootSummary } from './loot.js';
 import { initHazards, disposeHazards, clearHazards, updateHazards, lob, zap, addFog, inFog } from './hazards.js';
-import { G, rr, landSpot, tally } from './state.js';
+import { G, rr, landSpot, seaSpot, tally, sayOnce } from './state.js';
+import { initTide, disposeTide, clearTide, updateTide, spawnTide } from './tide.js';
 import { initAir, disposeAir, updateAir, spawnFormation, airCount, airTargets, clearAir, FORMATION_N } from './air.js';
 import { initSea, disposeSea, updateSea, spawnSea, seaCount, seaTargets, clearSea, lobShell } from './sea.js';
-import { spawnBoss } from './bosses.js';
+import { spawnBoss, BOSS_HULL_K } from './bosses.js';
 import { playWaveFx, updateWaveFx, disposeWaveFx } from './waveFx.js';
 import { noteClick, trackpadWarning } from './trackpad.js';
-import { ITEMS, VIALS, vialColor, initItems, disposeItems, spawnOffering, clearOffering, offerActive, updateItems, ownedItems, activeTemps,
+import { ITEMS, VIALS, vialColor, initItems, disposeItems, spawnOffering, clearOffering, offerActive, takeOffer, updateOffering, offerSpots, updateItems, ownedItems, activeTemps,
          spawnVial, vialTargets, setEvolution, waveCleared, tryRevive } from './items.js';
 import { onPlayerHit, isFrenzy, newWave, foeTimeK, aimAssist } from './effects.js';
 
@@ -60,9 +60,10 @@ const WAVE_PAUSE   = 3;     // souffle entre deux vagues, le temps de lire l'int
 const INTRO_T       = 3.5;
 const TONE_GAIN     = 1.6;   // les sons synthétisés du mode montés (retour du 17/10 : trop discrets)
 const HP_MAX        = 3;     // au départ ; le Cœur de bois en ajoute
-// Offrande à l'écran (cartes, offerCards.js) : elle monte OFFER_DELAY s après la vague ; le jeu reste
-// figé jusqu'au choix.
+// Offrande (socles dans le monde, items.js) : ils se posent OFFER_DELAY s après la vague ; la vague suivante
+// attend qu'on en prenne un, puis part OFFER_NEXT s plus tard (17/12).
 const OFFER_DELAY   = 2.4;
+const OFFER_NEXT    = 3;
 const VIAL_P        = 0.08;  // chance qu'un ennemi abattu lâche une fiole (missions à objets ; 5 % jusqu'au 25/10)
 // Évolution, façon Rez : tous les EVO_KILLS abattus sans perdre de cœur rouge, la forme monte
 // d'un cran (jusqu'à EVO_MAX : dégâts +15 % et verrouillage 10 % plus rapide par cran, réticule
@@ -76,6 +77,16 @@ const DEATH_T       = 1.6;
 // Encaisser fige le monde un instant (pas le joueur ni la caméra) : sans ça, le
 // coup se perdait dans l'action (retour du 23/10).
 const HITSTOP       = 0.09;
+// Gel des abattus (16/12) : il ne se figeait que quand le joueur encaissait. Un gros ennemi, le dernier impact
+// d'une salve pleine ou d'une surcharge, le boss. Assez court pour ne pas gêner la visée (le joueur ne gèle pas).
+const STOP_HEAVY    = 0.05;
+const STOP_SALVO    = 0.07;
+const STOP_BOSS     = 0.16;
+// Arcs hors champ (16/12, première personne) : un tir ennemi hors de l'écran qui passera à moins de THREAT_MISS u
+// dans moins de THREAT_ETA s s'annonce par un arc au bord, du côté d'où il vient ; THREAT_N au plus.
+const THREAT_MISS   = 2.6;
+const THREAT_ETA    = 1.1;
+const THREAT_N      = 3;
 const MUFFLE_T      = 0.28;   // musique étouffée après un coup
 const SPAWN_IN      = 0.45;
 // Mort en deux temps (19/10) : l'abattu se fige en blanc, enfle, puis se dissout en éclats ;
@@ -91,11 +102,17 @@ const ALIVE_MAX     = 16;
 // jusqu'à 48) ; à 80, la Longue-vue (×1,6) ne servait à rien. Elle ramène à 80.
 // Verrouillage de base (21/10, « trop facile, nos stats sont trop élevées de base »), remonté le 22/10
 // (« vraiment très dur ») de 2 verrous par salve / 1 par ennemi à 4 / 2 : tout le reste plus bas que
-// sur les circuits. Les verrous en plus, la portée, la vitesse viennent des objets : une partie peut
+// sur les circuits. Les verrous en plus, la vitesse viennent des objets : une partie peut
 // tomber sur les bons… ou pas, comme dans Isaac. Avant : 8 verrous, plusieurs par cible, 0,13 s, cercle 0,17, 80 u.
-const LOCK_RANGE    = [0, 35];
-const LOCK_BASE     = { max: 4, step: 0.2, radius: 0.12, perTarget: 2, waitImpact: true };
-const FULL_MIN      = 4;      // une salve n'est « pleine » (chaîne, public) qu'à partir de 4 verrous : le maximum de base
+// Portée illimitée depuis le 23/12 (« insupportable ») : tout ce qui est à l'écran se verrouille (35 u avant).
+const LOCK_RANGE    = [0, Infinity];
+// Portés du banc d'essai le 23/12 : 2 verrous par salve, plus de plafond fixe par ennemi (il prend ce qu'il faut pour
+// mourir), une salve est pleine dès qu'elle les a tous, et RELOAD_BASE s de rechargement entre deux salves, sans
+// verrouiller pendant (contre le « spam » ; combat.js : setReload). Avant : 4 verrous, 2 par ennemi, pleine à 4.
+const LOCK_BASE     = { max: 2, step: 0.2, radius: 0.12, perTarget: Infinity, waitImpact: true };
+const RELOAD_BASE   = 4;
+// Écart gardé entre deux ennemis au sol (× leurs tailles) : 0,9 jusqu'au 23/12, les paquets se balayaient d'un geste.
+const SEP           = 2;
 const SHIELD_EVERY  = 30;     // abattus pour un cœur bleu (20 avant le 21/10)
 const SALVO_ROOT    = 329.63; // mi — à accorder sur le morceau du mode
 const DEEP          = -0.7;   // les ennemis au sol ne s'aventurent pas plus profond
@@ -104,6 +121,7 @@ const JUMP_T        = 0.75;
 const RING_SPEED    = 9;
 const RING_MAX      = 9;
 const RING_BAND     = 0.6;
+const TIDE_FIRST    = 4;      // premier rouleau de Marée haute, après l'ouverture de sa vague
 const GROUNDED      = 0.35;   // au-dessus de ça, le joueur est en l'air et l'onde passe sous lui
 // Tikis : temps planté, puis enfouissement et réapparition ailleurs.
 const BURROW_UP     = [5, 8];
@@ -114,6 +132,12 @@ const GLITCH_EVERY  = [2.5, 4];
 const GLITCH_T      = 0.35;
 // Droïdes bleus : rayon du bouclier qu'ils posent sur leurs voisins.
 const SHIELD_R      = 7;
+// Banc d'essai (23/12), les deux ennemis « à abattre en premier » : le soigneur (heal) lance une onde verte qui rend
+// HEAL_N PV (K.heal) aux alliés à HEAL_R ; celui qui grossit (grow) prend +1 PV (K.growHp) et enfle toutes les GROW_EVERY s,
+// GROW_MAX fois.
+// Tous deux clignotent CAST_T s avant (le temps de les abattre).
+const HEAL_R = 8, HEAL_N = 1, HEAL_EVERY = [3.5, 4.5], HEAL_COL = 0x7CFF8A, CAST_T = 0.8;
+const GROW_EVERY = 5, GROW_MAX = 4, GROW_SIZE = 0.25;
 // Ère glaciaire (mission 4).
 // Loups et smilodons : bond sur le joueur (on l'esquive de côté), un seul loup de la meute à la fois.
 const POUNCE_T      = 0.6;
@@ -162,7 +186,8 @@ const BOAT_N        = 3;
 const SHORE_MAX     = 55;
 const BOAT_FAR      = 50;
 const BOAT_SPEED    = 16;
-const BOAT_HULL     = 10;    // 6 : au pilote auto, chaque bateau coulait avant d'accoster
+// 6 : au pilote auto, chaque bateau coulait avant d'accoster ; ÷5 comme les boss depuis le 23/12 (rechargement).
+const BOAT_HULL     = Math.ceil(10 * BOSS_HULL_K);
 const BOAT_VALUE    = 80;
 const BOAT_COL      = 0xFF3355;
 const BOAT_FIRE     = [2.2, 3.0];
@@ -192,12 +217,13 @@ let _t = 0, _now = 0, _hp = HP_MAX, _hpMax = HP_MAX, _inv = 0, _deadT = 0, _hint
 let _evo = 0, _evoK = 0;
 let _wave = 0, _waveT = 0, _waveOpen = false, _queue = [], _pending = 0;
 let _wavesCleared = 0, _dropped = 0, _taken = 0, _hits = 0, _killsToItem = ITEM_EVERY;
-let _boss = null, _won = false, _useAir = false, _useSea = false, _useHaz = false;
+let _boss = null, _won = false, _useAir = false, _useSea = false, _useHaz = false, _useTide = false, _tideT = 0;
 let _sayText = '', _sayT = 0, _paused = false, _lockedOnce = false, _lakeSaid = false;
 // Boucle en cours (1 = la mission telle quelle), points au début de la boucle, data gagnée par la
 // partie et pas encore versée (elle l'est quand la partie s'arrête : _close).
 let _loop = 1, _loopPts0 = 0, _runGain = 0, _bright = false, _frenzyShown = false, _storyWin = false;
-let _mouseHeld = false, _gpFireWas = false, _padSeen = false;
+let _mouseHeld = false, _gpFireWas = false, _gpSuperWas = false, _padSeen = false, _superWas = false, _superIdle = 0;
+const SUPER_NUDGE = 15;   // s : pleine et pas lancée, l'anneau rappelle sa touche (grossit, petit son)
 let _musicGen = 0, _ownMusic = false, _stemN = 0;
 let _flashEl = null, _pauseEl = null, _endEl = null;
 const _free = { merc: {}, boat: [], item: [] };
@@ -215,24 +241,62 @@ const _isLocked = () => document.pointerLockElement === _canvas;
 // Vue de haut (le donjon) : caméra et visée de la sortie en ville (minigames/sortie.js) — la souris
 // place le réticule sur l'écran, sans capture ; le stick droit le déplace librement, comme un
 // curseur (un cercle fixe autour du joueur imposait une portée que la souris n'avait pas, 25/10).
-// Le réticule ne s'éloigne pas de la sonde au-delà de TOP_AIM_R u (× la portée des objets : Longue-vue,
-// Pointe d'os, Brume) : sans ça, la souris visait tout l'écran (25/10).
-const TOP_PHI = 1.40, TOP_DIST = 28, TOP_AIM_R = 13;
+// Le réticule va partout à l'écran : la laisse de 13 u autour de la sonde (25/10) est retirée le 23/12.
+const TOP_PHI = 1.40, TOP_DIST = 28;
 // _topYaw : cap de la vue de haut, celui du début de mission (en revenant de la première personne, le cap
 // pris en visant tournait toute l'arène).
-let _top = false, _aimMouse = true, _topDist = TOP_DIST, _topUsed = false, _topYaw = 0, _baseTop = false;
-// Missions qui alternent les vues (missions.js : views, le grand show depuis le 25/10) : entre deux
-// vagues, la caméra glisse de l'ancienne pose à la nouvelle en VIEW_BLEND s.
-const VIEW_BLEND = 0.9;
-let _blendT = 0, _aimEl = null;
-const _vFrom = new THREE.Vector3(), _qFrom = new THREE.Quaternion(), _qTo = new THREE.Quaternion();
+let _top = false, _aimMouse = true, _topDist = TOP_DIST, _topUsed = false, _topYaw = 0;
+let _aimEl = null, _threatEl = null;
+const _threatArcs = [], _tc = new THREE.Vector3();
 const _mouseNdc = { x: 0, y: 0.25 };
 const _plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -1);
 const _ray = new THREE.Raycaster(), _aim = new THREE.Vector3(), _aimFar = new THREE.Vector3();
 const AIM_FAR = 150;
+// Banc d'essai (missions.js : test, 23/12) : variantes de la visée à basculer en jouant (touches 1 à 4), pour la
+// session ; hors du banc, rien ne change. hp : PV sous les ennemis · cap : plafond de verrous par cible (sans lui, rester
+// sur une cible y ajoute des verrous ; oui par défaut depuis le 23/12)
+// (lockon.js) · slow : réticule ralenti (SLOW_AIM) tant qu'on verrouille · dmg : dégâts à l'impact · reload : rechargement
+// entre deux salves (combat.js : setReload), _reloadS s, réglé sur 6 / 7 par pas de RELOAD_STEP. Verrous par salve : _locksS,
+// réglés sur 8 / 9 (2 au départ, 23/12 ; LOCK_BASE.max ailleurs) ; au banc, une salve est pleine dès qu'elle les a tous.
+// hp : touche 1, l'affichage des PV (le même réglage que celui du lobby, _hpMode).
+const TEST_OPTS = { hp: true, cap: true, slow: true, dmg: false, reload: true };
+// PV sous les ennemis, partout depuis le 23/12 : 'bar' (une barre longue comme les PV de départ), 'num' (le nombre) ou
+// false ; au choix dans les réglages du lobby (getHpDisplay), sauvegardé. Les missiles restants (une pastille par
+// missile) ont été essayés et écartés : les PV se lisent mieux. Affichés ×10 hors du banc (_hpK) : 10 = un missile.
+const HP_MODES = ['bar', 'num', false];
+let _hpMode = 'bar';
+try { const v = localStorage.getItem('shooter-hp'); if (v !== null) _hpMode = v === 'none' ? false : v; } catch {}
+export const getHpDisplay = () => _hpMode;
+export function cycleHpDisplay() {
+  _hpMode = HP_MODES[(HP_MODES.indexOf(_hpMode) + 1) % HP_MODES.length];
+  try { localStorage.setItem('shooter-hp', _hpMode || 'none'); } catch {}
+  return _hpMode;
+}
+const _hpK = () => 10 / damageBase();
+const TEST_DMG = 10;   // dégâts d'un missile au banc (missions.js : PV ×10)
+// Gros ennemi : 4 coups de base ou plus (Gros poisson, gel à l'abattage, chute).
+const _heavy = K => K.hull >= 4 * (_test ? TEST_DMG : 1);
+// Objet actif (board « Icônes et objets actifs », 22/12) : il remplace la surcharge sur A / LT (au banc, puis partout le
+// 23/12 ; la surcharge gagnée en abattant ne sert plus). Sa jauge se
+// remplit d'un abattu sur charge et se lit sur l'anneau du réticule. Actif de base : la Cloche de plongée, une bulle qui
+// rend intouchable dur s (on peut tirer dedans) — plus faible que la Surcharge, jugée « surpuissante ». La partie commence
+// jauge pleine (23/12) ; 30 abattus, c'était trop.
+const ACTIVES = { cloche: { charge: 20, dur: 6, col: 0x88DDFF } };   // 3 s : trop court (23/12)
+let _active = 'cloche', _actFrom = 0, _actUses = 0, _bellT = 0, _bell = null;
+const TEST_KEYS = { Digit1: 'hp', Digit2: 'cap', Digit3: 'slow', Digit4: 'dmg', Digit5: 'reload' };
+const RELOAD_STEP = 0.2, RELOAD_MAX = 8, LOCKS_MAX = 8;
+let _reloadS = 4, _locksS = 2;   // 1,2 s puis 2,5 s : « il faut plus » (23/12)
+const SLOW_AIM = 0.5, AIM_BACK = 8;
+let _test = false, _testEl = null, _hpEl = null;
+const _hpTags = [];
+const _opt = k => _test && TEST_OPTS[k];
+// Réticule lent à la souris : elle garde sa vitesse, l'écart avec le réticule s'accumule pendant l'appui, puis se
+// résorbe après le relâché (AIM_BACK /s) — le curseur système est caché, on ne le voit pas filer devant.
+const _aimOff = { x: 0, y: 0 };
 function _onTopMouseMove(e) {
-  _mouseNdc.x = e.clientX / innerWidth * 2 - 1;
-  _mouseNdc.y = 1 - e.clientY / innerHeight * 2;
+  const x = e.clientX / innerWidth * 2 - 1, y = 1 - e.clientY / innerHeight * 2;
+  if (_mouseHeld && _opt('slow')) { _aimOff.x -= (x - _mouseNdc.x) * (1 - SLOW_AIM); _aimOff.y -= (y - _mouseNdc.y) * (1 - SLOW_AIM); }
+  _mouseNdc.x = x; _mouseNdc.y = y;
   _aimMouse = true;
 }
 
@@ -245,20 +309,13 @@ export function takePendingMission() { const m = _pendingMission; _pendingMissio
 // Après la caméra (main.js) : ce qui suit le regard sans retard d'une frame.
 export function afterCameraIslandShooter(dt) {
   if (!_on || _phase === 'end') return;
-  if (_blendT > 0) {
-    _blendT = Math.max(0, _blendT - dt);
-    const u = 1 - _blendT / VIEW_BLEND, e = u * u * (3 - 2 * u);
-    camera.position.lerpVectors(_vFrom, camera.position, e);
-    _qTo.copy(camera.quaternion);
-    camera.quaternion.slerpQuaternions(_qFrom, _qTo, e);
-  }
   placeOrb(dt, _t);
 }
 // Après le rendu du monde : la sonde par-dessus, dans sa propre passe.
 export function afterRenderIslandShooter(renderer) { if (_on && _phase !== 'end') renderOrb(renderer); }
 export function hasPlayedIslandShooter() { return _played; }
 export function getIslandShooterRecord(id) { return _records[id] ?? null; }
-// Une mission s'ouvre en gagnant la précédente ; toutes ouvertes en exploration (comme les portails).
+// Une mission s'ouvre en gagnant la précédente ; toutes ouvertes en exploration (comme les mondes).
 // Une mission déjà jouée reste ouverte : le donjon inséré en 2e ne doit pas refermer les suivantes.
 export function isMissionOpen(id) { return id === MISSION_IDS[0] || !!_records[id - 1]?.won || !!_records[id] || isExplorationMode(); }
 // order 2 : L'ère glaciaire a pris la 4e fréquence le 17/10, Le grand large est passé 5e.
@@ -296,23 +353,27 @@ export function startIslandShooter({ heightFn, waterY, mission = 1, onClose, hid
   _loop = 1; _loopPts0 = 0; _runGain = 0; _bright = brightGround; _frenzyShown = false;
   setPlayerFrozen(false);   // l'enlèvement gèle le joueur jusqu'à l'arène
   _M = MISSIONS[mission]; _K = _M.kinds; _TM = T.missions[mission]; _total = _M.waves.length + 1;
+  // Jauge pleine au départ, sans l'annoncer (_superWas) : la radio parle déjà du départ de la mission.
+  _test = !!_M.test; _aimOff.x = _aimOff.y = 0; _actFrom = -ACTIVES[_active].charge; _actUses = 0; _bellT = 0; _superWas = true;
   _onClose = onClose ?? null;
   _t = 0; _hp = _hpMax = HP_MAX; _inv = 0; _stopT = 0; _hintT = HINT_T; _offerIn = 0; _regenK = 0;
   _evo = 0; _evoK = 0;
-  _floorSaid.clear(); _lakeSaid = false;
+  _floorSaid.clear(); _lakeSaid = false; _tideT = TIDE_FIRST;
   _wave = -1; _waveT = INTRO_T; _waveOpen = false; _queue = []; _pending = 0;
   _wavesCleared = _dropped = _taken = _hits = 0; _killsToItem = ITEM_EVERY;
   _boss = null; _won = false; _paused = false; _lockedOnce = false;
   _now = audioManager.isPlaying() ? audioManager.getCurrentTime() : 0;
   _lastPos.copy(getPlayer().position);
-  Object.assign(G, { H: heightFn, waterY, t: 0, phase: 'play', vel: _vel, spawned: 0, killed: 0, kills: {},
+  Object.assign(G, { H: heightFn, waterY, t: 0, phase: 'play', vel: _vel, spawned: 0, killed: 0, kills: {}, texts: _TM, said: new Set(),
     hurt: () => { if (_phase === 'play' && _inv <= 0) _hurt(); }, say: _say, dropItem: _dropItem, queueSquad: _queueSquad,
     dropLoot, lootPicked: (name, col) => flashJudge(`+1 ${name}`, col),
     ring: _ring, spawnMerc: (kind, x, z, y0) => _spawnMerc(kind, x, z, 0.3, y0),
     bound, gates, pads, react, floor, drift, impact, rocks, surface, hole, extraTargets, top: topDown,
     canOpenWave, waveCleared: onWaveCleared, banItems, newLoop,
+    // Banc d'essai : trois socles à chaque offrande, tirés dans tout le pool (items.js).
+    allItems: !!MISSIONS[mission].test, offerN: MISSIONS[mission].test ? 3 : null,
     // Carte choisie (dans le geste du joueur) : on rend la main, et la souris en première personne.
-    afterOffer: () => { setPlayerFrozen(false); if (!_top && !_padSeen) _requestLock(); },
+    afterOffer: () => { _waveT = OFFER_NEXT; },
     hp: () => ({ hp: _hp, max: _hpMax }),
     heal: n => { _hp = Math.min(_hpMax, _hp + n); }, invuln: sec => { _inv = Math.max(_inv, sec); },
     addMaxHp: n => { _hpMax += n; _hp += n; }, setMaxHp: n => { _hpMax = n; _hp = Math.min(_hp, n); } });
@@ -328,35 +389,43 @@ export function startIslandShooter({ heightFn, waterY, mission = 1, onClose, hid
   if (_useAir) initAir(_M.airLook);
   if (_useSea) initSea();
   if (_useHaz) initHazards();
+  // Rouleaux (tide.js) : la marée de la mission, ou le raz-de-marée de la reine.
+  _useTide = !!_M.tide || _M.boss === 'queen';
+  if (_useTide) initTide();
   initCombat({
     root: SALVO_ROOT,
     lockRange: LOCK_RANGE,
-    lock: LOCK_BASE, fullMin: FULL_MIN, shieldKills: SHIELD_EVERY,
+    // Au banc, pas de plafond fixe par ennemi (perTarget) : il prend ce qu'il faut pour mourir.
+    lock: _test ? { ...LOCK_BASE, max: _locksS } : LOCK_BASE, shieldKills: SHIELD_EVERY, noSuper: true,
     onFullSalvo: () => G.react('cheer'),
     onImpact: _onImpact,
     onSuper:  () => addCameraShake(0.5),
+    onVolley: () => orbFire(),
   });
+  setLockUncapped(_test && !TEST_OPTS.cap);
+  _applyReload();
+  if (_test) setDamageBase(TEST_DMG);
   brightMarks(brightGround);
   initItems();
   initOrb();
   initHud();
   setToneGain(TONE_GAIN);
 
-  // Le temps de la partie, les PNJ de l'île ne répondent plus à E, et les portails
-  // disparaissent (sinon on changeait de niveau en pleine partie en marchant dedans).
+  // Le temps de la partie, les PNJ de l'île ne répondent plus à E (le voyage, lui, est fermé
+  // pendant une partie : main.js, _canOpenWorldMap).
   for (const n of npcs) { n._shooterWasVisible = n.visible; n.visible = false; }
-  if (!_away) setPortalsVisible(false);
   _hidden = hide.filter(o => o?.visible);
   for (const o of _hidden) o.visible = false;
-  _topDist = topDist; _topUsed = false; _blendT = 0; _topYaw = getCamTheta(); _baseTop = topDown;
+  _topDist = topDist; _topUsed = false; _topYaw = getCamTheta();
   _padSeen = !!_pad();
-  _applyView(_M.views ? _M.views[0] === 'top' : topDown);
+  _applyView(topDown);
   if (!_top) {
     if (!_padSeen) _requestLock();
     _lockedOnce = _isLocked();   // déjà capturée au clic du lobby (arène, glacier) : Échap mettra en pause
   }
   _canvas.addEventListener('mousedown', _onMouseDown);
   window.addEventListener('mouseup', _onMouseUp);
+  window.addEventListener('keydown', _onKey);
   document.addEventListener('pointerlockchange', _onLockChange);
   _buildOverlays();
   _say(_TM.start, 4);
@@ -416,7 +485,7 @@ async function _startMusic() {
 // Vague k sur _total → part équivalente des stems, au moins un.
 function _updateStems() {
   if (!_ownMusic || _stemN < 2) return;
-  audioManager.setStemLevel(Math.max(1, Math.ceil((_wavesCleared + 1) / _total * _stemN)));
+  audioManager.setStemLevel(Math.max(1, Math.min(_stemN, Math.ceil((_wavesCleared + 1) / _total * _stemN))));
 }
 
 async function _restoreMusic() {
@@ -464,11 +533,110 @@ function _trackpadTip() {
   setTimeout(() => el.remove(), 9700);
 }
 
-function _release() { releaseFire(_now); orbFire(); }
+// L'orbe tire quand une salve part (onVolley : relâché, surcharge). Le « contre » (16/12 : abattu pendant son
+// clignotement, il rapportait de la surcharge) est retiré le 23/12 : « aucun sens ». Un condamné n'attaque toujours pas.
+function _release() { releaseFire(_now); }
+
+// Surcharge (16/12) : sur sa touche, quand le joueur le décide — elle partait toute seule au relâché suivant.
+// KeyQ = la touche A en AZERTY (Q en QWERTY), celle du sonar en exploration ; Y à la manette l'envoie aussi
+// (player.js), LT en plus pour la garder sous le doigt en visant au stick droit.
+function _super() {
+  if (_phase !== 'play' || _paused) return;
+  _useActive();
+}
+const _activeK = () => Math.min(1, (G.killed - _actFrom) * superSpeed() / ACTIVES[_active].charge);
+function _useActive() {
+  if (_activeK() < 1) { playTone(220, { dur: 0.08, vol: 0.06, type: 'square', cutoff: 900 }); return; }
+  _actFrom = G.killed; _actUses++;
+  const A = ACTIVES[_active];
+  _bellT = A.dur; _bellIn = 0; _bellHitK = 0; _inv = Math.max(_inv, A.dur);
+  if (!_bell) _buildBell(A.col);
+  flashJudge(T.activeNames[_active].toUpperCase(), _css(A.col));
+  playTone(440, { dur: 0.5, vol: 0.12, type: 'sine', to: 880 });
+  playNoise(900, { dur: 0.4, vol: 0.06, to: 300, q: 0.8 });
+}
+
+// La bulle (retour du 23/12 : « quasiment impossible à voir ») : une sphère au bord lumineux (fresnel : le centre reste
+// clair, on voit la sonde dedans), des reflets qui tournent, un anneau au sol ; elle gonfle en apparaissant, frémit
+// quand un tir rebondit dessus, clignote sa dernière demi-seconde et éclate à la fin.
+const BELL_R = 2.4;
+let _bellIn = 0, _bellHitK = 0;
+function _buildBell(col) {
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { uCol: { value: new THREE.Color(col) }, uT: { value: 0 }, uHit: { value: 0 }, uA: { value: 1 } },
+    vertexShader: `varying vec3 vN; varying vec3 vV; varying vec3 vP;
+      void main() { vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz);
+        vP = position; gl_Position = projectionMatrix * mv; }`,
+    fragmentShader: `uniform vec3 uCol; uniform float uT, uHit, uA; varying vec3 vN; varying vec3 vV; varying vec3 vP;
+      void main() {
+        float rim = pow(1.0 - abs(dot(vN, vV)), 2.2);
+        float bands = 0.5 + 0.5 * sin(vP.y * 6.0 + vP.x * 3.0 - uT * 4.0);
+        float a = (0.08 + rim * 0.95 + bands * rim * 0.35 + uHit * 0.5) * uA;
+        gl_FragColor = vec4(mix(uCol, vec3(1.0), rim * 0.4 + uHit * 0.5), a);
+      }`,
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  });
+  _bell = new THREE.Group();
+  _bell.add(new THREE.Mesh(new THREE.SphereGeometry(BELL_R, 32, 20), mat));
+  const ring = new THREE.Mesh(new THREE.RingGeometry(BELL_R * 0.92, BELL_R * 1.05, 48), new THREE.MeshBasicMaterial({ color: col,
+    transparent: true, opacity: 0.6, depthWrite: false, blending: THREE.AdditiveBlending }));
+  ring.rotation.x = -Math.PI / 2;
+  _bell.add(ring);
+  _bell.visible = false;
+  scene.add(_bell);
+}
+// Un tir ennemi stoppé par la bulle.
+function _bellHit() {
+  _bellHitK = 1;
+  playTone(1200, { dur: 0.12, vol: 0.1, type: 'triangle', to: 600 });
+}
+// En première personne, on est dans la bulle : la sphère ne se voit pas de l'intérieur, un liseré cyan borde l'écran.
+let _bellEl = null;
+function _updateBell(dt, p) {
+  if (!_bell) return;
+  const was = _bellT > 0;
+  _bellT -= dt;
+  _bellHitK = Math.max(0, _bellHitK - dt * 4);
+  if (was && _bellT <= 0) {
+    burst(_bell.position, ACTIVES[_active].col, 24, 10);
+    playNoise(2400, { dur: 0.18, vol: 0.08, to: 600, q: 1.2 });
+  }
+  _bell.visible = _bellT > 0 && (_bellT > 0.5 || Math.floor(_bellT * 12) % 2 === 0);
+  if (!_top) {
+    if (!_bellEl) {
+      _bellEl = document.createElement('div');
+      Object.assign(_bellEl.style, { position: 'fixed', inset: '0', pointerEvents: 'none', zIndex: '57', borderRadius: '40px',
+        boxShadow: `inset 0 0 60px 14px ${_css(ACTIVES[_active].col)}` });
+      document.body.appendChild(_bellEl);
+    }
+    _bellEl.style.opacity = _bell.visible ? `${(0.55 + 0.15 * Math.sin(_t * 6)) * (1 + _bellHitK)}` : '0';
+    _bell.visible = false;
+    return;
+  }
+  if (!_bell.visible) return;
+  _bellIn = Math.min(1, _bellIn + dt * 6);
+  const [sphere, ring] = _bell.children, u = sphere.material.uniforms;
+  u.uT.value = _t; u.uHit.value = _bellHitK;
+  const grow = 1 - Math.pow(1 - _bellIn, 3) * 0.6;
+  sphere.position.set(0, (_top ? 1.2 : 0.6), 0);
+  sphere.scale.setScalar(grow * (1 + 0.03 * Math.sin(_t * 9) + 0.12 * _bellHitK));
+  ring.position.y = G.H(p.x, p.z) - p.y + 0.06;
+  ring.material.opacity = 0.35 + 0.25 * Math.sin(_t * 6);
+  _bell.position.set(p.x, p.y, p.z);
+}
+// A : l'objet actif ; E (B à la manette) : prendre le socle d'offrande le plus proche.
+function _onKey(e) {
+  if (e.repeat) return;
+  if (e.code === 'KeyQ') _super();
+  else if (e.code === 'KeyE' && _phase === 'play' && !_paused) takeOffer();
+  else if (_test && TEST_KEYS[e.code]) _toggleTest(TEST_KEYS[e.code]);
+  else if (_test && (e.code === 'Digit6' || e.code === 'Digit7')) _stepReload(e.code === 'Digit7' ? 1 : -1);
+  else if (_test && (e.code === 'Digit8' || e.code === 'Digit9')) _stepLocks(e.code === 'Digit9' ? 1 : -1);
+}
 
 // Échap rend la souris : sans elle on ne peut plus viser, la partie se met en pause.
 function _onLockChange() {
-  if (_top || offerActive()) return;   // l'offrande rend la souris pour cliquer une carte
+  if (_top) return;
   if (_isLocked()) { _lockedOnce = true; _setPaused(false); return; }
   if (_phase === 'play' && _lockedOnce && !G.cinema) _setPaused(true);   // Échap passe une bobine de la station sans mettre en pause
 }
@@ -487,10 +655,12 @@ function _setPaused(on) {
 }
 
 // ── VUES ─────────────────────────────────────────────────────────────────────
-// Vue de haut (caméra et visée de la sortie en ville) ou première personne.
+// Vue de haut (caméra et visée de la sortie en ville) ou première personne, une par mission pour toute la partie
+// (16/12 : les missions qui alternaient les vues, et les boucles paires qui les inversaient, faisaient des niveaux
+// pensés pour aucune des deux). Vue de haut : pas de saut, ses attaques s'esquivent de côté.
 function _applyView(top) {
   _top = top; G.top = top;
-  setOrbTopDown(top); setAvatarHidden(top); showRadar(!top); setShooterView(!top);
+  setOrbTopDown(top); setAvatarHidden(top); showRadar(!top); setShooterView(!top); setJumpBlocked(top);
   if (top) {
     _topUsed = true;
     if (_isLocked()) document.exitPointerLock();
@@ -507,22 +677,8 @@ function _applyView(top) {
     window.removeEventListener('mousemove', _onTopMouseMove);
   }
 }
-// Vue de la vague i (missions.js : views), avec la caméra qui glisse et une réplique du présentateur.
 // En première personne à la souris, le navigateur ne rend la capture qu'à un clic : la vague l'attend
 // (_aimReady) et un bandeau le demande.
-// Les boucles paires inversent le monde (27/10) : ce qui était vu de haut passe en première personne,
-// et inversement, vague par vague.
-function _viewFor(i) {
-  const base = _M.views ? _M.views[Math.min(i, _M.views.length - 1)] === 'top' : _baseTop;
-  const top = _loop % 2 === 0 ? !base : base;
-  if (top === _top) return;
-  _vFrom.copy(camera.position); _qFrom.copy(camera.quaternion); _blendT = VIEW_BLEND;
-  _applyView(top);
-  snapCamera(_top ? _topYaw : getCamTheta());
-  _hintT = HINT_T;
-  const tip = _TM.viewTips?.[top ? 'top' : 'fps'];
-  if (tip) setTimeout(() => _say(tip, 3.5), 1200);
-}
 const _aimReady = () => _top || _padSeen || _isLocked();
 
 // A reste le saut (player.js) et B parler : le tir prend RT et RB.
@@ -531,10 +687,13 @@ function _pollPad(dt = 0) {
   if (!gp) return;
   const fire = !isGamepadMenuActive() && !!(gp.buttons[7]?.pressed || gp.buttons[5]?.pressed);
   if (fire || Math.abs(gp.axes[2] ?? 0) > 0.3 || Math.abs(gp.axes[3] ?? 0) > 0.3) _padSeen = true;
-  if (_top && !_paused && padMoveReticle(_reticle, gp.axes[2] ?? 0, gp.axes[3] ?? 0, dt)) _aimMouse = false;
+  if (_top && !_paused && padMoveReticle(_reticle, gp.axes[2] ?? 0, gp.axes[3] ?? 0, dt, _gpFireWas && _opt('slow') ? SLOW_AIM : 1)) _aimMouse = false;
   if (fire && !_gpFireWas && _phase === 'play') pressFire();
   if (!fire && _gpFireWas) _release();
   _gpFireWas = fire;
+  const sup = !isGamepadMenuActive() && (gp.buttons[6]?.value ?? 0) > 0.5;
+  if (sup && !_gpSuperWas) _super();
+  _gpSuperWas = sup;
 }
 
 // ── COUCHES ──────────────────────────────────────────────────────────────────
@@ -549,7 +708,7 @@ function _openWave(i) {
   _wave = i;
   _waveOpen = true;
   newWave();   // Essaim : on repart de zéro à chaque vague
-  if (i >= _M.waves.length) {
+  if (i >= _M.waves.length && !_test) {
     _setFloor(i);
     _boss = spawnBoss(_M.boss, getPlayer().position, _TM);
     _boss.hull = _boss.maxHull = Math.ceil(_boss.hull * _loopK(LOOP_BOSS));
@@ -557,7 +716,7 @@ function _openWave(i) {
     return;
   }
   _setFloor(i);
-  _M.waves[i].forEach((squad, k) => {
+  _M.waves[i % _M.waves.length].forEach((squad, k) => {   // banc d'essai : les vagues bouclent
     const sq = _scaleSquad(squad);
     _queue.push({ at: _t + k * (_M.squadGap ?? SQUAD_GAP) * Math.pow(LOOP_GAP, _loop - 1), squad: sq });
     _pending += _squadSize(sq);
@@ -576,11 +735,13 @@ function _setFloor(i) {
 
 // Transition vers la vague `next` (0 = la première) ; l'analyzation passe de `from` à `to` vagues franchies.
 function _waveFx(next, from, to) {
-  const boss = next >= _M.waves.length;
+  const boss = next >= _M.waves.length && !_test;
+  // Banc d'essai : la barre se remplit sur un tour de vagues, puis repart.
+  const W = _M.waves.length, k = x => _test ? (x && x % W === 0 ? 1 : (x % W) / W) : x / _total;
   playWaveFx({
-    label: T.analyzation, from: from / _total, to: to / _total, origin: getPlayer().position,
+    label: T.analyzation, from: _test && to % W === 0 ? (W - 1) / W : k(from), to: k(to), origin: getPlayer().position,
     kicker: boss ? T.bossKicker : next === 0 && from === 0 && _loop > 1 ? T.loopLabel(_loop) : '',
-    big: boss ? _TM.bossHud : `${next + 1} / ${_total}`, size: boss ? 56 : 36,
+    big: boss ? _TM.bossHud : _test ? `${next + 1}` : `${next + 1} / ${_total}`, size: boss ? 56 : 36,
     col: boss ? '#FF5577' : '#9FF4FF',
   });
 }
@@ -602,7 +763,6 @@ function _clearWave() {
   G.react('cheer');
   waveCleared();   // Glitch : un objet se change en un autre
   G.waveCleared?.(_wavesCleared);   // donjon : les portes s'ouvrent
-  _viewFor(_wavesCleared);
   // Offrande, une fois la transition passée : le jeu se fige jusqu'au choix d'une carte.
   _offerIn = OFFER_DELAY;   // une offrande après chaque vague (22/10), la dernière avant le boss comprise
   // Calées sur la fin : la dernière interception annonce le boss.
@@ -616,13 +776,9 @@ function _updateWaves(dt, p) {
   if (!_waveOpen) {
     if (_offerIn > 0) {
       if ((_offerIn -= dt) > 0) return;
-      if (spawnOffering()) {
-        _say(T.offering, 4);
-        setPlayerFrozen(true);
-        if (_isLocked()) document.exitPointerLock();
-        if (_mouseHeld) { _mouseHeld = false; releaseFire(_now); }
-      }
+      _say(spawnOffering(p) ? T.offering(_padSeen) : T.offerNone, 4);
     }
+    if (offerActive()) return;   // la vague suivante attend qu'on ait pris un socle
     _waveT -= dt;
     if (_waveT <= 0 && _aimReady() && (!G.canOpenWave || G.canOpenWave(_wave + 1))) _openWave(_wave + 1);
     return;
@@ -699,11 +855,14 @@ function _ridgeSquad(squad, p) {
 }
 
 // Arène : l'escouade entre par une porte du mur, pas trop près du joueur.
+// Dispersée (23/12, du banc d'essai) : chaque ennemi sort par sa propre porte, au hasard.
 function _gateSquad(squad, p) {
-  const far = G.gates.filter(g => Math.hypot(g.x - p.x, g.z - p.z) > 16);
-  const g = (far.length ? far : G.gates)[Math.floor(Math.random() * (far.length || G.gates.length))];
-  g.open();
-  _spawnSquad(squad, g.x, g.z, 1.6);
+  const far = G.gates.filter(g => Math.hypot(g.x - p.x, g.z - p.z) > 16), pool = far.length ? far : G.gates;
+  for (const [kind, n] of squad) for (let i = 0; i < n; i++) {
+    const g = pool[Math.floor(Math.random() * pool.length)];
+    g.open();
+    _spawnSquad([[kind, 1]], g.x, g.z, 1.6);
+  }
 }
 
 // Sur les flancs du regard : pas en plein champ (ils apparaîtraient sous le nez),
@@ -753,7 +912,7 @@ function _spawnMerc(kind, x, z, spawnIn = SPAWN_IN, y0 = null) {
     ? CHAMP_TRAITS[Math.floor(Math.random() * CHAMP_TRAITS.length)] : null;
   const m = {
     kind, col: K.col, hull: Math.ceil(K.hull * _loopK(LOOP_HULL)) * (champ === 'tough' ? 2 : 1), value: K.value * (champ ? 3 : 1),
-    alive: true, K, look, champ, big: K.hull >= 4 || champ === 'tough',   // gros ennemi (Gros poisson)
+    alive: true, K, look, champ, big: _heavy(K) || champ === 'tough',   // gros ennemi (Gros poisson)
     spd: K.speed * _loopK(LOOP_SPEED) * (champ === 'swift' ? 1.4 : 1), fireDiv: _loopK(LOOP_FIRE) * (champ === 'swift' ? 1.5 : 1),
     tint: K.paint ?? (look === 'wire' ? K.col : 0xFFFFFF), torso: TORSO_Y[look] * K.scale,
     pos: new THREE.Vector3(x, y0 ?? 0, z), slot: _free.merc[look].pop(), alt: K.alt ? rr(...K.alt) : 0, y0,
@@ -765,7 +924,9 @@ function _spawnMerc(kind, x, z, spawnIn = SPAWN_IN, y0 = null) {
     pack: null, flee: false, pounce: false, weak: 1, armor: false, stun: 0,
     ram: 0, rx: 0, rz: 0, lane: -1, laneYaw: 0, crackT: 0, rollS: 'walk', rollT: rr(...ROLL_WALK), spin: 0,
     engulf: 0, svx: 0, svz: 0,
+    cast: 0, castT: K.ability === 'heal' ? rr(...HEAL_EVERY) : GROW_EVERY, grow: 0, size: 1,
   };
+  m.hullMax = m.hull;
   m.onHit  = () => { m.flash = 0.1; };
   m.onKill = () => {
     tally(look);
@@ -899,6 +1060,11 @@ function _glitch(m, dt, fx, fz) {
       burst(m.pos, m.col, 12, 8);
       m.hidden = false; m.glT = rr(...GLITCH_EVERY);
       playTone(1800, { dur: 0.08, vol: 0.05, type: 'square', to: 300 });
+      // Le gros filaire du grand large réapparaît dans une onde à sauter (K.ring : sa portée).
+      if (m.K.ring && _phase === 'play') {
+        _ring(m.pos.x, m.pos.z, m.col, RING_SPEED, m.K.ring);
+        sayOnce('glitchTip');
+      }
     }
     return true;
   }
@@ -1084,7 +1250,11 @@ function _updateMercs(dt, p) {
         // Rhinocéros : le couloir suit le joueur, puis se fige avant la charge.
         if (K.ability === 'ram' && m.tele > 0.4) m.laneYaw = Math.atan2(fx, fz);
         if ((m.tele -= dt) <= 0) {
-          if (K.ability === 'hop' || K.ability === 'stomp') {
+          // Condamné pendant son télégraphe (un contre) : son attaque n'a pas lieu, bond et charge compris.
+          if (m.doomed) {
+            if (K.ability === 'pack' && m.pack) m.pack.busy = false;
+            _freeLane(m);
+          } else if (K.ability === 'hop' || K.ability === 'stomp') {
             // L'ours se cabre sur place ; le mou bondit vers le joueur. Les deux retombent sur une onde.
             m.jump = JUMP_T;
             const reach = K.ability === 'stomp' ? 0 : Math.min(d - 1, 6) / JUMP_T;
@@ -1167,8 +1337,8 @@ function _updateMercs(dt, p) {
     if (!a.alive) continue;
     for (let j = i + 1; j < _mercs.length; j++) {
       const b = _mercs[j];
-      if (!b.alive) continue;
-      const dx = b.pos.x - a.pos.x, dz = b.pos.z - a.pos.z, d = Math.hypot(dx, dz), min = 0.9 * (a.K.scale + b.K.scale);
+      if (!b.alive || (a.hold > 0 && b.hold > 0)) continue;   // deux retenus (trou noir) : il les tasse, on laisse faire
+      const dx = b.pos.x - a.pos.x, dz = b.pos.z - a.pos.z, d = Math.hypot(dx, dz), min = SEP * (a.K.scale * a.size + b.K.scale * b.size);
       if (d >= min || d === 0) continue;
       const push = (min - d) / d * 0.5;
       a.pos.x -= dx * push; a.pos.z -= dz * push;
@@ -1184,6 +1354,7 @@ function _updateMercs(dt, p) {
     if (aura < AURA_N) drawAura(aura++, s.pos, SHIELD_R, _t);
   }
   for (; aura < AURA_N; aura++) hideAura(aura);
+  for (const m of _mercs) if ((m.K.ability === 'heal' || m.K.ability === 'grow') && m.alive && m.spawn <= 0) _support(m, dt);
 
   // Ondes au sol : elles s'élargissent ; on les franchit en sautant.
   for (let i = 0; i < RING_N; i++) {
@@ -1194,17 +1365,66 @@ function _updateMercs(dt, p) {
     const dist = Math.hypot(p.x - r.x, p.z - r.z);
     // Bande touchée = la largeur dessinée de l'anneau (10 % du rayon), au moins RING_BAND.
     const band = Math.max(RING_BAND, r.r * 0.05);
-    if (!r.hit && _phase === 'play' && grounded && Math.abs(dist - r.r * 0.95) < band) { r.hit = true; G.hurt(); }
-    drawRing(i, r.x, G.H(r.x, r.z) + 0.15, r.z, r.r, r.col);
+    if (!r.safe && !r.hit && _phase === 'play' && grounded && Math.abs(dist - r.r * 0.95) < band) { r.hit = true; G.hurt(); }
+    drawRing(i, r.x, r.y ?? G.H(r.x, r.z) + 0.15, r.z, r.r, r.col);
   }
 }
 
 // Onde au sol qui s'élargit depuis (x, z) ; à franchir en sautant. Aussi lancée par le totem géant.
-function _ring(x, z, col, speed = RING_SPEED, max = RING_MAX) {
+// y : hauteur où la dessiner, si son centre est sous l'eau (la décharge d'une méduse) ; sinon le sol au centre.
+// safe : une onde qui ne blesse pas (le soin du soigneur).
+function _ring(x, z, col, speed = RING_SPEED, max = RING_MAX, y = null, safe = false) {
   let i = 0;
   while (i < RING_N && _rings[i]?.alive) i++;
   if (i >= RING_N) return;
-  _rings[i] = { alive: true, x, z, r: 0.5, hit: false, col, speed, max };
+  _rings[i] = { alive: true, x, z, y, r: 0.5, hit: false, col, speed, max, safe };
+}
+
+// Soigneur et grossisseur : un compte à rebours, le clignotement (cast), puis l'effet.
+function _support(m, dt) {
+  if (m.frozen > 0 || m.hold > 0 || (m.K.ability === 'grow' && m.grow >= GROW_MAX)) return;
+  if (m.cast > 0) {
+    if ((m.cast -= dt) > 0) return;
+    m.cast = 0;
+    if (m.K.ability === 'heal') _healPulse(m); else _growUp(m);
+  } else if ((m.castT -= dt) <= 0) {
+    m.cast = CAST_T;
+    m.castT = m.K.ability === 'heal' ? rr(...HEAL_EVERY) : GROW_EVERY;
+  }
+}
+function _healPulse(m) {
+  if (_phase !== 'play') return;
+  _ring(m.pos.x, m.pos.z, HEAL_COL, HEAL_R * 2, HEAL_R, null, true);
+  playTone(660, { dur: 0.35, vol: 0.08, type: 'triangle', to: 1320 });
+  let n = 0;
+  for (const o of _mercs) {
+    if (o === m || !o.alive || o.spawn > 0 || o.hull >= o.hullMax || o.pos.distanceTo(m.pos) > HEAL_R) continue;
+    o.hull = Math.min(o.hullMax, o.hull + (m.K.heal ?? HEAL_N)); o.hullSeen = o.hull;
+    burst(o.pos, HEAL_COL, 10, 6);
+    n++;
+  }
+  if (n) sayOnce('healTip', 4);
+}
+function _growUp(m) {
+  m.grow++; m.size = 1 + GROW_SIZE * m.grow;
+  m.hull += m.K.growHp ?? 1; m.hullMax += m.K.growHp ?? 1; m.value += m.K.value;
+  m.torso = TORSO_Y[m.look] * m.K.scale * m.size;
+  m.flash = 0.15;
+  burst(m.pos, m.col, 14, 7);
+  playTone(150 - 15 * m.grow, { dur: 0.3, vol: 0.14, type: 'sawtooth', to: 70, cutoff: 600 });
+  sayOnce('growTip', 4);
+}
+
+// Marée haute (missions.js : tide) : un rouleau monte de la mer de temps en temps, de la vague tide.from
+// au boss compris, seulement pendant qu'une vague est ouverte.
+function _updateTideClock(dt, p) {
+  const T = _M.tide;
+  if (!T || _phase !== 'play' || !_waveOpen || _wave < T.from || (_tideT -= dt) > 0) return;
+  _tideT = rr(...T.every);
+  const s = seaSpot(p, 22, 34, 1);
+  if (!s) return;
+  spawnTide(s.x, s.z, p);
+  sayOnce('tideTip');
 }
 
 function _freeLane(m) { if (m.lane >= 0) { hideLane(m.lane); _free.lane.push(m.lane); m.lane = -1; } }
@@ -1249,9 +1469,18 @@ function _setEvo(stage) {
 // Touche : croix sur la cible et un bruit d'impact sous la note de la salve, sec
 // sur une touche, plus gros quand la cible tombe — la note seule est la même dans
 // les deux cas (retour du 23/10).
-function _onImpact(tgt, killed) {
+function _onImpact(tgt, killed, salvoEnd) {
   const big = killed && tgt.kind !== 'bolt';
+  if (big) {
+    const heavy = tgt.K ? _heavy(tgt.K) : tgt.kind === 'sub';
+    _stopT = Math.max(_stopT, tgt.kind === 'boss' ? STOP_BOSS : salvoEnd ? STOP_SALVO : heavy ? STOP_HEAVY : 0);
+  }
   hitMarker(tgt.pos, camera, big);
+  if (_opt('dmg') && tgt.hullMax) {
+    const left = Math.max(0, tgt.hull), d = (tgt.hullSeen ?? tgt.hullMax) - left;
+    tgt.hullSeen = left;
+    if (d > 0) popScore(tgt.pos, camera, `${Math.round(d * _hpK())}`, killed ? '#FF3D5E' : '#FFFFFF');
+  }
   addCameraShake(big ? 0.12 : 0.05);
   if (big) {
     playNoise(700, { dur: 0.2, vol: 0.2, to: 150, q: 1.5 });
@@ -1309,7 +1538,7 @@ export function updateIslandShooter(dt) {
   if (!_on) return;
   _pollPad(dt);
   if (_phase === 'end') return;   // bilan : manette par le registre des menus (player.js, shooter-end)
-  if (_paused || dt <= 0 || offerActive()) return;
+  if (_paused || dt <= 0) return;
   const p = getPlayer().position;
   _t += dt;
   // Horloge du morceau pour caler les impacts ; si l'audio s'arrête ou repart à
@@ -1335,20 +1564,23 @@ export function updateIslandShooter(dt) {
   if (_useAir) updateAir(foe, p);
   if (_useSea) updateSea(foe, p);
   if (_useHaz) updateHazards(foe, p);
+  if (_useTide) { _updateTideClock(foe, p); updateTide(foe, p); }
   if (_boss?.alive) _boss.update(foe, p);
   _updateItems(dt);
   updateWaveFx(dt);
 
   let yaw;
   if (_top) {
-    // La souris garde sa position réelle : le réticule la rejoint dès qu'elle revient à portée.
-    if (_aimMouse) { _reticle.x = _mouseNdc.x; _reticle.y = _mouseNdc.y; }
+    // Souris : sa position réelle, plus l'écart du réticule lent (banc d'essai).
+    if (!_mouseHeld) { const k = Math.exp(-AIM_BACK * dt); _aimOff.x *= k; _aimOff.y *= k; }
+    if (_aimMouse) {
+      _reticle.x = Math.max(-0.97, Math.min(0.97, _mouseNdc.x + _aimOff.x));
+      _reticle.y = Math.max(-0.95, Math.min(0.95, _mouseNdc.y + _aimOff.y));
+    }
     _ray.setFromCamera(_reticle, camera);
     yaw = 0;
     if (_ray.ray.intersectPlane(_plane, _aim)) {
-      const r = TOP_AIM_R * lockRangeMul(), dx = _aim.x - p.x, dz = _aim.z - p.z, d = Math.hypot(dx, dz);
-      if (d > r) { _v.set(p.x + dx * r / d, _aim.y, p.z + dz * r / d).project(camera); _reticle.x = _v.x; _reticle.y = _v.y; }
-      yaw = Math.atan2(dx, dz);
+      yaw = Math.atan2(_aim.x - p.x, _aim.z - p.z);
     }
   } else {
     camera.getWorldDirection(_fwd);
@@ -1378,6 +1610,7 @@ export function updateIslandShooter(dt) {
   const shot = updateCombat(sim, { now: _now, camera, origin: p, yaw, targets: _targets, beat, reticle: aimAssist(_reticle, dt), muzzle: orbMuzzle(), aim: _aimFar, foeK: foeTimeK() });
   if (_phase === 'play') {
     if (shot === 'hit' && _inv <= 0) _hurt();
+    else if (shot === 'hit' && _bellT > 0) _bellHit();
     else if (shot === 'near') addCameraShake(0.15);
   }
 
@@ -1425,6 +1658,7 @@ export function updateIslandShooter(dt) {
     if (_useAir) clearAir();
     if (_useSea) clearSea();
     if (_useHaz) clearHazards();
+    if (_useTide) clearTide();
     if (_phase === 'play') { _phase = 'dying'; _deadT = 2.5; }
   }
 
@@ -1436,14 +1670,15 @@ export function updateIslandShooter(dt) {
     // L'ours se cabre (bascule vers l'arrière) au lieu de sauter ; le rhinocéros sonné tangue.
     const pitch = rolled ? m.spin : stomp && jumpU >= 0 ? -Math.sin(jumpU * Math.PI) * 0.75
       : stomp && m.tele > 0 ? -(1 - m.tele / (K.tele ?? TELEGRAPH)) * 0.3 : m.stun > 0 ? Math.sin(_t * 9) * 0.06 : 0;
-    const hot = (m.tele > 0 && Math.floor(m.tele * 14) % 2 === 0) || (m.rollS === 'curl' && Math.floor(m.rollT * 14) % 2 === 0);
+    const hot = (m.tele > 0 && Math.floor(m.tele * 14) % 2 === 0) || (m.rollS === 'curl' && Math.floor(m.rollT * 14) % 2 === 0)
+      || (m.cast > 0 && Math.floor(m.cast * 14) % 2 === 0);
     // Mort : il enfle (35 % du temps), puis rétrécit jusqu'à disparaître ; les gros basculent en plus.
     const dieU = m.alive ? -1 : 1 - Math.max(0, m.die ?? DIE_T) / DIE_T;
     const dieS = dieU < 0 ? 1 : dieU < 0.35 ? 1 + dieU / 0.35 * 0.25 : 1.25 * (1 - (dieU - 0.35) / 0.65);
-    const fall = dieU >= 0 && K.hull >= 4 ? -dieU * 1.1 : 0;
+    const fall = dieU >= 0 && _heavy(K) ? -dieU * 1.1 : 0;
     drawMerc({ look: m.look, slot: m.slot, x: m.pos.x, y: m.pos.y - m.torso - m.sink * 3 * K.scale, z: m.pos.z, yaw: m.yaw,
       // Touché : il enfle un instant (flash).
-      scale: K.scale * (m.champ ? 1.15 : 1) * Math.max(0.0001, blink ? 0.0001 : s * dieS * (1 + m.flash * 2.5)),
+      scale: K.scale * m.size * (m.champ ? 1.15 : 1) * Math.max(0.0001, blink ? 0.0001 : s * dieS * (1 + m.flash * 2.5)),
       walk: m.walk, stride: dieU >= 0 || jumpU >= 0 || K.ability === 'fly' ? 0 : m.stride,
       flash: m.flash > 0 || dieU >= 0, tint: m.frozen > 0 ? 0xA9DCFF : m.tint,
       markCol: m.ally > 0 ? 0x7CFF8A : m.frozen > 0 ? 0xFFFFFF : m.weak > 1 && Math.floor(_t * 8) % 2 === 0 ? 0xFFE14D : m.immune && !m.hidden ? 0x66CCFF : m.champ ? CHAMP_COL : m.col,
@@ -1460,8 +1695,66 @@ export function updateIslandShooter(dt) {
   _hintT -= dt;
   _sayT -= dt;
   if (_aimEl) _aimEl.style.display = !_aimReady() && _phase === 'play' && !_paused ? 'block' : 'none';
+  _updateSuperGauge(dt);
+  _updateBell(dt, p);
+  _updateThreats(p);
+  _drawHp();
+  updateOffering(p, _t, _padSeen);
   _renderHud();
   if (!_top) _drawRadar(p);
+}
+
+// Arcs hors champ : les tirs ennemis qui vont toucher bientôt et qu'on ne voit pas, les plus pressants d'abord.
+// En vue de haut, on voit déjà tout autour de soi.
+const _threats = [];
+function _updateThreats(p) {
+  _threats.length = 0;
+  if (!_top && _phase === 'play' && !_paused) {
+    const py = p.y + 0.6;
+    for (const b of enemyBolts) {
+      if (!b.alive || b.doomed) continue;
+      const v2 = b.vx * b.vx + b.vy * b.vy + b.vz * b.vz;
+      if (!v2) continue;
+      const wx = p.x - b.pos.x, wy = py - b.pos.y, wz = p.z - b.pos.z;
+      const u = (wx * b.vx + wy * b.vy + wz * b.vz) / v2;   // instant où il passe au plus près
+      if (u <= 0 || u > THREAT_ETA) continue;
+      if (Math.hypot(wx - b.vx * u, wy - b.vy * u, wz - b.vz * u) > THREAT_MISS) continue;
+      _tc.copy(b.pos).applyMatrix4(camera.matrixWorldInverse);   // repère de la caméra : x à droite, y en haut, -z devant
+      const onScreen = _tc.z < 0 && Math.abs(_tc.x / -_tc.z) < 0.9 * camera.aspect * Math.tan(camera.fov * Math.PI / 360)
+        && Math.abs(_tc.y / -_tc.z) < 0.9 * Math.tan(camera.fov * Math.PI / 360);
+      // Comme le radar : devant en haut, derrière en bas (un tir dans le dos s'annonce en bas de l'écran).
+      if (!onScreen) _threats.push({ u, a: Math.atan2(_tc.x, -_tc.z) });
+    }
+    _threats.sort((a, b) => a.u - b.u);
+  }
+  const R = Math.min(innerWidth, innerHeight) * 0.36;
+  _threatArcs.forEach((el, i) => {
+    const t = _threats[i];
+    el.style.display = t ? 'block' : 'none';
+    if (!t) return;
+    // L'arc (bord haut du cercle) tourné vers la menace et poussé vers le bord de l'écran ; plus vif quand elle approche.
+    el.style.transform = `rotate(${t.a}rad) translateY(${-R}px)`;
+    el.style.opacity = (0.45 + 0.55 * (1 - t.u / THREAT_ETA)).toFixed(2);
+  });
+}
+
+// Surcharge (16/12) : un anneau autour du réticule (lockon.js) ; prête, un son et la touche à côté, la radio la
+// première fois, puis un rappel toutes les SUPER_NUDGE s tant qu'elle attend. Une barre dans un coin passait inaperçue.
+function _updateSuperGauge(dt) {
+  const sup = _activeK(), ready = sup >= 1;
+  setSuperGauge(sup, _css(ACTIVES[_active].col));
+  if (ready && !_superWas && _phase === 'play') {
+    _superIdle = 0;
+    playTone(660, { dur: 0.12, vol: 0.12, type: 'triangle' });
+    setTimeout(() => playTone(990, { dur: 0.25, vol: 0.12, type: 'triangle' }), 100);
+    if (!G.said.has('activeReady')) { G.said.add('activeReady'); _say(T.activeReady(T.activeNames[_active], _padSeen), 4); }
+  }
+  if (ready && _phase === 'play' && !_paused && (_superIdle += dt) > SUPER_NUDGE) {
+    _superIdle = 0;
+    nudgeSuper();
+    playTone(990, { dur: 0.15, vol: 0.07, type: 'triangle' });
+  }
+  _superWas = ready;
 }
 
 function _updateItems(dt) {
@@ -1501,6 +1794,15 @@ function _heart(kind) {
 
 const _css = c => '#' + (c ?? 0xFFFFFF).toString(16).padStart(6, '0');
 
+// Encart de l'objet actif, sous les cœurs (comme dans Isaac) : son dessin, son nom, sa charge, la touche.
+function _activeSlot() {
+  const col = _css(ACTIVES[_active].col), k = _activeK();
+  return `<div class="act${k >= 1 ? ' ready' : ''}" style="--c:${col}">
+    <div class="act-tile">${activeIcon(_active, col)}<span class="act-key">${T.superKey(_padSeen)}</span></div>
+    <div><div class="act-name">${T.activeNames[_active]}</div><div class="act-bar"><div style="width:${(k * 100).toFixed(0)}%"></div></div></div>
+  </div>`;
+}
+
 function _renderHud() {
   const cs = combatStats();
   const pts = cs?.points ?? 0, blue = cs?.shield ?? 0;
@@ -1508,8 +1810,8 @@ function _renderHud() {
   const hearts = _heart('full').repeat(Math.max(0, _hp)) + _heart('empty').repeat(Math.max(0, _hpMax - Math.max(0, _hp))) + _heart('blue').repeat(blue);
   setZone('tl', `<div style="display:flex;gap:4px">${hearts}</div>
     <div class="small" style="color:#7FB8FF;margin-top:6px">${T.shieldProgress(cs?.shieldKills ?? 0, SHIELD_EVERY)}${_evo
-      ? ` · <span style="color:${EVO_TINTS[_evo]}">${T.evolution(_evo + 1)}</span>` : ''}</div>`);
-  setZone('tr', `<div class="small">${_loop > 1 ? `${T.loopLabel(_loop)} · ` : ''}${T.wave(wave, _total)}</div><div class="pts">${fmtNumber(pts)}</div>
+      ? ` · <span style="color:${EVO_TINTS[_evo]}">${T.evolution(_evo + 1)}</span>` : ''}</div>${_activeSlot()}`);
+  setZone('tr', `<div class="small">${_loop > 1 ? `${T.loopLabel(_loop)} · ` : ''}${_test ? T.test.wave(_wave + 1) : T.wave(wave, _total)}</div><div class="pts">${fmtNumber(pts)}</div>
     ${(cs?.chain ?? 1) > 1 ? `<div class="small" style="color:#FFE14D">${T.chainLabel(cs.chain)}</div>` : ''}`);
   const bossCol = _boss?.immune ? '#88DDFF' : '#FF5577';
   setZone('tc', _boss?.alive ? `<div class="small" style="color:${bossCol}">${_TM.bossHud}</div>
@@ -1540,6 +1842,7 @@ function _drawRadar(p) {
   for (const t of tmp) _radar.push({ x: t.pos.x, z: t.pos.z, col: _css(t.col), shape: t.kind === 'drone' ? 'drone' : t.kind === 'bird' ? 'fly' : 'dot',
     hot: t.charge > 0 || t.diving || t.armT > 0 });
   for (const it of _items) _radar.push({ x: it.pos.x, z: it.pos.z, col: _css(it.col), shape: 'item' });
+  for (const s of offerSpots()) _radar.push({ x: s.x, z: s.z, col: _css(s.col), shape: 'item' });
   tmp.length = 0; vialTargets(tmp);
   for (const v of tmp) _radar.push({ x: v.pos.x, z: v.pos.z, col: _css(v.col), shape: 'vial' });
   for (const pad of G.pads) _radar.push({ x: pad.x, z: pad.z, col: pad.col ? '#' + pad.col.toString(16).padStart(6, '0') : '#7CFF8A', shape: pad.shape ?? 'pad' });
@@ -1547,6 +1850,68 @@ function _drawRadar(p) {
   camera.getWorldDirection(_fwd);
   const l = Math.hypot(_fwd.x, _fwd.z) || 1;
   drawRadar(_radar, p, _fwd.x / l, _fwd.z / l, _t);
+}
+
+// ── BANC D'ESSAI ─────────────────────────────────────────────────────────────
+// Panneau des variantes, en bas à droite (coin libre du HUD au banc, sans objets ; au-dessus des boutons de dev de main.js).
+function _buildTest() {
+  _testEl = document.createElement('div');
+  Object.assign(_testEl.style, { position: 'fixed', right: '16px', bottom: '84px', zIndex: '57', pointerEvents: 'none', opacity: '0.75',
+    padding: '8px 10px', background: 'rgba(10,8,20,.5)', borderRadius: '6px', color: '#9FF4FF', font: '10px/1.6 monospace', letterSpacing: '.06em' });
+  document.body.append(_testEl);
+  _renderTest();
+}
+function _renderTest() {
+  _testEl.innerHTML = `<div style="color:#FFE14D;text-transform:uppercase;letter-spacing:.25em;margin-bottom:4px">${T.test.title}</div>`
+    + Object.entries(TEST_KEYS).map(([code, k]) => `<div style="opacity:${TEST_OPTS[k] ? 1 : 0.45}">${code.slice(5)} · ${T.test.opts[k]} : ${
+      k === 'hp' ? T.hpLabel(_hpMode).replace(/^.*: /, '') : !TEST_OPTS[k] ? T.test.off : k === 'reload' ? T.test.seconds(_reloadS) : T.test.on}</div>`).join('')
+    + `<div style="opacity:${TEST_OPTS.reload ? 0.7 : 0.3}">${T.test.reloadKeys}</div>`
+    + `<div>${T.test.locks(_locksS)}</div>`;
+}
+// Hors du banc, RELOAD_BASE ; au banc, la valeur réglée sur 6 / 7, ou rien (touche 5).
+const _applyReload = () => setReload(!_test ? RELOAD_BASE : TEST_OPTS.reload ? _reloadS : 0);
+function _stepLocks(d) {
+  _locksS = Math.max(1, Math.min(LOCKS_MAX, _locksS + d));
+  setLockBase(_locksS);
+  _renderTest();
+  playTone(d > 0 ? 520 : 780, { dur: 0.06, vol: 0.07, type: 'square', cutoff: 2500 });
+}
+function _stepReload(d) {
+  if (!TEST_OPTS.reload) return;
+  _reloadS = Math.max(RELOAD_STEP, Math.min(RELOAD_MAX, Math.round((_reloadS + d * RELOAD_STEP) * 10) / 10));
+  _applyReload();
+  _renderTest();
+  playTone(d > 0 ? 520 : 780, { dur: 0.06, vol: 0.07, type: 'square', cutoff: 2500 });
+}
+function _toggleTest(k) {
+  if (k === 'hp') cycleHpDisplay(); else TEST_OPTS[k] = !TEST_OPTS[k];
+  if (k === 'cap') setLockUncapped(!TEST_OPTS[k]);
+  if (k === 'reload') _applyReload();
+  if (k === 'slow') _aimOff.x = _aimOff.y = 0;
+  _renderTest();
+  playTone(TEST_OPTS[k] ? 990 : 660, { dur: 0.08, vol: 0.08, type: 'square', cutoff: 2500 });
+}
+// PV sous les pieds (les marqueurs de verrou sont au centre de la cible).
+function _drawHp() {
+  let n = 0;
+  if (_hpMode && _phase === 'play') for (const m of _mercs) {
+    if (!m.alive || m.spawn > 0 || m.hidden) continue;
+    _v.set(m.pos.x, m.pos.y - m.torso, m.pos.z).project(camera);
+    if (_v.z > 1 || Math.abs(_v.x) > 1.05 || Math.abs(_v.y) > 1.05) continue;
+    let el = _hpTags[n];
+    if (!el) { el = document.createElement('div'); el.style.cssText = 'position:absolute;display:flex;gap:2px;transform:translate(-50%,6px)'; _hpEl.appendChild(el); _hpTags.push(el); }
+    n++;
+    el.style.display = 'flex';
+    el.style.left = `${(_v.x + 1) / 2 * innerWidth}px`; el.style.top = `${(1 - _v.y) / 2 * innerHeight}px`;
+    const mode = _hpMode, k = _hpK(), hp = Math.max(0, m.hull), key = `${mode}/${hp}/${m.hullMax}/${m.col}/${k}`;
+    if (el._k === key) continue;
+    el._k = key;
+    const col = _css(m.col);
+    el.innerHTML = mode === 'bar'
+      ? `<i style="width:${10 + m.hullMax * k * 0.5}px;height:5px;border:1px solid ${col};background:linear-gradient(90deg,${col} ${hp / m.hullMax * 100}%,rgba(0,0,0,.5) 0)"></i>`
+      : `<b style="font:bold 12px monospace;color:${col};text-shadow:0 0 3px #000,0 1px 2px #000">${Math.ceil(hp * k - 1e-6)}</b>`;
+  }
+  for (let i = n; i < _hpTags.length; i++) _hpTags[i].style.display = 'none';
 }
 
 function _buildOverlays() {
@@ -1570,7 +1935,19 @@ function _buildOverlays() {
     <button id="sp-quit" class="sp-nav" style="${btn};opacity:.75">${T.btnQuit}</button>`;
   _pauseEl.querySelector('#sp-resume').addEventListener('click', _resume);
   _pauseEl.querySelector('#sp-quit').addEventListener('click', () => _finish('quit'));
-  document.body.append(_flashEl, _pauseEl, _aimEl);
+  _threatEl = document.createElement('div');
+  Object.assign(_threatEl.style, { position: 'fixed', inset: '0', pointerEvents: 'none', zIndex: '57' });
+  _threatArcs.length = 0;
+  for (let i = 0; i < THREAT_N; i++) {
+    const a = document.createElement('div');
+    Object.assign(a.style, { position: 'absolute', left: '50%', top: '50%', width: '120px', height: '120px', margin: '-60px 0 0 -60px',
+      borderRadius: '50%', borderTop: '5px solid #FF3355', filter: 'drop-shadow(0 0 6px #FF3355)', display: 'none' });
+    _threatEl.appendChild(a); _threatArcs.push(a);
+  }
+  _hpEl = document.createElement('div');
+  Object.assign(_hpEl.style, { position: 'fixed', inset: '0', pointerEvents: 'none', zIndex: '56' });
+  document.body.append(_flashEl, _pauseEl, _aimEl, _threatEl, _hpEl);
+  if (_test) _buildTest();
 }
 
 // Vue à la première personne, le joueur ne se voit pas encaisser : bord de l'écran rouge.
@@ -1599,7 +1976,7 @@ function _honor(outcome, cs) {
   if (outcome === 'quit') return null;
   if (!_hits) return 'untouchable';
   if (_loop >= 3) return 'marathon';
-  if ((cs?.supers ?? 0) >= 3) return 'bomber';
+  if (_actUses >= 3) return 'bomber';   // objet actif utilisé 3 fois (la surcharge avant le 23/12)
   if (_hp === 1) return 'edge';
   if ((cs?.bestChain ?? 1) >= 4) return 'chain';
   if ((cs?.bestSalvo ?? 0) >= LOCK_MAX) return 'salvo';
@@ -1614,7 +1991,7 @@ function _finish(outcome) {
   if (_isLocked()) document.exitPointerLock();
   const pts  = combatStats()?.points ?? 0;
   let gain = 0;
-  if (outcome !== 'quit') {
+  if (outcome !== 'quit' && !_test) {
     const perf = Math.min(PERF_CAP, (pts - _loopPts0) / PAR);
     gain = Math.round(perf * BASE_DATA_RATE * (outcome === 'won' ? WIN_BONUS : 1) * _loopK(LOOP_PAY)
       * (ownedItems().includes('piggy') ? ITEMS.piggy.dataMul : 1));   // Tirelire
@@ -1628,8 +2005,8 @@ function _finish(outcome) {
   // Un abandon ne fait pas de record. loops : boucles gagnées d'affilée, la meilleure partie.
   const prev = _records[_mission];
   const loops = Math.max(prev?.loops ?? (prev?.won ? 1 : 0), won ? _loop : _loop - 1);
-  const isRecord = outcome !== 'quit' && pts > (prev?.pts ?? 0);
-  if (outcome !== 'quit') _records[_mission] = { ...(isRecord ? stats : prev), won: !!prev?.won || won, loops };
+  const isRecord = outcome !== 'quit' && !_test && pts > (prev?.pts ?? 0);
+  if (outcome !== 'quit' && !_test) _records[_mission] = { ...(isRecord ? stats : prev), won: !!prev?.won || won, loops };
   // Chaîne et salve : le meilleur de la partie (toutes boucles) ; abattus, coups et victimes : de cette boucle.
   const cs = combatStats();
   const [fav, favN] = Object.entries(G.kills).sort((a, b) => b[1] - a[1])[0] ?? [];
@@ -1707,17 +2084,19 @@ function _nextLoop() {
   _phase = 'play'; G.phase = 'play'; _won = false; _boss = null;
   _wave = -1; _waveT = INTRO_T; _waveOpen = false; _queue = []; _pending = 0;
   _wavesCleared = _dropped = _taken = _hits = 0; _killsToItem = ITEM_EVERY;
+  _actFrom -= G.killed;   // la jauge de l'objet actif garde sa charge d'une boucle à l'autre
   G.spawned = G.killed = 0; G.kills = {}; _evoK = 0; _regenK = 0;
   _mercs.length = 0; _boats.length = 0; _items.length = 0; _rings.length = 0;
   if (_useAir) clearAir();
   if (_useSea) clearSea();
   if (_useHaz) clearHazards();
+  if (_useTide) clearTide();
+  _tideT = TIDE_FIRST;
   _buildPools();
   _inv = 2;
   initHud();
   setPlayerFrozen(false);
   G.newLoop?.();
-  _viewFor(0);
   if (!_padSeen && !_top) _requestLock();   // le clic sur « boucle suivante » autorise la capture
   _say(T.loopStart(_loop), 4);
   _waveFx(0, 0, 0);
@@ -1744,7 +2123,6 @@ function _close() {
 // Avant le 16/10, Tab quittait directement la mission.
 export function islandShooterTab() {
   if (!_on) return false;
-  if (offerActive()) return true;   // une carte à choisir d'abord
   if (_phase === 'end') _close();
   else if (_paused) _resume();
   else if (_phase === 'play') {
@@ -1765,6 +2143,7 @@ export function disposeIslandShooter() {
 function _teardown() {
   _on = false; _phase = 'off'; G.phase = 'off';
   _canvas.removeEventListener('mousedown', _onMouseDown);
+  window.removeEventListener('keydown', _onKey);
   window.removeEventListener('mouseup', _onMouseUp);
   window.removeEventListener('keydown', _onEndKey);
   document.removeEventListener('pointerlockchange', _onLockChange);
@@ -1779,18 +2158,23 @@ function _teardown() {
   disposeAir();
   disposeSea();
   disposeHazards();
+  disposeTide();
   disposeLoot();
-  for (const el of [_flashEl, _pauseEl, _endEl, _aimEl]) el?.remove();
-  _flashEl = _pauseEl = _endEl = _aimEl = null;
-  _blendT = 0;
+  for (const el of [_flashEl, _pauseEl, _endEl, _aimEl, _threatEl, _testEl, _hpEl]) el?.remove();
+  _flashEl = _pauseEl = _endEl = _aimEl = _threatEl = _testEl = _hpEl = null;
+  _hpTags.length = 0;
+  setLockUncapped(false); _test = false;
+  if (_bell) { scene.remove(_bell); for (const c of _bell.children) { c.geometry.dispose(); c.material.dispose(); } _bell = null; }
+  _bellEl?.remove(); _bellEl = null;
+  _threatArcs.length = 0;
   _mercs.length = 0; _boats.length = 0; _items.length = 0; _rings.length = 0; _targets.length = 0; _queue.length = 0;
-  _mouseHeld = false; _gpFireWas = false; _paused = false; _ownMusic = false;
+  _mouseHeld = false; _gpFireWas = _gpSuperWas = _superWas = false; _superIdle = 0; _paused = false; _ownMusic = false;
   disposeHud();
   for (const n of npcs) if ('_shooterWasVisible' in n) { n.visible = n._shooterWasVisible; delete n._shooterWasVisible; }
-  if (!_away) setPortalsVisible(true);
   for (const o of _hidden) o.visible = true;
   _hidden = [];
   setShooterView(false);
+  setJumpBlocked(false);
   setPlayerFrozen(false);
   resetCamPhi();
   if (_topUsed) {

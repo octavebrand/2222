@@ -9,8 +9,8 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { scene } from '../../world.js';
 import { fireBolt, burst } from '../railshooter/shots.js';
-import { playTone } from '../../audio/sfx.js';
-import { G, rr, seaSpot, tally } from './state.js';
+import { playTone, playNoise } from '../../audio/sfx.js';
+import { G, rr, seaSpot, tally, sayOnce } from './state.js';
 
 const SUB_N = 6, MED_N = 6;
 const SUB = { col: 0xFF6A00, hull: 4, value: 50 };
@@ -23,6 +23,13 @@ const SHELL_SPEED = 18;
 const MED_FIRE   = [3.6, 4.8];
 const MED_PULSE  = 0.7;
 const MED_SPEED  = 1.6;
+// Décharge (16/12) : la méduse s'allume, puis un anneau électrique court sur le sable jusqu'au joueur, à sauter.
+// À la place d'un éventail de spores, une fois sur MED_ZAP_P, si le joueur est assez près pour qu'il l'atteigne.
+const MED_ZAP    = 1.0;
+const MED_ZAP_P  = 0.45;
+const MED_ZAP_R  = 30;
+const ZAP_SPEED  = 11;
+const ZAP_COL    = 0x9FE8FF;
 const SPORE_SPEED = 11;
 const SPORE_FAN  = 0.45;   // demi-ouverture de l'éventail, en radians
 
@@ -108,7 +115,7 @@ export function spawnSea(kind, p) {
   const K = sub ? SUB : MED;
   Object.assign(e, { alive: true, col: K.col, hull: K.hull, value: K.value, immune: false, hidden: false,
     state: sub ? 'rise' : 'drift', st: sub ? SUB_RISE : 0, fireT: rr(1.5, 2.5), shells: 0, shellT: 0,
-    pulse: 0, yaw: Math.atan2(p.x - spot.x, p.z - spot.z), bob: Math.random() * 6, flash: 0 });
+    pulse: 0, zap: 0, yaw: Math.atan2(p.x - spot.x, p.z - spot.z), bob: Math.random() * 6, flash: 0 });
   e.pos.set(spot.x, G.waterY - 3, spot.z);
   e.onHit  = () => { e.flash = 0.1; };
   e.onKill = () => { tally(e.kind); burst(e.pos, e.col, 40, 16); G.dropLoot?.(e.pos); };
@@ -202,19 +209,31 @@ export function updateSea(dt, p) {
       if (G.H(nx, nz) < -1) { e.pos.x = nx; e.pos.z = nz; }
     }
     if (G.phase === 'play') {
-      if (e.pulse > 0) {
+      if (e.zap > 0) {
+        // Condamnée (railshooter/combat.js), elle ne décharge plus.
+        if ((e.zap -= dt) <= 0 && !e.doomed) {
+          G.ring(e.pos.x, e.pos.z, ZAP_COL, ZAP_SPEED, d + 4, Math.max(G.waterY, G.H(p.x, p.z)) + 0.15);
+          playNoise(3200, { dur: 0.5, vol: 0.12, to: 800, q: 2 });
+        }
+      } else if (e.pulse > 0) {
         if ((e.pulse -= dt) <= 0) sporeFan(_from.copy(e.pos).setY(e.pos.y + 1), p, e.col);
       } else if ((e.fireT -= dt) <= 0) {
         e.fireT = rr(...MED_FIRE);
-        if (d < 40) e.pulse = MED_PULSE;
+        if (d < MED_ZAP_R && Math.random() < MED_ZAP_P) {
+          e.zap = MED_ZAP;
+          for (let k = 0; k < 8; k++) playNoise(4000 + Math.random() * 2000, { dur: 0.04, vol: 0.05, q: 2, delay: k * MED_ZAP / 8 });
+          sayOnce('medusaTip');
+        } else if (d < 40) e.pulse = MED_PULSE;
       }
     }
-    const swell = e.pulse > 0 ? 1 + 0.25 * Math.sin((1 - e.pulse / MED_PULSE) * Math.PI) : 1 + Math.sin(G.t * 2 + e.bob) * 0.06;
+    const swell = e.zap > 0 ? 1 + 0.12 * Math.sin(G.t * 40)
+      : e.pulse > 0 ? 1 + 0.25 * Math.sin((1 - e.pulse / MED_PULSE) * Math.PI) : 1 + Math.sin(G.t * 2 + e.bob) * 0.06;
     e.pos.y = G.waterY + 0.5 + Math.sin(G.t * 1.2 + e.bob) * 0.25;
     _dummy.position.copy(e.pos); _dummy.rotation.set(0, G.t * 0.3 + e.bob, 0);
     _dummy.scale.set(swell, 1 / swell, swell);
     _dummy.updateMatrix(); _medDome.setMatrixAt(e.i, _dummy.matrix); _medBody.setMatrixAt(e.i, _dummy.matrix);
-    _medDome.setColorAt(e.i, e.flash > 0 || e.pulse > 0 ? _col.setHex(0xFFFFFF) : _col.setHex(e.col));
+    const zapLit = e.zap > 0 && Math.floor(G.t * 16) % 2 === 0;
+    _medDome.setColorAt(e.i, e.flash > 0 || e.pulse > 0 ? _col.setHex(0xFFFFFF) : zapLit ? _col.setHex(ZAP_COL) : _col.setHex(e.col));
   }
   for (const m of [_subBody, _subMark, _medDome, _medBody]) {
     m.instanceMatrix.needsUpdate = true;

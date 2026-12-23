@@ -19,7 +19,6 @@ import { scene, camera, renderer } from '../world.js';
 import { activeHeightFn as H } from '../levelManager.js';
 import { skyMat, ambLight, clouds } from '../sky.js';
 import { getPlayer } from '../player.js';
-import { stashPortals } from '../portals.js';
 import { playTone, playNoise, playSfxOr } from '../audio/sfx.js';
 import { audioManager } from '../audio/AudioManager.js';
 import { triggerMonologue } from '../monologue.js';
@@ -52,10 +51,6 @@ export function queueOceanMonolith({ monolith, setPast, wreck }) {
   const add = o => { scene.add(o); fx.push(o); return o; };
   const travel = t => soft(phase(t, TURN_END, TRAVEL_STOP));
   const zoom = t => easeInOut(phase(t, TRAVEL_STOP, ZOOM_END));
-  // Un portail en travers de la vue ruinerait le plan (ils ne respectent pas le couloir réservé). Ils
-  // disparaissent pendant le gros plan de la stèle et reviennent avec le présent.
-  let stashed = false;
-  const stash = on => { if (stashed !== on) { stashed = on; stashPortals(on); } };
 
   function setPastState(on) {
     if (past === on) return;
@@ -200,8 +195,6 @@ export function queueOceanMonolith({ monolith, setPast, wreck }) {
     },
     update(t, dt) {
       const crossed = at => t - dt < at && t >= at;
-
-      stash(t >= CLOSE - 0.2 && t < END - 0.5);
       // Bascule : 7 clignotements à l'aller (le passé tient après), les mêmes au retour (le présent tient après).
       // Sans mémoire de l'instant d'avant : Échap saute à la fin et retombe au présent.
       setPastState(FLIPS.filter(f => t >= f).length % 2 === 1 && UNFLIPS.filter(f => t >= f).length % 2 === 0);
@@ -279,7 +272,6 @@ export function queueOceanMonolith({ monolith, setPast, wreck }) {
     },
     end() {
       harbor.dispose();
-      stash(false);
       setPastState(false);
       getPlayer().visible = true;
       scene.fog.near = saved.near;

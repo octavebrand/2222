@@ -9,12 +9,19 @@ import { resolvePosition, resolveCircles } from './collision.js';
 import { resolveNPCs } from './npc.js';
 import { playHoverClick } from './audio/sfx.js';
 import { wornLooks, applyLook, animLook, lookOf, makeTrail, makeCoreSpiral } from './cosmetics.js';
+import { makeScaphandre, getAvatar } from './scaphandre.js';
 
 export let gameStarted = false;
 export function setGameStarted() { gameStarted = true; }
 
-// ── PLAYER MESH — deux formes emboîtées ivoire chaud ─────────────────────────
+// ── PLAYER MESH ───────────────────────────────────────────────────────────────
+// Deux avatars dans le même groupe : le Scaphandre (scaphandre.js, par défaut) et la sonde v1,
+// deux formes emboîtées ivoire chaud (« vanilla », au choix dans le menu Tab).
 const player = new THREE.Group();
+const ballAvatar = new THREE.Group();
+player.add(ballAvatar);
+const scaph = makeScaphandre(scene);
+player.add(scaph.group);
 
 // Forme extérieure — icosaèdre plus grand, wireframe-like flatShading
 const outerMat = new THREE.MeshPhongMaterial({
@@ -27,7 +34,7 @@ const outerMat = new THREE.MeshPhongMaterial({
 });
 const outerForm = new THREE.Mesh(new THREE.SphereGeometry(.55, 32, 24), outerMat);
 outerForm.position.y = .9;
-player.add(outerForm);
+ballAvatar.add(outerForm);
 
 // Forme intérieure — octaèdre plus petit, plus lumineux
 const innerMat = new THREE.MeshPhongMaterial({
@@ -44,7 +51,7 @@ innerForm.renderOrder = 1;
 const _spiral = makeCoreSpiral(.5);
 innerForm.add(_spiral);
 innerForm.position.y = .9;
-player.add(innerForm);
+ballAvatar.add(innerForm);
 
 // Lumière ponctuelle émanante
 const playerLight = new THREE.PointLight(0xFFEECC, 1.2, 6);
@@ -124,6 +131,7 @@ export function setProbeDim(k, boost = 0) {
   outerMat.emissiveIntensity = _outerI = 0.55 * (1 - k);
   playerLight.intensity = _lightI = 1.2 * (1 - k) + boost;
   playerLight.distance  = _lightD = boost > 0 ? 14 : 6;
+  scaph.setDim(k);
 }
 
 // Sonde incandescente après sa chute (cinématique d'arrivée) : k = 1 blanc brûlant → orange →
@@ -142,6 +150,7 @@ export function updateProbeLook(dt) {
   if (key !== _lookKey) {
     _lookKey = key;
     applyLook(outerMat, innerMat, look, _spiral);
+    scaph.applyLook(look);
     outerMat.emissiveIntensity = _outerI;
     _OUTER_COL.copy(outerMat.color); _OUTER_EM.copy(outerMat.emissive);
     _LIGHT_COL.copy(_LIGHT_BASE);
@@ -149,12 +158,13 @@ export function updateProbeLook(dt) {
     playerLight.color.copy(_LIGHT_COL);
   }
   animLook(outerMat, look.paint, t, _outerI);
+  animLook(scaph.suit, look.paint, t, .5);
   _spiral.material.rotation = -t * 2.5;
   // La traînée, sonde visible (pas en vue FPS ni en vue de haut) : à l'arrêt, quelques éléments qui s'envolent.
   const speed = dt > 0 ? Math.hypot(player.position.x - _lastPos.x, player.position.z - _lastPos.z) / dt : 0;
   _lastPos.copy(player.position);
   _center.copy(player.position).y += 0.9 * _probeScale;
-  _trail.update(dt, t, _center, look.trail, outerForm.visible && speed < 80, 1.4 * _probeScale, Math.min(3, Math.max(1, speed / 8)), speed <= 2);
+  _trail.update(dt, t, _center, look.trail, _avatarShown() && speed < 80, 1.4 * _probeScale, Math.min(3, Math.max(1, speed / 8)), speed <= 2);
 }
 
 export function setProbeHeat(k) {
@@ -166,17 +176,27 @@ export function setProbeHeat(k) {
   playerLight.color.copy(_LIGHT_COL).lerp(_hot, w);
   playerLight.intensity = Math.max(_lightI, 2.4 * w);
   playerLight.distance  = Math.max(_lightD, 9 * w);
+  scaph.setHeat(w, _hot);
 }
 
 // Avatar masqué : un niveau qui dessine son propre personnage à la place (la sonde habillée
 // du donjon vu de haut, minigames/islandShooter/orb.js).
 let _avatarHidden = false;
 export function setAvatarHidden(v) { _avatarHidden = v; }
+const _avatarShown = () => !isFPSView() && !_avatarHidden;
+// La lumière sort du cœur : à 0,9 dans la boule, dans le casque pour le Scaphandre.
+let _lightY = .9;
+function _syncAvatar() {
+  const shown = _avatarShown(), isScaph = getAvatar() === 'scaph';
+  ballAvatar.visible = shown && !isScaph;
+  scaph.group.visible = shown && isScaph;
+  _lightY = isScaph ? 1.24 : .9;
+  playerLight.position.y = _lightY;
+}
 
 export function applyCamera(dt = 0.016) {
   const isFPS = isFPSView();
-  outerForm.visible = !isFPS && !_avatarHidden;
-  innerForm.visible = !isFPS && !_avatarHidden;
+  _syncAvatar();
   camera.up.set(0, 1, 0);
   if (_camDirector) { _camDirector(dt); return; }
 
@@ -248,8 +268,9 @@ window.addEventListener('mousemove', e => {
   // Souris capturée (mode photo) : visée FPS directe, sans clic maintenu.
   if (document.pointerLockElement === renderer.domElement) {
     const [phiMin, phiMax] = phiRangeOverride ?? [-1.2, 1.2];
-    camTheta -= e.movementX * .0025;
-    camPhi = Math.max(phiMin, Math.min(phiMax, camPhi + e.movementY * .0025));
+    const k = .0025 * _mouseSens;
+    camTheta -= e.movementX * k;
+    camPhi = Math.max(phiMin, Math.min(phiMax, camPhi + e.movementY * k));
     return;
   }
   if (!mDown) return;
@@ -392,6 +413,8 @@ let isOnGround   = true;
 let jumpsLeft    = 1;
 let squashTimer  = 0;
 const SQUASH_DUR = 0.15;
+// Lus puis remis à zéro par animateAvatar : 1 = saut depuis le sol, 2 = saut en l'air ; force de l'atterrissage.
+let _jumpEvt = 0, _landEvt = 0;
 let spaceWasDown = false;
 
 // Un niveau peut interdire le saut (ex. le restaurant) et se faire prévenir de
@@ -417,11 +440,20 @@ const getJumpBuff  = () => (_shooterView ? 0 : _jumpBuff());
 let _probeScale = 1;
 export function setShooterView(v) { _shooterView = v; }
 // Axe vertical du stick droit en mode de tir : normal par défaut (pousser = regarder
-// en haut), inversé au choix dans le menu « commandes » du lobby de la radio.
+// en haut), inversé au choix dans le menu « réglages » du lobby de la radio.
 // Réglage de l'appareil, pas de la partie : localStorage, comme le mode CRT.
 let _padInvertY = false;
 try { _padInvertY = localStorage.getItem('padInvertY') === '1'; } catch {}
 export function isPadInvertY() { return _padInvertY; }
+// Sensibilité de la visée, même menu, même stockage : multiplicateurs de la souris capturée (première personne,
+// mode photo) et du stick droit (première personne ici, réticule des vues de haut dans railshooter/lockon.js).
+// La caméra d'exploration n'en dépend pas. Le curseur des vues de haut est celui du système : réglé par l'OS.
+let _mouseSens = 1, _padSens = 1;
+try { _mouseSens = +localStorage.getItem('mouseSens') || 1; _padSens = +localStorage.getItem('padSens') || 1; } catch {}
+export const getMouseSens = () => _mouseSens;
+export const getPadSens   = () => _padSens;
+export function setMouseSens(v) { _mouseSens = v; try { localStorage.setItem('mouseSens', v); } catch {} }
+export function setPadSens(v)   { _padSens = v;   try { localStorage.setItem('padSens', v); } catch {} }
 // Objets et fioles du mode de tir (islandShooter/items.js) : vitesse ×, directions inversées,
 // glisse (Fiole glissante : partout comme sur le lac gelé du glacier).
 let _moveMul = 1, _moveInvert = false, _moveSlip = false;
@@ -458,14 +490,6 @@ const GLIDE_LIFT_T = 2;
 let _glideLift   = GLIDE_LIFT_T;
 export function isSprinting() { return _sprintT > 0.8; }
 
-// ── DANSE (minigames/dance.js) ────────────────────────────────────────────────
-// Le temps d'un morceau : marche libre coupée, Shift/Carré = dash vers l'avant
-// au lieu du sprint, saut inchangé. Ne fait que bouger le corps — le jugement
-// en rythme est fait par dance.js, qui lit les mêmes touches de son côté.
-const DANCE_DASH = 0.6; // ~2,6u : un dash plein (~4,3u) traversait le Danseur, à ~3u devant
-let _danceControls = false;
-let _dashPower = 1;
-export function setDanceControls(on) { _danceControls = on; }
 export function isGliding()   { return _gliding; }
 
 // ── SCALE / LIGHT STATE ───────────────────────────────────────────────────────
@@ -480,17 +504,7 @@ function triggerDash() {
     dashCooldown = 0.45 * Math.pow(0.8, upgrades.dashCooldownLevel);
     dashDirX     = lastMoveX;
     dashDirZ     = lastMoveZ;
-    _dashPower   = 1;
   }
-}
-
-// Pas de danse : sans cooldown (un pas par temps doit toujours partir) ni data
-function _danceImpulse(dirX, dirZ, power) {
-  isDashing  = true;
-  dashTimer  = 0;
-  dashDirX   = dirX;
-  dashDirZ   = dirZ;
-  _dashPower = power;
 }
 
 // Clampe (x,z) ensemble — un clamp par axe indépendant laisserait le joueur
@@ -531,7 +545,6 @@ export function movePlayer(dt) {
   if (keys['KeyD'] || (!_arrowsReserved && keys['ArrowRight'])) mx =  1;
   if (joyId !== null)                       { mx = joyDX; mz = joyDY; }
   else if (!_gpMenuActive && (gpLX || gpLY)) { mx = gpLX;  mz = gpLY;  }
-  if (_danceControls) { mx = 0; mz = 0; }
   if (_moveInvert) { mx = -mx; mz = -mz; }
 
   // En FPS : A/D tournent la caméra au lieu de strafer
@@ -543,9 +556,10 @@ export function movePlayer(dt) {
   // Stick droit → caméra (cap figé : il sert à viser, cf minigames/sortie.js)
   if ((gpRX || gpRY) && !_yawLocked) {
     const _wideLook = isFPSView();
-    camTheta -= gpRX * 2.5 * dt;
+    const sens = _wideLook ? _padSens : 1;
+    camTheta -= gpRX * 2.5 * sens * dt;
     const ySign = _shooterView && !_padInvertY ? 1 : -1;
-    camPhi = Math.max(_wideLook ? -1.2 : -.05, Math.min(_wideLook ? 1.2 : .65, camPhi + ySign * gpRY * 1.5 * dt));
+    camPhi = Math.max(_wideLook ? -1.2 : -.05, Math.min(_wideLook ? 1.2 : .65, camPhi + ySign * gpRY * 1.5 * sens * dt));
   }
 
   // Direction caméra-relative
@@ -577,6 +591,7 @@ export function movePlayer(dt) {
       if (_onJumpBlocked) _onJumpBlocked();
     } else if (jumpsLeft > 0) {
       velocityY  = 8 * getSonarJumpMult();
+      _jumpEvt   = isOnGround ? 1 : 2;
       isOnGround = false;
       jumpsLeft--;
     }
@@ -589,10 +604,7 @@ export function movePlayer(dt) {
   // ── DASH / SPRINT ────────────────────────────────────────────────────────────
   const shiftDown = !!(keys['ShiftLeft'] || keys['ShiftRight']);
 
-  if (_danceControls) {
-    _sprintT = 0;
-    if ((shiftDown && !shiftWasDown) || (gpX && !_gpXWas && !_gpMenuActive)) _danceImpulse(fX, fZ, DANCE_DASH);
-  } else if (HOLD_SPRINT) {
+  if (HOLD_SPRINT) {
     const sprinting = shiftDown || (gpX && !_gpMenuActive);
     _sprintT = sprinting
       ? Math.min(1, _sprintT + dt / 0.35)
@@ -628,8 +640,8 @@ export function movePlayer(dt) {
       isDashing = false;
     } else {
       const easing = Math.pow(1 - progress, 2);
-      const nx = player.position.x + dashDirX * SPEED * 8 * _dashPower * easing * dt;
-      const nz = player.position.z + dashDirZ * SPEED * 8 * _dashPower * easing * dt;
+      const nx = player.position.x + dashDirX * SPEED * 8 * easing * dt;
+      const nz = player.position.z + dashDirZ * SPEED * 8 * easing * dt;
       ({ x: player.position.x, z: player.position.z } = clampXZ(nx, nz));
     }
   } else if (rawLen > 0.02) {
@@ -660,15 +672,17 @@ export function movePlayer(dt) {
   }
   ({ x: player.position.x, z: player.position.z } = clampXZ(rcx, rcz));
 
-  // Rotation caméra — active même pendant un dash
-  if (rawLen > 0.02 && mz <= 0.1) {
+  // Cap — actif même pendant un dash. Le Scaphandre a un devant : il se retourne aussi en reculant
+  // (S), pour venir vers la caméra. Elle, ne se recale derrière lui qu'en avançant ou de côté :
+  // en reculant, elle tournerait sans fin à sa poursuite.
+  if (rawLen > 0.02) {
     const tf = Math.atan2(tX, tZ);
     let df = tf - facing;
     while (df >  Math.PI) df -= Math.PI * 2;
     while (df < -Math.PI) df += Math.PI * 2;
     facing += df * .32;
     player.rotation.y = facing;
-    if (!mDown && camId === null && !isFPSView() && !_yawLocked) nudgeCameraToFacing();
+    if (mz <= 0.1 && !mDown && camId === null && !isFPSView() && !_yawLocked) nudgeCameraToFacing();
   }
 
   // ── PHYSIQUE VERTICALE ──────────────────────────────────────────────────────
@@ -690,6 +704,7 @@ export function movePlayer(dt) {
     player.position.y += velocityY * dt;
     if (player.position.y <= groundY) {
       player.position.y = groundY;
+      _landEvt       = Math.min(1, -velocityY / 14);
       velocityY      = 0;
       isOnGround     = true;
       _glideLift     = GLIDE_LIFT_T;
@@ -739,6 +754,8 @@ export function movePlayer(dt) {
 
 // Getter pour que npc.js puisse lire la position sans import circulaire
 export function getPlayer() { return player; }
+// Le Scaphandre (scaphandre.js), pour le décrochage du casque (islandShooter/helmetLaunch.js).
+export function getScaph() { return scaph; }
 export function setVelocityY(v) { velocityY = v; }
 // Propulsé en l'air (trampolines de l'arène) : sans isOnGround à false, la vitesse serait
 // ignorée et le joueur recollé au sol à la frame suivante.
@@ -792,8 +809,17 @@ const _GP_MENUS = [
   {
     id:     'intro-levels',
     isOpen: () => _introVisible() && document.getElementById('level-view')?.style.display === 'flex',
-    items:  () => [...document.querySelectorAll('.level-dot, #btn-back')],
+    items:  () => [...document.querySelectorAll('#level-select .wm-star:not(.locked)'), document.getElementById('btn-back')],
     close:  () => document.getElementById('btn-back')?.click(),
+  },
+  {
+    // Voyage (worldMap.js) : l'étoile actuelle en premier, sélectionnée à l'ouverture. Lu dans le DOM :
+    // importer worldMap.js ici ferme une boucle d'imports (levelManager → lobby.js → player.js).
+    id:     'world-map',
+    isOpen: () => document.getElementById('world-map')?.style.display === 'flex',
+    items:  () => [...document.querySelectorAll('#world-map .wm-star.here, #world-map .wm-star:not(.locked):not(.here), #world-map .wm-home')]
+      .sort((a, b) => b.classList.contains('here') - a.classList.contains('here')),
+    close:  () => document.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape', bubbles: true })),
   },
   {
     id:     'dialogue',
@@ -822,13 +848,6 @@ const _GP_MENUS = [
     isOpen: () => document.getElementById('shooter-pause')?.style.display === 'flex',
     items:  () => [...document.querySelectorAll('#shooter-pause .sp-nav')],
     close:  () => document.getElementById('sp-resume')?.click(),
-  },
-  {
-    // Offrande du mode de tir (minigames/islandShooter/offerCards.js) : il faut choisir, Rond ne ferme pas.
-    id:     'offer-cards',
-    isOpen: () => !!document.getElementById('offer-cards'),
-    items:  () => [...document.querySelectorAll('#offer-cards .oc-card')],
-    close:  () => {},
   },
   {
     // Bilan du mode de tir (minigames/islandShooter/index.js) : Rond encaisse et ferme, comme E ou Échap.
@@ -1109,7 +1128,41 @@ export function updateGamepadMenuNav(dt) {
 const BASE_SPEED_OUTER = 0.4;
 const BASE_SPEED_INNER = 0.7;
 
+// Le Scaphandre, à chaque image (main.js), rail compris : flying = le groupe joueur y sert de vaisseau.
+// Tout se lit sur ce que movePlayer a fait du groupe : distance parcourue, cap, vitesse.
+let _avDist = 0, _avStill = 0, _avTurn = 0, _avAcc = 0, _avSpeed = 0, _avFacing = 0, _danceAt = -1e9;
+const _avLast = new THREE.Vector3();
+export function animateAvatar(dt, flying = false) {
+  _syncAvatar();
+  const jumped = _jumpEvt, landed = _landEvt;
+  _jumpEvt = 0; _landEvt = 0;
+  const dx = player.position.x - _avLast.x, dz = player.position.z - _avLast.z;
+  _avLast.copy(player.position);
+  if (!scaph.group.visible || dt <= 0) return;
+  // Au-delà de 3 u en une image, c'est une téléportation (chargement, portail), pas une foulée.
+  const d = Math.hypot(dx, dz), step = d > 3 && !flying ? 0 : d;
+  _avDist += step;
+  const speed = lerp(_avSpeed, step / dt, Math.min(1, dt * 12));
+  _avAcc = lerp(_avAcc, (speed - _avSpeed) / dt, Math.min(1, dt * 10));
+  _avSpeed = speed;
+  let df = player.rotation.y - _avFacing;
+  while (df >  Math.PI) df -= Math.PI * 2;
+  while (df < -Math.PI) df += Math.PI * 2;
+  _avFacing = player.rotation.y;
+  _avTurn = lerp(_avTurn, df / dt, Math.min(1, dt * 8));
+  _avStill = speed < .3 && isOnGround ? _avStill + dt : 0;
+  const now = performance.now();
+  scaph.update({
+    dt, t: now / 1000,
+    // Le cœur ne bat sur le temps qu'en mode danse (animatePlayerBob), comme la boule.
+    beat: now - _danceAt < 100 ? beatImpulse() : 0,
+    speed, sprintT: _sprintT, onGround: isOnGround, vy: velocityY, jumped, landed,
+    gliding: _gliding, flying, turn: _avTurn, accF: _avAcc, dist: _avDist, still: _avStill,
+  });
+}
+
 export function animatePlayerBob(dt) {
+  _danceAt = performance.now();
   const pulse = 1 + beatImpulse() * 0.22;
   const bob   = beatImpulse() * 0.10;
 
@@ -1126,7 +1179,7 @@ export function animatePlayerBob(dt) {
   // Bob vertical léger
   outerForm.position.y = .9 + bob;
   innerForm.position.y = .9 + bob;
-  playerLight.position.y = .9 + bob;
+  playerLight.position.y = _lightY + bob;
   playerLight.intensity = lightFlash + beatImpulse() * 0.8;
 }
 

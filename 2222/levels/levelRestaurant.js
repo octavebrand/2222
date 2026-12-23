@@ -663,7 +663,7 @@ export function animate(dt, now) {
     }
   }
 
-  // Sortie au contact, comme les vrais portails (portals.js) — pas besoin de
+  // Sortie au contact — pas besoin de
   // E. makePortal n'a aucun collider (cf city.js), donc une simple distance
   // au centre suffit ici, pas besoin d'un anchor décalé comme pour la porte du
   // restaurant dans city.js.

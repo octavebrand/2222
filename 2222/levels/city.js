@@ -12,19 +12,19 @@ import { makeJukebox } from '../jukebox.js';
 import { makeMecano } from '../mecano.js';
 import { addBoxCollider, clearColliders } from '../collision.js';
 import { lockDayTime, unlockDayTime, CYCLE } from '../sky.js';
-import { setPortalsVisible, setPortalsBlocked, refreshPortalLocks } from '../portals.js';
+import { setTravelBlocked, announceTravel } from '../worldMap.js';
 import { createHudSlot, removeHudSlot } from '../minigames/index.js';
 import { initSortie, updateSortie, finishSortie, disposeSortie } from '../minigames/sortie.js';
 import { upgrades, unlockLevel } from '../idle.js';
 import { DIALOGUES, MONOLOGUES, VESTIGES, SONAR_NODES, SONAR_FIXED, SONAR_COMPLETION } from '../dialogues.js';
-import { getLastMainLevel, currentLevel } from '../levelManager.js';
+import { currentLevel } from '../levelManager.js';
 import { save } from '../saveManager.js';
 import { LV, storyNext } from '../levelIds.js';
 
 // Complétion sonar → débloque le niveau suivant de l'histoire (STORY_ORDER).
 function _onSonarComplete() {
   unlockLevel(storyNext(LV.CITY));
-  refreshPortalLocks(getLastMainLevel());
+  announceTravel(storyNext(LV.CITY));
   save(currentLevel);
 }
 
@@ -38,7 +38,7 @@ const RESTAURANT_POS   = { x: 10, z: -26 };
 // enterGtaView() puis recharge ce level (index 5) tel quel, juste avec la
 // caméra basculée quasi à la verticale (léger angle gardé pour lire la
 // perspective, façon GTA1/2 moderne). Le flag est consommé une seule fois par
-// load() — la navigation normale (portails, points de niveau) garde la
+// load() — la navigation normale (voyage, points de niveau) garde la
 // caméra habituelle. La ville s'y défend : créatures à abattre au rail
 // shooter (minigames/sortie.js).
 const GTA_DURATION = 60;
@@ -800,7 +800,7 @@ export function unload(_scene) {
     resetCamPhi();
     setPhiRangeOverride(null);
     setCamDistOverride(null);
-    setPortalsBlocked(false);
+    setTravelBlocked(false);
     removeHudSlot('gta');
     _vortexTime = null;
   }
@@ -854,10 +854,8 @@ export function animateCity(dt, now) {
   if (_floorIsVortex && _vortexTime) _vortexTime.value = now;
 
   if (_gtaViewActive) {
-    // Portails coupés en vue de dessus — pas question de sortir de la ville
-    // par un portail classique pendant le décompte (cf CLAUDE.md/portals.js).
-    setPortalsVisible(false);
-    setPortalsBlocked(true);
+    // Pas de voyage en vue de dessus : pas question de quitter la ville pendant le décompte.
+    setTravelBlocked(true);
 
     _gtaTimer -= dt;
     const timerEl = document.getElementById('mg-gta-timer');
@@ -867,7 +865,7 @@ export function animateCity(dt, now) {
   }
 }
 
-// Déclenchement au contact, comme les vrais portails (portals.js) — pas besoin
+// Déclenchement au contact — pas besoin
 // d'appuyer sur E. L'anchor est déjà posé juste devant le seuil (cf
 // makeRestaurantBuilding) ; le joueur, bloqué par le collider de la façade, ne
 // peut de toute façon pas s'en approcher à moins de ~2.3u, donc un rayon de 3

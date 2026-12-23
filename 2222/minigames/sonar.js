@@ -633,7 +633,7 @@ function _collectTrigger(node) {
 // ── API ───────────────────────────────────────────────────────────────────────
 // completion : { text, reward } optionnel — un 9e node qui n'apparaît qu'une fois
 // tous les autres (nodes + addSonarTextNodes) trouvés. onComplete : callback
-// appelée à sa collecte (ex : débloquer le portail suivant).
+// appelée à sa collecte (ex : débloquer le monde suivant).
 export function initSonar({ nodes, heightFn, color = 0x44FFCC, completion = null, onComplete = null, spots = [], pitch = 0, hardcore = 'sonar-hardcore', onHardcore = null }) {
   _onHardcore = onHardcore;
   _pitch     = Array.isArray(pitch) ? pitch : [pitch, pitch, pitch];
@@ -710,7 +710,7 @@ export function triggerPulse(px, pz) {
 export function updateSonar(dt, px, pz, py = 0) {
   if (!_heightFn) return;
   // Le spawn n'était déclenché qu'à la collecte du 8e node : un rechargement du niveau
-  // à 8/9 (course, portail, refresh) laissait la complétion introuvable. Vérifié ici
+  // à 8/9 (course, voyage, refresh) laissait la complétion introuvable. Vérifié ici
   // plutôt que dans initSonar, où addSonarTextNodes n'a pas encore complété _total.
   _maybeSpawnCompletion();
   if (_hardcoreOn && performance.now() / 1000 - _pressTimes[_pressTimes.length - 1] > HARDCORE_RELEASE) _stopHardcore(true);
@@ -884,7 +884,7 @@ export function addSonarTextNodes(textsOrEntries, defaultReward = 300) {
 }
 
 // Dev (bouton de main.js) : ramasse tout ce qui reste, complétion comprise — le niveau déclenche
-// alors ce qu'il branche sur onComplete (portail suivant, cinématiques…). Sans voix off : neuf
+// alors ce qu'il branche sur onComplete (monde suivant, cinématiques…). Sans voix off : neuf
 // lignes d'affilée empileraient la file des monologues.
 export function hasSonar() { return _heightFn !== null; }
 export function devCompleteSonar() {

@@ -6,7 +6,7 @@ import { showFlash } from '../idle.js';
 import { triggerMonologue } from '../monologue.js';
 import { MONOLOGUES } from '../dialogues.js';
 import { createHudSlot, removeHudSlot } from './index.js';
-import { setPortalsBlocked } from '../portals.js';
+import { setTravelBlocked } from '../worldMap.js';
 
 const GRACE_PERIOD = 0.5; // s — temps autorisé hors du cercle avant fail
 
@@ -76,7 +76,7 @@ export function start(npc) {
   npc.raceRing.scale.setScalar(cfg.radius);
   npc.raceMat.color.setHex(RACE_COLORS[npc.raceLevel].color);
   npc.raceRing.visible = true;
-  setPortalsBlocked(true);
+  setTravelBlocked(true);
   createHudSlot('race',
     `<div class="mg-timer" id="mg-race-timer">${npc.raceTimer.toFixed(1)}</div>` +
     `<div class="mg-label">rester dans le cercle</div>`
@@ -86,7 +86,7 @@ export function start(npc) {
 function _end(npc, won) {
   npc.raceState        = 'idle';
   npc.raceRing.visible = false;
-  setPortalsBlocked(false);
+  setTravelBlocked(false);
   removeHudSlot('race');
   npc.speed         = rr(0.5, 4);
   npc.nextDirChange = rr(2, 5);
@@ -139,7 +139,7 @@ export function update(npc, dt, playerPos) {
 // Called by level unload — disposes ring geometry and hides HUD.
 export function dispose(npc) {
   if (!npc || !npc.raceRing) return;
-  setPortalsBlocked(false);
+  setTravelBlocked(false);
   npc.raceRing.geometry.dispose();
   npc.raceRing.material.dispose();
   scene.remove(npc.raceRing);

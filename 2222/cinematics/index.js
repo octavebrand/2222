@@ -14,7 +14,6 @@ import { setPlayerFrozen, setCameraDirector, getCameraRestPose } from '../player
 import { isSonarCollected, markSonarCollected, isShopOpen } from '../idle.js';
 import { currentLevel, isLevelLoading } from '../levelManager.js';
 import { isPhotoMode } from '../minigames/photo.js';
-import { isDanceActive } from '../minigames/dance.js';
 import { isIslandShooterActive } from '../minigames/islandShooter/index.js';
 import { isVeilleeMode } from '../minigames/veillee/index.js';
 import { stopRain } from '../rain.js';
@@ -27,7 +26,7 @@ export function isCinematicPlaying() { return !!_cur; }
 
 // def : { key, duration, start(rest), update(t, dt), end() } — rest = pose de
 // repos de la caméra (pos, look), pour y revenir en fin de script. start() qui
-// renvoie false = rien à montrer (ex. portail absent) : abandon immédiat.
+// renvoie false = rien à montrer : abandon immédiat.
 // def.level : niveau où la jouer (défaut : le niveau courant) — l'arrivée est mise
 // en file avant que la forêt ne soit chargée.
 export function queueCinematic(def) {
@@ -37,7 +36,7 @@ export function queueCinematic(def) {
 export function isCinematicQueued(key) { return _queue.some(d => d.key === key) || _cur?.def.key === key; }
 
 function _canStart() {
-  return !isLevelLoading() && !isShopOpen && !isPhotoMode() && !isDanceActive() && !isIslandShooterActive() && !isVeilleeMode() &&
+  return !isLevelLoading() && !isShopOpen && !isPhotoMode() && !isIslandShooterActive() && !isVeilleeMode() &&
          !document.getElementById('dialogue')?.classList.contains('visible');
 }
 

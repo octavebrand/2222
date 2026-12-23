@@ -20,7 +20,6 @@ import * as THREE from 'three';
 import { scene, camera, renderer } from '../world.js';
 import { skyMat, ambLight, hemiLight, sun, clouds } from '../sky.js';
 import { getPlayer } from '../player.js';
-import { stashPortals } from '../portals.js';
 import { playTone, playNoise, playSfxOr, getSfxContext } from '../audio/sfx.js';
 import { audioManager } from '../audio/AudioManager.js';
 import { triggerMonologue } from '../monologue.js';
@@ -134,10 +133,9 @@ function makeSourceSound() {
 
 export function queueMountainsMonolith({ monolith, setPast, heightFn: H, obstacles = [] }) {
   let rest, fov0, saved, overlay, site, spring, adLayer, board, pastStele, folk, dog, dust, snd, past = false;
-  let P0, PC, P1, L0, L1, fx = [], nextChirp = 0, stashed = false;
+  let P0, PC, P1, L0, L1, fx = [], nextChirp = 0;
   const pos = new THREE.Vector3(), tgt = new THREE.Vector3();
   const add = o => { scene.add(o); fx.push(o); return o; };
-  const stash = on => { if (stashed !== on) { stashed = on; stashPortals(on); } };
   const walkX = t => t < WALK0 ? -6.2 : t < STOP0 ? -6.2 + 5.4 * (t - WALK0) / (STOP0 - WALK0) : t < STOP1 ? -0.8 : -0.8 + (t - STOP1) * 1.35;
 
   function setPastState(on) {
@@ -221,7 +219,6 @@ export function queueMountainsMonolith({ monolith, setPast, heightFn: H, obstacl
     },
     update(t, dt) {
       const crossed = a => t - dt < a && t >= a;
-      stash(t < END - 0.5);
       setPastState(t >= CUT && UNFLIPS.filter(f => t >= f).length % 2 === 0);
       const screenOff = t >= LOOP_OFF && t < LOOP;
       const ta = t >= LOOP ? t - LOOP : Math.max(0, t - CUT);
@@ -314,7 +311,6 @@ export function queueMountainsMonolith({ monolith, setPast, heightFn: H, obstacl
       placeCamera(pos, tgt);
     },
     end() {
-      stash(false);
       setPastState(false);
       for (const o of site?.hide ?? []) o.visible = true;
       getPlayer().visible = true;

@@ -4,7 +4,7 @@ import { npcs, setLevelCallbacks, closeDialogue } from './npc.js';
 import { clearColliders } from './collision.js';
 import { upgrades } from './idle.js';
 import { getPlayer, snapCamera, gameStarted } from './player.js';
-import { setActiveLevel, setPortalsVisible, setPortalsBlocked } from './portals.js';
+import { setTravelBlocked } from './worldMap.js';
 import { save } from './saveManager.js';
 import { skipCinematic } from './cinematics/index.js';
 import { audioManager } from './audio/AudioManager.js';
@@ -22,6 +22,7 @@ import * as cave           from './levels/cave.js';
 import * as levelAntenna   from './levels/levelAntenna.js';
 import * as levelRestaurant from './levels/levelRestaurant.js';
 import * as arena           from './levels/arena.js';
+import * as testbed         from './levels/testbed.js';
 import * as glacier         from './levels/glacier.js';
 import * as dungeon         from './levels/dungeon.js';
 import * as station         from './levels/station.js';
@@ -49,11 +50,10 @@ export let activeBoundR     = BOUND;
 export let activeBoundShape = 'square';
 
 // Ordre = index de LV (levelIds.js) — les deux doivent rester alignés.
-// Restaurant des droids : accès via porte dans city.js — pas de portail dans la
-// chaîne principale (cf portals.js). Le "minijeu" vue de haut n'est pas un niveau
+// Restaurant des droids : accès via porte dans city.js, hors du voyage (worldMap.js). Le "minijeu" vue de haut n'est pas un niveau
 // à part : l'Hôte du restaurant recharge juste city.js avec la caméra basculée
 // en mode GTA (cf city.js/enterGtaView).
-const LEVELS = [forest, ocean, mountains, space, desert, city, island, runner, cave, levelAntenna, levelRestaurant, arena, glacier, dungeon, station];
+const LEVELS = [forest, ocean, mountains, space, desert, city, island, runner, cave, levelAntenna, levelRestaurant, arena, glacier, dungeon, station, testbed];
 
 setLevelCallbacks(
   () => loadLevel((currentLevel + 1) % LEVELS.length),
@@ -80,6 +80,7 @@ export function getAudioSlug(index) {
     null,            // GLACIER (idem)
     null,            // DUNGEON (idem)
     null,            // STATION (idem)
+    null,            // TESTBED (idem)
   ];
   return AUDIO_SLUG[index];
 }
@@ -102,7 +103,6 @@ export function setWalkman(slug)  { _walkman = slug; }
 // Musique d'un level : celle du Walkman, sinon celle choisie au Dock, sinon la sienne.
 // Les cues chargés restent ceux du level (le Dock ne touche pas à cueManager).
 // Piste choisie introuvable → choix oublié, retour à la musique par défaut.
-// Appelé par loadLevel et au retour d'une danse (minigames/dance.js).
 export async function playLevelMusic(index) {
   const slug = getAudioSlug(index);
   if (!slug) return;
@@ -136,9 +136,8 @@ export async function playLevelMusic(index) {
 export let currentLevel = 0;
 let currentModule       = null;
 let _loading            = false;
-let _lastMainLevel      = LV.FOREST;  // dernier niveau principal (FOREST..ISLAND) visité — pour le portail runner lobby
+let _lastMainLevel      = LV.FOREST;  // dernier niveau de l'histoire visité — retour de la course
 export function getLastMainLevel() { return _lastMainLevel; }
-export function getPortalAllowed() { return currentModule?.portalAllowed; }
 export function isLevelLoading()   { return _loading; }
 
 const fadeEl = document.getElementById('fade-overlay');
@@ -190,7 +189,7 @@ export async function loadLevel(index) {
       clearStairColliders();
       clearColliders();
     }
-    setPortalsBlocked(false); // un mini-jeu quitté sans sa propre fin (course, pacte…) les laisserait bloqués
+    setTravelBlocked(false); // un mini-jeu quitté sans sa propre fin (course, pacte…) laisserait le voyage bloqué
 
     currentLevel  = index;
     // Un circuit en mode 'rail' passe par le rail shooter, les autres restent sur le runner.
@@ -210,8 +209,6 @@ export async function loadLevel(index) {
     } finally { seedRandom(null); }
     applyAtmosphere(currentModule.atmosphere);
     if (upgrades.wireframe === 2) setWireframe(true);
-    setPortalsVisible(index !== LV.RUNNER && index !== LV.CAVE && index !== LV.ANTENNA && index !== LV.RESTAURANT && index !== LV.ARENA && index !== LV.GLACIER && index !== LV.DUNGEON && index !== LV.STATION);
-    setActiveLevel(currentLevel, _lastMainLevel, currentModule.portalAllowed);
 
     const player = getPlayer();
     player.position.set(sp.x, activeHeightFn(sp.x, sp.z), sp.z);

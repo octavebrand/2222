@@ -1,7 +1,6 @@
 // Interception par la Sphère rouge (décision du 19/10) : la zone est terminée
 // mais le joueur ne l'a jamais rencontrée — elle fonce devant la sonde et lui
-// parle. Garantit la rencontre avant le niveau suivant. Mise en file après le
-// guidage vers le portail, elle se joue juste après.
+// parle. Garantit la rencontre avant le niveau suivant.
 import * as THREE from 'three';
 import { getPlayer } from '../player.js';
 import { isSphereLoreSeen } from '../idle.js';

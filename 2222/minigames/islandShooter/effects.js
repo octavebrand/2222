@@ -8,14 +8,14 @@
 //   frost    — l'impact gèle 2 s ; un gelé abattu éclate sur ses voisins
 //   spore    — l'impact laisse un nuage qui blesse 3 s
 //   venom    — l'impact empoisonne : 1 dégât par seconde pendant 5 s
-//   hole     — une salve pleine ouvre un trou noir qui aspire les ennemis au sol 2 s
+//   hole     — une salve pleine ouvre un trou noir qui aspire les ennemis au sol 3 s et broie ceux du centre
 //   reflect  — un tir ennemi qui te frôle repart frapper son tireur ×2 (les tirs ne sont plus des cibles, 27/10)
 //   thorns   — perdre un cœur lance 12 missiles
 //   snowball — salves pleines d'affilée : +1 verrou à chaque fois (jusqu'à +4, 11/11), une salve pas pleine remet à zéro
 //   top      — une salve pleine lance 8 petits missiles sur les ennemis autour de la sonde
 //   trail    — en se déplaçant (marche ou course), on laisse une traînée de lave
 //   drum     — une salve pleine sonne les ennemis proches (dégâts ×2, 1 s)
-//   frenzy   — 8 abattus en 4 s : 5 s de verrouillage instantané
+//   frenzy   — 3 salves pleines d'affilée : dégâts ×2 pendant 5 s (avant le 23/12 : 8 abattus en 4 s, verrouillage instantané)
 //   flowers  — un ennemi touché passe parfois de ton côté 10 s (index.js, champ `ally`)
 //   shadow   — un double rejoue ta salve 0,5 s plus tard, avec moitié moins de verrous
 //   swarm    — +1 verrou tous les 8 abattus de la vague (jusqu'à +4), remis à zéro à chaque vague
@@ -28,6 +28,8 @@
 //   hermit   — +1 verrou par vague finie sans coup reçu (jusqu'à +3), tout perdu au premier coup
 //   fireflies — à chaque salve, deux missiles de plus sur les deux ennemis les plus proches
 //   sonar    — chaque coup reçu : une onde, un missile sur chaque ennemi qu'elle touche
+//   fish     — (Gros poisson, 23/12) une fois par vague, en début de vague : l'ennemi le plus solide en jeu, hors boss,
+//              tombe à un missile de PV (10 au banc). En continu (le suivant à sa mort), c'était « ridiculement fort »
 //   hourglass — une salve pleine ralentit tout le reste 3 s (index.js lit foeTimeK)
 //   whale    — toutes les 30 s, une baleine bondit à travers le terrain et engloutit ce qu'elle croise
 //   compass  — le réticule glisse vers l'ennemi le plus proche (aimAssist, index.js)
@@ -36,7 +38,7 @@
 // Les dégâts dérivés passent par hitTarget (combat.js) : jamais sur une cible intouchable.
 import * as THREE from 'three';
 import { scene, camera } from '../../world.js';
-import { setCombatHooks, combatDamage, combatState, hitTarget, fireMissiles, killTarget } from '../railshooter/combat.js';
+import { setCombatHooks, combatDamage, damageBase, combatState, hitTarget, fireMissiles, killTarget } from '../railshooter/combat.js';
 import { burst, holdFire, setBoltGraze } from '../railshooter/shots.js';
 import { flashJudge } from '../railshooter/lockon.js';
 import { playTone, playNoise } from '../../audio/sfx.js';
@@ -49,13 +51,18 @@ const BOOM_DELAY = 0.3, BOOM_R = 1.8;
 const FREEZE_T = 2, SHATTER_R = 6, SHATTER_N = 6;
 const VENOM_T = 5;
 const CLOUD_N = 6, CLOUD_T = 3, CLOUD_R = 3, CLOUD_TICK = 0.5;
-const HOLE_T = 2, HOLE_PULL_R = 14, HOLE_SPEED = 7;
+// Revu le 23/12 (« ne fonctionne pas bien ») : il s'ouvrait au milieu des cibles verrouillées — dans le vide entre deux
+// ennemis dispersés, ou sur des cibles que la salve allait abattre — n'abîmait rien, se voyait mal de haut (anneau
+// debout) et l'écart gardé entre ennemis (index.js) repoussait ceux qu'il aspirait. Il s'ouvre maintenant sur la cible
+// verrouillée la plus entourée, broie ce qui atteint son cœur (HOLE_CORE u) et se lit à plat.
+const HOLE_T = 3, HOLE_PULL_R = 14, HOLE_SPEED = 7, HOLE_CORE = 1.6, HOLE_TICK = 0.4, HOLE_DMG = 0.5;
 const THORNS_N = 12;
 const SNOW_MAX = 4, TOP_N = 8, TOP_R = 18, TOP_MUL = 0.5;
 // Une flaque tous les PUDDLE_GAP u parcourus : traînée régulière, quelle que soit la vitesse.
 const PUDDLE_N = 32, PUDDLE_T = 3, PUDDLE_R = 1.4, PUDDLE_TICK = 0.4, PUDDLE_GAP = 1.15, PUDDLE_POP = 0.15;
 const DRUM_R = 18;
-const FRENZY_KILLS = 8, FRENZY_WINDOW = 4, FRENZY_T = 5;
+// Frénésie : FRENZY_FULL salves pleines d'affilée (8 abattus en 4 s avant le 23/12 : impossible avec le rechargement).
+const FRENZY_FULL = 3, FRENZY_T = 5;
 const FLOWER_P = 0.125, FLOWER_T = 10;
 const SHADOW_DELAY = 0.5;
 const GROUNDED = 0.3;
@@ -85,9 +92,11 @@ let _cloudI = 0, _puddleI = 0, _puddleD = 0, _emberT = 0;
 let _puddleGlow = null;
 const _puddleData = [];
 const _dm = new THREE.Object3D(), _pc = new THREE.Color();
-let _kills = [], _frenzyT = 0;
+let _fullRun = 0, _frenzyT = 0;
 let _waveKills = 0, _stormT = STORM_EVERY, _bolts = null, _eclipseT = 0, _eclipseEl = null;
 let _depth = 0, _snow = 0;
+const FISH_WAIT = 1.2;
+let _fishArm = false, _fishWait = 0;
 let _hermit = 0, _waveHit = false, _slowT = 0, _slowEl = null, _sonarRing = null;
 let _whale = null, _whaleT = WHALE_EVERY;
 const _pull = { x: 0, y: 0 }, _shown = { x: 0, y: 0 };
@@ -111,6 +120,7 @@ export const swarmLocks = () => F.swarm ? Math.min(SWARM_MAX, Math.floor(_waveKi
 // Début de vague (index.js) : l'essaim repart de zéro, on finit chaque vague plus fort.
 export function newWave() {
   const had = swarmLocks();
+  _fishArm = true; _fishWait = FISH_WAIT;
   _waveKills = 0; _waveHit = false;
   if (had) _applyCb?.();
 }
@@ -186,8 +196,13 @@ function _ensureHoles() {
   _holes ??= _meshPool(2, () => {
     const g = new THREE.Group();
     g.add(new THREE.Mesh(new THREE.SphereGeometry(0.9, 14, 10), new THREE.MeshBasicMaterial({ color: 0x0C0618 })));
-    g.add(new THREE.Mesh(new THREE.RingGeometry(1.3, 1.6, 32), _basic(0xB67CFF, { opacity: 0.9, side: THREE.DoubleSide, blending: THREE.AdditiveBlending })));
-    g.userData = { t: 0 };
+    // À plat : le disque d'accrétion qui tourne, et une onde qui se resserre vers le centre (l'aspiration).
+    const ring = new THREE.Mesh(new THREE.RingGeometry(1.2, 1.7, 32, 1, 0, Math.PI * 1.6), _basic(0xB67CFF, { opacity: 0.9, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }));
+    ring.rotation.x = -Math.PI / 2;
+    const pull = new THREE.Mesh(new THREE.RingGeometry(0.95, 1, 48), _basic(0xB67CFF, { opacity: 0.5, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }));
+    pull.rotation.x = -Math.PI / 2;
+    g.add(ring, pull);
+    g.userData = { t: 0, tick: 0 };
     return g;
   });
 }
@@ -301,17 +316,6 @@ function onKill(tgt) {
       _applyCb?.();
     }
   }
-  if (F.frenzy) {
-    const t = G.t;
-    _kills.push(t);
-    _kills = _kills.filter(k => t - k <= FRENZY_WINDOW);
-    if (_kills.length >= FRENZY_KILLS && _frenzyT <= 0) {
-      _frenzyT = FRENZY_T; _kills.length = 0;
-      flashJudge(T.frenzy, '#FF3355');
-      [0, 7, 12, 19].forEach((k, i) => setTimeout(() => playTone(440 * Math.pow(2, k / 12), { dur: 0.18, vol: 0.08, type: 'sawtooth' }), i * 60));
-      _applyCb?.();
-    }
-  }
   // Un gelé abattu éclate : six éclats sur ses voisins.
   if (F.frost && tgt.frozen > 0 && _depth < 1) {
     _depth++;
@@ -326,6 +330,15 @@ function onKill(tgt) {
 }
 
 function onFire(locks, full) {
+  if (F.frenzy) {
+    _fullRun = full ? _fullRun + 1 : 0;
+    if (_fullRun >= FRENZY_FULL && _frenzyT <= 0) {
+      _frenzyT = FRENZY_T; _fullRun = 0;
+      flashJudge(T.frenzy, '#FF3355');
+      [0, 7, 12, 19].forEach((k, i) => setTimeout(() => playTone(440 * Math.pow(2, k / 12), { dur: 0.18, vol: 0.08, type: 'sawtooth' }), i * 60));
+      _applyCb?.();
+    }
+  }
   const { origin } = combatState();
   // Boule de neige : elle grossit à chaque salve pleine d'affilée et fond à la première qui ne l'est pas.
   if (F.snowball && locks.length) {
@@ -370,9 +383,10 @@ function onFire(locks, full) {
       _ensureHoles();
       const h = _holes.find(m => m.userData.t <= 0);
       if (h) {
-        const cx = ground.reduce((s, t) => s + t.pos.x, 0) / ground.length, cz = ground.reduce((s, t) => s + t.pos.z, 0) / ground.length;
-        h.position.set(cx, G.H(cx, cz) + 1.3, cz);
-        h.userData.t = HOLE_T; h.visible = true;
+        const foes = _foes().filter(_isGround), around = c => foes.filter(t => _dist2(t.pos, c.pos) < HOLE_PULL_R).length;
+        const c = ground.reduce((a, b) => around(b) > around(a) ? b : a);
+        h.position.set(c.pos.x, G.H(c.pos.x, c.pos.z) + 1.3, c.pos.z);
+        h.userData.t = HOLE_T; h.userData.tick = HOLE_TICK; h.visible = true;
         playTone(120, { dur: 0.8, vol: 0.14, type: 'sine', to: 40 });
       }
     }
@@ -598,6 +612,19 @@ export function updateEffects(dt, p) {
     if ((e.tick -= dt) <= 0) { e.tick = 1; hitTarget(t, Math.max(1, base * 0.5), true); burst(t.pos, e.col, 3, 4); }
   }
 
+  // Gros poisson : armé à chaque vague ; dès qu'un ennemi de plus d'un missile de PV est en jeu, on laisse FISH_WAIT s
+  // à son escouade pour arriver, puis le plus solide présent tombe.
+  if (F.fish && _fishArm) {
+    const cap = damageBase(), big = _foes().filter(t => t.K && !t.maxHull && t.hull > cap);
+    if (big.length && (_fishWait -= dt) <= 0) {
+      const f = big.reduce((a, b) => b.hull > a.hull ? b : a);
+      f.hull = f.hullSeen = cap;
+      burst(f.pos, 0x3D8BFF, 18, 9);
+      playTone(300, { dur: 0.3, vol: 0.12, type: 'triangle', to: 110 });
+      _fishArm = false;
+    }
+  }
+
   if ((F.storm || F.stormFast) && (_stormT -= dt) <= 0) { _stormT = F.stormFast ? STORM_FAST : STORM_EVERY; _storm(1); }
   _updateMist(dt, p);
   for (const b of _bolts ?? []) {
@@ -622,13 +649,18 @@ export function updateEffects(dt, p) {
   if (_holes) for (const h of _holes) {
     if (h.userData.t <= 0) continue;
     h.userData.t -= dt;
-    h.rotation.y += dt * 6; h.rotation.x = Math.sin(G.t * 3) * 0.3;
+    h.rotation.y += dt * 6;
     h.scale.setScalar(Math.min(1, (HOLE_T - h.userData.t) / 0.25) * Math.min(1, h.userData.t / 0.3));
+    const pull = h.children[2], u = (G.t * 1.5) % 1;
+    pull.scale.setScalar(1 + (1 - u) * (HOLE_PULL_R * 0.6 - 1)); pull.material.opacity = 0.55 * u;
+    const tick = (h.userData.tick -= dt) <= 0;
+    if (tick) h.userData.tick = HOLE_TICK;
     for (const t of _foes()) {
       if (!_isGround(t) || _dist2(t.pos, h.position) > HOLE_PULL_R) continue;
       const dx = h.position.x - t.pos.x, dz = h.position.z - t.pos.z, d = Math.hypot(dx, dz);
       if (d > 0.7) { t.pos.x += dx / d * HOLE_SPEED * dt; t.pos.z += dz / d * HOLE_SPEED * dt; }
       t.hold = 0.15;
+      if (tick && d < HOLE_CORE) { hitTarget(t, combatDamage() * HOLE_DMG, true); burst(t.pos, 0xB67CFF, 4, 5); }
     }
     if (h.userData.t <= 0) { h.visible = false; burst(h.position, 0xB67CFF, 20, 10); }
   }
@@ -712,7 +744,7 @@ function _updateMist(dt, p) {
 
 export function disposeEffects() {
   setCombatHooks(null); setBoltGraze(null);
-  _later.length = 0; _poison.clear(); _kills = []; _frenzyT = 0;
+  _later.length = 0; _poison.clear(); _fullRun = 0; _frenzyT = 0;
   _waveKills = 0; _stormT = STORM_EVERY; _eclipseT = 0;
   _hermit = 0; _waveHit = false; _slowT = 0; _whaleT = WHALE_EVERY; _pull.x = _pull.y = 0;
   _slowEl?.remove(); _slowEl = null;
@@ -735,5 +767,5 @@ export function disposeEffects() {
   for (const o of [_sonarRing, _whale]) if (o) { o.traverse(c => { if (c.isMesh) { c.geometry.dispose(); c.material.dispose(); } }); scene.remove(o); }
   _sonarRing = _whale = null;
   _clouds = _holes = _puddles = _shadow = null;
-  F = {}; _applyCb = null;
+  F = {}; _applyCb = null; _fishArm = false;
 }

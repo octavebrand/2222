@@ -23,7 +23,6 @@ import { scene, camera, renderer } from '../world.js';
 import { activeHeightFn as H } from '../levelManager.js';
 import { skyMat, ambLight, clouds } from '../sky.js';
 import { getPlayer } from '../player.js';
-import { stashPortals } from '../portals.js';
 import { playTone, playNoise, playSfxOr } from '../audio/sfx.js';
 import { audioManager } from '../audio/AudioManager.js';
 import { triggerMonologue } from '../monologue.js';
@@ -64,9 +63,6 @@ export function queueIslandMonolith({ monolith, site, setPast, waterY }) {
   let fx = [], crowd = [], steam, smoke, smoke2, ambient, fireBig, fireMid, fireSmall, heli, chop = 0, synthChop = false;
   const pos = new THREE.Vector3(), tgt = new THREE.Vector3(), hp = new THREE.Vector3(), hp2 = new THREE.Vector3();
   const add = o => { scene.add(o); fx.push(o); return o; };
-  // Un portail dans le plan large ruinerait le passé (ils ne respectent pas le couloir réservé) : masqués le temps du flash.
-  let stashed = false;
-  const stash = on => { if (stashed !== on) { stashed = on; stashPortals(on); } };
   // Position sur la plage : u le long de la côte, v vers la mer.
   const at = (u, v) => new THREE.Vector3(siteC.x + hdg.x * u + out.x * v, 0, siteC.z + hdg.z * u + out.z * v);
   const onGround = p => p.setY(H(p.x, p.z));
@@ -225,7 +221,6 @@ export function queueIslandMonolith({ monolith, site, setPast, waterY }) {
     update(t, dt) {
       const crossed = a => t - dt < a && t >= a;
 
-      stash(t < END - 0.5);
       // Bascule : 7 clignotements à l'aller (le passé tient après), les mêmes au retour (le présent tient après).
       // Sans mémoire de l'instant d'avant : Échap saute à la fin et retombe au présent.
       setPastState(FLIPS.filter(f => t >= f).length % 2 === 1 && UNFLIPS.filter(f => t >= f).length % 2 === 0);
@@ -319,7 +314,6 @@ export function queueIslandMonolith({ monolith, site, setPast, waterY }) {
       placeCamera(pos, tgt);
     },
     end() {
-      stash(false);
       setPastState(false);
       getPlayer().visible = true;
       scene.fog.near = saved.near;

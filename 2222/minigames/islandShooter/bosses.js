@@ -1,7 +1,9 @@
-// Les boss du mode de tir, un par mission — la dernière vague. Chacun a une
+// Les boss du mode de tir, un par mission — la dernière vague. Coques baissées d'un tiers le 17/12 (posées pour
+// l'ancien verrouillage à 8 verrous ; à 2 verrous par cible, un combat durait des dizaines de salves identiques),
+// compensées par la densité : tirs plus serrés, renforts plus fréquents, moins de temps morts. Chacun a une
 // phase où il est intouchable (les missiles ricochent sur ce qui est verrouillé),
 // qu'on apprend à attendre ou à défaire :
-//   heli  — Marée haute : tourne autour du joueur, rafales marquées au sol, leurres.
+//   heli  — Marée haute : tourne autour du joueur, rafales marquées au sol, leurres, barils qui dévalent la plage.
 //   totem — Les totems : un tiki géant qui surgit du sable avec une attaque parmi trois
 //           (pluie d'obus, séisme à sauter, nuée de têtes), puis s'enfouit et ressort ailleurs.
 //   hive  — gardé pour une future mission L'escadrille (drones seuls) : un drone-mère géant ;
@@ -13,7 +15,7 @@
 //   mammoth — L'ère glaciaire : arrive de l'horizon ; charge, piétinement, barrissement, et
 //           entre deux attaques une armure de givre en plaques à briser.
 //   queen — Le grand large : méduse reine au large ; pulse et lâche des éventails de
-//           spores, appelle des méduses, plonge et refait surface ailleurs.
+//           spores, appelle des méduses, plonge (un raz-de-marée déferle, à sauter) et refait surface ailleurs.
 //   dragon — Le donjon (vu de haut) : dragon 8 bits en voxels, au centre de sa salle ; souffle
 //           de feu en cône annoncé au sol, éventail de boules de feu, squelettes appelés par
 //           les portes. Sous la moitié de sa vie, il plonge dans le sol entre deux attaques
@@ -35,10 +37,16 @@ import { lobShell, sporeFan } from './sea.js';
 import { spawnFormation, airCount } from './air.js';
 import { sfxBossEmerge, sfxQuake, sfxShellFall, sfxWhistle, sfxTrumpet, sfxStomp, sfxSnort, sfxCrash, sfxIceBreak, sfxRoar, sfxSink } from './sounds.js';
 import { lob, zap, ring, addFog, ELEMENT_COL } from './hazards.js';
-import { G, rr, seaSpot, landSpot } from './state.js';
+import { G, rr, seaSpot, landSpot, sayOnce } from './state.js';
+import { spawnTide } from './tide.js';
 
+// PV des boss et de leurs parties ÷5 depuis le 23/12 (provisoire, à affiner en jouant) : le rechargement entre deux salves
+// et les 2 verrous par salve (index.js) divisent les dégâts par seconde par ~10 ; sans ça, 1 à 3 min de tir par boss.
+// Les valeurs écrites plus bas restent celles d'avant.
+export const BOSS_HULL_K = 0.2;
 const _v = new THREE.Vector3();
 const _muzzle = new THREE.Vector3();
+const _d = new THREE.Object3D(), _barrelCol = new THREE.Color();
 const _zero = new THREE.Vector3();
 
 // say : textes de la mission (dialogues.js) — bossTip est dit la première fois que la parade apparaît.
@@ -59,6 +67,7 @@ export function spawnBoss(type, p, texts) {
   B.tip = () => { if (!B.tipSaid && texts.bossTip) { B.tipSaid = true; G.say(texts.bossTip, 3.5); } };
   G.spawned++;
   ({ heli: _heli, totem: _totem, hive: _hive, queen: _queen, saucer: _saucer, mammoth: _mammoth, dragon: _dragon, coeur: _coeur })[type](B, p);
+  B.hull = Math.ceil(B.hull * BOSS_HULL_K);
   B.maxHull = B.hull;
   return B;
 }
@@ -90,11 +99,79 @@ function _orbit(B, dt, p, rad, alt, speed) {
 }
 
 // ── HÉLICO ───────────────────────────────────────────────────────────────────
-// 64 points de coque : à 32, il tombait en 5 s au pilote auto (l'orbite le garde dans le réticule).
+// 42 points de coque (64 jusqu'au 17/12 ; à 32, il tombait en 5 s au pilote auto avec l'ancien verrouillage).
+// Barils (16/12) : il en largue deux, qui tombent entre lui et le joueur puis dévalent vers lui. On les saute,
+// ou on les abat (une touche). Condamné, un baril ne blesse plus.
+const BARREL_N = 4, BARREL_EVERY = [8, 11], BARREL_FALL = 0.8, BARREL_SPEED = 11, BARREL_T = 3.2;
+const BARREL_R = 1.3, BARREL_AIR = 0.8;   // contact ; au-dessus de BARREL_AIR, le joueur saute par-dessus
+
 function _heli(B, p) {
   const a = Math.atan2(p.x, p.z);
-  Object.assign(B, { col: 0xFF2244, hull: 64, value: 600, ang: a, rad: 30, yaw: 0, bank: 0, rot: 0,
-    fireT: 4, fireEvery: [3.4, 2.3], tele: 0, shots: 0, shotT: 0, burstN: 3, reinfT: 6, flareT: rr(7, 10), flare: 0 });
+  Object.assign(B, { col: 0xFF2244, hull: 42, value: 600, ang: a, rad: 30, yaw: 0, bank: 0, rot: 0,
+    fireT: 4, fireEvery: [2.8, 1.9], tele: 0, shots: 0, shotT: 0, burstN: 3, reinfT: 6, flareT: rr(7, 10), flare: 0,
+    barrelT: rr(4, 6) });
+  const geo = new THREE.CylinderGeometry(0.55, 0.55, 1.2, 12).rotateZ(Math.PI / 2);
+  const barrelMesh = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ color: 0xFFFFFF }), BARREL_N);
+  barrelMesh.frustumCulled = false;
+  scene.add(barrelMesh);
+  const barrels = Array.from({ length: BARREL_N }, (_, i) => {
+    const b = { kind: 'drone', pos: new THREE.Vector3(), alive: false, col: 0xFF6A00, hull: 1, value: 15,
+      i, state: 'fall', t: 0, dist: 20, fx: 0, fz: 0, fy: 0, tx: 0, tz: 0, dx: 0, dz: 0, spin: 0 };
+    b.onKill = () => { burst(b.pos, 0xFFB347, 30, 14); sfxCrash(b.dist); };
+    return b;
+  });
+  const _boom = b => { b.alive = false; burst(b.pos, 0xFF6A00, 24, 12); };
+  const _drop = p => {
+    const toHeli = Math.atan2(B.pos.x - p.x, B.pos.z - p.z);
+    for (const side of [-1, 1]) {
+      const b = barrels.find(b => !b.alive);
+      const s = landSpot(p, 13, 17, toHeli + side * 0.35);
+      if (!b || !s) continue;
+      Object.assign(b, { alive: true, hull: 1, doomed: false, inbound: 0, state: 'fall', t: 0, spin: 0,
+        fx: B.pos.x, fy: B.pos.y - 1.5, fz: B.pos.z, tx: s.x, tz: s.z });
+      b.pos.set(b.fx, b.fy, b.fz);
+    }
+    sfxShellFall();
+    sayOnce('barrelTip');
+  };
+  const _updateBarrels = (dt, p) => {
+    for (const b of barrels) {
+      if (!b.alive) { _d.position.set(0, -999, 0); _d.scale.setScalar(0.001); _d.updateMatrix(); barrelMesh.setMatrixAt(b.i, _d.matrix); continue; }
+      b.t += dt;
+      b.dist = b.pos.distanceTo(p);
+      if (b.state === 'fall') {
+        const u = Math.min(1, b.t / BARREL_FALL);
+        b.pos.set(b.fx + (b.tx - b.fx) * u, 0, b.fz + (b.tz - b.fz) * u);
+        b.pos.y = b.fy + (G.H(b.pos.x, b.pos.z) + 0.55 - b.fy) * u * u;
+        if (u >= 1) {
+          // Il vise où sera le joueur, comme la boule du glyptodonte.
+          const tx = p.x + G.vel.x * 0.5 - b.pos.x, tz = p.z + G.vel.z * 0.5 - b.pos.z, l = Math.hypot(tx, tz) || 1;
+          b.dx = tx / l; b.dz = tz / l; b.state = 'roll'; b.t = 0;
+          G.impact?.(b.pos.x, b.pos.z, 1);
+          playNoise(240, { dur: BARREL_T, vol: 0.07, q: 0.8, to: 160 });
+        }
+      } else {
+        const nx = b.pos.x + b.dx * BARREL_SPEED * dt, nz = b.pos.z + b.dz * BARREL_SPEED * dt;
+        if (b.t > BARREL_T || G.H(nx, nz) < G.waterY - 0.3) { _boom(b); continue; }
+        b.pos.set(nx, G.H(nx, nz) + 0.55, nz);
+        b.spin += BARREL_SPEED * dt / 0.55;
+        const airborne = p.y - G.H(p.x, p.z) > BARREL_AIR;
+        if (G.phase === 'play' && !b.doomed && !airborne && Math.hypot(p.x - b.pos.x, p.z - b.pos.z) < BARREL_R) {
+          G.hurt(); _boom(b); sfxCrash(0);
+          continue;
+        }
+      }
+      _d.position.copy(b.pos);
+      _d.rotation.set(b.spin, Math.atan2(b.dx, b.dz), 0, 'YXZ');
+      _d.scale.setScalar(1);
+      _d.updateMatrix();
+      barrelMesh.setMatrixAt(b.i, _d.matrix);
+      barrelMesh.setColorAt(b.i, _barrelCol.setHex(b.state === 'fall' || Math.floor(b.t * 8) % 2 ? 0xFF6A00 : 0xFFD24A));
+    }
+    barrelMesh.instanceMatrix.needsUpdate = true;
+    if (barrelMesh.instanceColor) barrelMesh.instanceColor.needsUpdate = true;
+  };
+  B.targets = out => { for (const b of barrels) if (b.alive) out.push(b); };
   B.pos.set(Math.sin(a) * 170, 30, Math.cos(a) * 170);
   B.update = (dt, p) => {
     B.flash = Math.max(0, B.flash - dt);
@@ -121,9 +198,16 @@ function _heli(B, p) {
       B.tip();
     }
     _volley(B, dt, () => fireBolt(heliMuzzle(_muzzle), p, G.vel, B.col, null, true, 22));
-    if ((B.reinfT -= dt) <= 0) { B.reinfT = 14; G.queueSquad([['grunt', 3]], 8); }
+    if ((B.reinfT -= dt) <= 0) { B.reinfT = 11; G.queueSquad([['grunt', 3]], 8); }
+    if ((B.barrelT -= dt) <= 0) { B.barrelT = rr(...BARREL_EVERY); _drop(p); }
   };
-  B.dispose = () => hideHeli();
+  // Abattu, l'hélico emporte ses barils (B.dispose, appelé par onKill).
+  const update = B.update;
+  B.update = (dt, p) => { update(dt, p); _updateBarrels(dt, p); };
+  B.dispose = () => {
+    hideHeli();
+    scene.remove(barrelMesh); barrelMesh.geometry.dispose(); barrelMesh.material.dispose();
+  };
 }
 
 // ── TOTEM GÉANT ──────────────────────────────────────────────────────────────
@@ -145,9 +229,9 @@ function _totem(B, p) {
   g.scale.setScalar(TOTEM_SCALE);
   scene.add(g);
   // 96 : à 72 avec les longues fenêtres de tir, il tombait avant d'avoir montré ses trois attaques.
-  Object.assign(B, { col: 0xFF6A00, hull: 96, value: 700, state: 'rise', st: TOTEM_MOVE, immune: true, hidden: true,
+  Object.assign(B, { col: 0xFF6A00, hull: 62, value: 700, state: 'rise', st: TOTEM_MOVE, immune: true, hidden: true,
     order: [...PATTERNS].sort(() => Math.random() - 0.5), pi: 0, pattern: null, said: {}, reinfT: 5, reinfK: 0,
-    fireT: 1.2, fireEvery: [2.2, 1.6], tele: 0, shots: 0, shotT: 0, burstN: 4, slams: 0, slamT: 0, lift: 0, spat: 0 });
+    fireT: 1.2, fireEvery: [1.9, 1.3], tele: 0, shots: 0, shotT: 0, burstN: 4, slams: 0, slamT: 0, lift: 0, spat: 0 });
   mark.material.color.setHex(B.col);
   const spot = landSpot(p, 22, 28) ?? { x: p.x + 24, z: p.z };
   B.pos.set(spot.x, 0, spot.z);
@@ -195,7 +279,7 @@ function _totem(B, p) {
     }
     // Sbires pendant tout le combat, en alternance marcheurs / têtes volantes (retour du 17/10 : trop facile).
     if (G.phase === 'play' && (B.reinfT -= dt) <= 0) {
-      B.reinfT = 9;
+      B.reinfT = 7;
       G.queueSquad(B.reinfK++ % 2 ? [['head', 3]] : [['walker', 2]], 10);
     }
     const gy = G.H(B.pos.x, B.pos.z);
@@ -313,7 +397,7 @@ function _queen(B, p) {
   }
   scene.add(g);
   const spot = seaSpot(p, 26, 36, 3) ?? { x: p.x, z: p.z + 30 };
-  Object.assign(B, { col: 0xFF4FB0, hull: 64, value: 650, state: 'rise', st: 1.4, fireT: 1.5, fireEvery: [2.2, 1.6],
+  Object.assign(B, { col: 0xFF4FB0, hull: 42, value: 650, state: 'rise', st: 1.4, fireT: 1.5, fireEvery: [1.9, 1.3],
     tele: 0, shots: 0, shotT: 0, burstN: 2, called: false, immune: true, hidden: true });
   B.pos.set(spot.x, G.waterY - 6, spot.z);
   B.update = (dt, p) => {
@@ -326,12 +410,16 @@ function _queen(B, p) {
     } else if (B.state === 'up') {
       if (G.phase === 'play') {
         _volley(B, dt, () => sporeFan(_muzzle.copy(B.pos).setY(B.pos.y + 1.5), p, B.col, 3));
-        if (!B.called && B.st < 4) { B.called = true; G.queueSquad([['medusa', 1]], 6); }
+        if (!B.called && B.st < 5) { B.called = true; G.queueSquad([['medusa', 1]], 6); }
       }
       if (B.st <= 0) { B.state = 'dive'; B.st = 1.2; B.immune = true; B.tip(); }
     } else if (B.state === 'dive') {
       depth = 1 - Math.max(0, B.st / 1.2);
-      if (B.st <= 0) { B.state = 'under'; B.st = 2; B.hidden = true; }
+      if (B.st <= 0) {
+        B.state = 'under'; B.st = 2; B.hidden = true;
+        // Raz-de-marée (16/12) : sa plongée soulève la mer, un rouleau déferle sur la plage pendant qu'elle est intouchable.
+        if (G.phase === 'play') spawnTide(B.pos.x, B.pos.z, p, true);
+      }
     } else {
       depth = 1;
       if (B.st <= 0) {
@@ -370,9 +458,9 @@ function _saucer(B, p) {
     transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide }));
   mark.rotation.x = -Math.PI / 2; mark.visible = false;
   scene.add(mark);
-  Object.assign(B, { col: 0x7FE3E0, hull: 110, value: 800, state: 'warp', st: WARP_T, immune: true,
+  Object.assign(B, { col: 0x7FE3E0, hull: 72, value: 800, state: 'warp', st: WARP_T, immune: true,
     order: [...SAUCER_PATTERNS].sort(() => Math.random() - 0.5), pi: 0, pattern: null, said: {},
-    fireT: 1, fireEvery: [2.0, 1.4], tele: 0, shots: 0, shotT: 0, burstN: 3, ang: Math.random() * 6.28, rad: 20,
+    fireT: 1, fireEvery: [1.7, 1.2], tele: 0, shots: 0, shotT: 0, burstN: 3, ang: Math.random() * 6.28, rad: 20,
     tx: p.x, tz: p.z, mx: p.x, mz: p.z, beamT: 0, strikeT: 0, drops: 0, dropT: 0, reinfT: 8, reinfK: 0 });
   B.pos.set(p.x + 30, G.top ? 16 : 40, p.z + 30);
   const alt = G.top ? TOP_ALT : SAUCER_ALT, rad = G.top ? TOP_RAD : 20;
@@ -445,7 +533,7 @@ function _saucer(B, p) {
 function _saucerAttack(B, sc, mark, dt, p) {
   // Renforts pendant tout le combat (des drones aussi jusqu'au 25/10, retirés pour l'instant).
   if ((B.reinfT -= dt) <= 0) {
-    B.reinfT = 9;
+    B.reinfT = 7;
     G.queueSquad(B.reinfK++ % 2 ? [['droidR', 2], ['droidY', 1]] : [['droidR', 3]], 12);
   }
 
@@ -508,7 +596,7 @@ const MAM_SCALE = 3, MAM_WALK = 3.4, MAM_RUN = 22, MAM_HIT_R = 4.5, MAM_PATTERNS
 // MAM_PACE : tempo de toutes ses attaques (retour du 12/11, il était trop lent) — délais, pas,
 // charge, onde et éclats ; l'armure de givre et son chancellement gardent leur durée.
 const MAM_PACE = 1.5;
-const MAM_AIM = 1.5, MAM_BACK = 22, STUN_T = 3.2, ICE_STUN_T = 6.5, STAGGER_T = 2.8, FROST_GROW = 1.6, PLATE_HULL = 3;
+const MAM_AIM = 1.5, MAM_BACK = 22, STUN_T = 3.2, ICE_STUN_T = 6.5, STAGGER_T = 2.8, FROST_GROW = 1.6, PLATE_HULL = Math.ceil(3 * BOSS_HULL_K);
 const PLATES = [[0.5, 3.3, 0.2], [-0.5, 3.3, 0.2], [0, 3.55, -0.6], [0.55, 3.0, -1.0], [-0.55, 3.0, -1.0], [0, 3.85, 1.25]];
 const TRUNK_TIP = new THREE.Vector3(0, 0.55, 2.55);
 const LANE_BOSS = LANE_N - 1;   // les rhinocéros prennent les autres couloirs
@@ -531,7 +619,7 @@ function _mammoth(B, p) {
   });
   // Il entre par la crête d'en face (vu du joueur, de l'autre côté de la cuvette).
   const a = (Math.hypot(p.x, p.z) > 5 ? Math.atan2(-p.x, -p.z) : Math.random() * 6.28) + rr(-0.5, 0.5);
-  Object.assign(B, { col: 0xFF6A00, hull: 140, value: 900, state: 'arrive', st: 9, immune: false, weak: 1,
+  Object.assign(B, { col: 0xFF6A00, hull: 90, value: 900, state: 'arrive', st: 9, immune: false, weak: 1,
     order: [...MAM_PATTERNS].sort(() => Math.random() - 0.5), pi: 0, pattern: null, said: {}, stunSaid: false,
     yaw: a + Math.PI, walk: 0, step: 0, stride: 0, rear: 0, tele: 0, fireT: 3, reinfT: 8, reinfK: 0,
     sub: null, subT: 0, n: 0, hitDone: false, laneYaw: 0, runD: 0, crackT: 0, puffT: 0 });
@@ -580,7 +668,7 @@ function _mammoth(B, p) {
     } else if (B.state === 'armored') {
       // Il garde ses distances et tire un éclat de sa trompe de temps en temps.
       speed = d > 26 ? MAM_WALK : d < 16 ? -MAM_WALK * 0.6 : 0;
-      if (G.phase === 'play' && (B.fireT -= dt) <= 0) { B.fireT = 2.6 / MAM_PACE; fireBolt(_trunk(g), p, G.vel, B.col, null, true, 20 * MAM_PACE); }
+      if (G.phase === 'play' && (B.fireT -= dt) <= 0) { B.fireT = 2.1 / MAM_PACE; fireBolt(_trunk(g), p, G.vel, B.col, null, true, 20 * MAM_PACE); }
       if (!plates.some(pl => pl.alive)) {
         B.state = 'stagger'; B.st = STAGGER_T; B.immune = false; B.weak = 2;
         flashJudge(B.texts.armorBroken, '#9FE8FF');
@@ -593,7 +681,7 @@ function _mammoth(B, p) {
 
     // Renforts pendant tout le combat : une meute, puis des tératornis.
     if (G.phase === 'play' && B.state !== 'arrive' && (B.reinfT -= dt) <= 0) {
-      B.reinfT = 11;
+      B.reinfT = 9;
       G.queueSquad(B.reinfK++ % 2 ? [['air:gyre', 1]] : [['wolf', 3]], 10);
     }
 
@@ -741,7 +829,7 @@ function _mammothAttack(B, dt, p, d, toP) {
 // ── DRAGON (le donjon) ───────────────────────────────────────────────────────
 const DRAGON_SCALE = 1.6, DRAGON_PATTERNS = ['breath', 'fan', 'summon'];
 const BREATH_TELE = 1.3, BREATH_LEN = 24, BREATH_ANGLE = 0.42, BREATH_T = 0.9;
-const DIVE_T = 1.4, UNDER_T = 1.1, DRAGON_REST = 2.2;
+const DIVE_T = 1.4, UNDER_T = 1.1, DRAGON_REST = 1.6;
 // Le dragon en voxels (le même que sur la board) : corps, cou et tête qui suivent le joueur, ailes repliées.
 function _dragonModel() {
   const box = (w, h, d, c, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshLambertMaterial({ color: c, flatShading: true, emissive: 0x000000 })); m.position.set(x, y, z); return m; };
@@ -768,9 +856,9 @@ function _dragon(B, p) {
   const cone = new THREE.Mesh(coneGeo, new THREE.MeshBasicMaterial({ color: 0xFF3A1A, transparent: true, opacity: 0, depthWrite: false, depthTest: false,
     blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
   cone.renderOrder = 5; scene.add(cone);
-  Object.assign(B, { col: 0xF83800, hull: 110, value: 800, state: 'rest', st: 1.5, immune: false, hidden: false,
+  Object.assign(B, { col: 0xF83800, hull: 72, value: 800, state: 'rest', st: 1.5, immune: false, hidden: false,
     order: [...DRAGON_PATTERNS].sort(() => Math.random() - 0.5), pi: 0, pattern: null, said: {},
-    fireT: 1, fireEvery: [2.0, 1.4], tele: 0, shots: 0, shotT: 0, burstN: 2, breathYaw: 0, sink: 0 });
+    fireT: 1, fireEvery: [1.7, 1.2], tele: 0, shots: 0, shotT: 0, burstN: 2, breathYaw: 0, sink: 0 });
   B.pos.set(0, 0, -6);
   sfxBossEmerge(B.pos.distanceTo(p));
   const face = (p, k) => { const a = Math.atan2(p.x - B.pos.x, p.z - B.pos.z); let d = a - D.g.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d)); D.g.rotation.y += d * k; };
@@ -863,10 +951,10 @@ function _dragon(B, p) {
 // tourne l'orage, barreaux, prise d'air et hélice sur le dessus. Il sort du sol de la salle du
 // sommet (levels/station.js pose son collider). Antennes autour, reliées par un câble lumineux ; une
 // antenne abattue bascule vers l'extérieur et son câble s'éteint.
-const CORE_SCALE = 1.9, CORE_RISE = 2.2, ANT_R = 11, ANT_H = 7, ANT_HULL = 14, ANT_TELE = 0.9;
+const CORE_SCALE = 1.9, CORE_RISE = 2.2, ANT_R = 11, ANT_H = 7, ANT_HULL = Math.ceil(10 * BOSS_HULL_K), ANT_TELE = 0.9;
 // NAKED_EVERY : à nu, la pause entre deux attaques, une fenêtre pour le frapper (retour du 03/11 : il
 // attaquait en continu). Elle compte après le dernier anneau émis.
-const CORE_REST = [2.6, 1.7], NAKED_EVERY = [4.8, 4.2], SUMMON_EVERY = 9;
+const CORE_REST = [2.1, 1.4], NAKED_EVERY = [4.8, 4.2], SUMMON_EVERY = 7;
 const RINGS = 3, RING_GAP = 0.9, RING_FROM = 2.4 * CORE_SCALE, ANT_RISE = 1.2;
 const ANT_ELEMENTS = ['feu', 'glace', 'brouillard', 'eclair'];
 function _coreModel() {
@@ -948,7 +1036,7 @@ function _coeur(B, p) {
   });
   const NAKED = 0xFF4D7A, CORE = { core: true };
   let glassCol = 0x8FE3FF;
-  Object.assign(B, { col: 0x8FE3FF, hull: 120, value: 900, state: 'rise', st: CORE_RISE, immune: true, hidden: false,
+  Object.assign(B, { col: 0x8FE3FF, hull: 78, value: 900, state: 'rise', st: CORE_RISE, immune: true, hidden: false,
     turn: 0, next: null, said: {}, summonT: SUMMON_EVERY, sink: 1, tipT: 5, ringsLeft: 0, ringT: 0, ringRot: 0, nakedK: 0, reborn: false });
   B.pos.set(0, 2.65 * CORE_SCALE, 0);
   sfxBossEmerge(B.pos.distanceTo(p));

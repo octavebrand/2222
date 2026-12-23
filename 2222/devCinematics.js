@@ -7,10 +7,8 @@ import { currentLevel, loadLevel, isLevelLoading } from './levelManager.js';
 import { skipCinematic } from './cinematics/index.js';
 import { queueArrival } from './cinematics/arrival.js';
 import { queueOceanDive } from './cinematics/oceanDive.js';
-import { queuePortalGuide } from './cinematics/portalGuide.js';
 import { queueSphereIntercept } from './cinematics/sphereIntercept.js';
-import { LV, storyNext } from './levelIds.js';
-import { CINEMATICS } from './dialogues.js';
+import { LV } from './levelIds.js';
 import { playReel } from './cinematics/stationReel.js';
 import { playOpticModule } from './minigames/opticModule.js';
 
@@ -24,10 +22,6 @@ const ENTRIES = [
   { key: 'monolithe-foret', label: 'Flash du passé (forêt)',       level: LV.FOREST, after: readStele },
   { key: 'sphere-forest',   label: 'Sphère rouge (forêt)',         level: LV.FOREST,
     after: () => queueSphereIntercept('sphere-forest', npcs.find(n => n.name === 'Sphère Rouge'), LV.FOREST) },
-  { key: 'zone-forest',     label: 'Portail suivant (forêt)',      level: LV.FOREST,
-    after: () => queuePortalGuide('zone-forest', storyNext(LV.FOREST), CINEMATICS.portalNext) },
-  { key: 'jauge-antenne',   label: 'Portail de l\'antenne (forêt)', level: LV.FOREST,
-    after: () => queuePortalGuide('jauge-antenne', LV.ANTENNA, CINEMATICS.portalAntenna) },
   { key: 'plongee-ocean',   label: 'Plongée (océan)',              level: LV.OCEAN, reload: true, before: queueOceanDive },
   { key: 'monolithe-ocean', label: 'Flash du passé (océan)',       level: LV.OCEAN, after: readStele },
   { key: 'monolithe-island', label: 'Flash du passé (île)',        level: LV.ISLAND, after: readStele },

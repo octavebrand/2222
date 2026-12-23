@@ -1,7 +1,7 @@
-// Bulle de texte ancrée sur un point du monde (au-dessus de la sonde, d'un
-// portail…), reprojetée à l'écran à chaque image tant qu'elle est visible.
+// Bulle de texte ancrée sur un point du monde (au-dessus de la sonde par défaut),
+// reprojetée à l'écran à chaque image tant qu'elle est visible.
 // Même écriture partout : consignes du tuto, « Touche P… » du module optique,
-// noms des portails dans les cinématiques de guidage.
+// monde qui s'ouvre au voyage (worldMap.js).
 import * as THREE from 'three';
 import { camera } from './world.js';
 import { getPlayer } from './player.js';

@@ -32,6 +32,16 @@ const CSS = `
   #is-hud .bar { height:8px; margin-top:6px; border:1px solid currentColor; border-radius:4px; overflow:hidden; }
   #is-hud .bar > div { height:100%; background:currentColor; transform-origin:left; }
   #is-hud .item { display:flex; align-items:center; gap:8px; margin-top:5px; font-size:11px; letter-spacing:.06em; }
+  #is-hud .act { display:flex; align-items:center; gap:10px; margin-top:14px; }
+  #is-hud .act-tile { position:relative; width:46px; height:46px; border-radius:11px; background:rgba(14,10,28,.82);
+    border:2px solid var(--c); display:grid; place-items:center; }
+  #is-hud .act.ready .act-tile { animation:is-act 1.2s ease-in-out infinite; }
+  @keyframes is-act { 0%,100% { box-shadow:0 0 8px var(--c); } 50% { box-shadow:0 0 22px var(--c); transform:scale(1.06); } }
+  #is-hud .act-key { position:absolute; right:-7px; bottom:-7px; font:bold 10px monospace; padding:0 4px; border-radius:4px;
+    background:#14101F; border:1px solid var(--c); color:var(--c); text-shadow:none; }
+  #is-hud .act-name { font-size:12px; letter-spacing:.08em; color:var(--c); }
+  #is-hud .act-bar { width:110px; height:6px; margin-top:5px; border-radius:3px; background:rgba(255,255,255,.15); overflow:hidden; }
+  #is-hud .act-bar > div { height:100%; background:var(--c); }
 `;
 
 export function initHud() {
@@ -133,6 +143,19 @@ export function drawRadar(entries, p, fx, fz, t) {
 
 // ── ICÔNES D'OBJETS ──────────────────────────────────────────────────────────
 // Version 2D des icônes 3D des offrandes (items.js), même famille et même couleur.
+// Objets actifs (board « Icônes et objets actifs ») : même style que les nouvelles icônes de la board — formes rondes
+// pleines dans la couleur de l'objet, blanc et violet très sombre pour les reflets et les traits, pas de visage.
+export function activeIcon(id, col, size = 30) {
+  const D = '#1E1A30', W = '#fff';
+  const s = inner => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="${col}" style="overflow:visible">${inner}</svg>`;
+  switch (id) {
+    case 'cloche': return s(`<circle cx="12" cy="3" r="1.6" fill="none" stroke="${col}" stroke-width="1.4"/><path d="M5 18v-7a7 7 0 0 1 14 0v7Z"/>
+      <rect x="3.5" y="17.5" width="17" height="3" rx="1.5"/><circle cx="12" cy="11.5" r="3.2" fill="${D}"/><circle cx="11" cy="10.4" r="1" fill="${W}" opacity=".75"/>
+      <circle cx="20.8" cy="6.5" r="1.3" opacity=".8"/><circle cx="22.3" cy="3" r=".9" opacity=".6"/>`);
+    default: return s(`<circle cx="12" cy="12" r="9"/>`);
+  }
+}
+
 export function itemIcon(icon, col, size = 22) {
   const s = (inner) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="${col}" stroke="${col}" stroke-width="0">${inner}</svg>`;
   switch (icon) {

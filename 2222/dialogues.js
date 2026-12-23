@@ -34,7 +34,7 @@ export const MONOLOGUES = { ...merge('MONOLOGUES'), ...common.MONOLOGUES };
 export const VESTIGES = merge('VESTIGES');
 
 // ── SONAR — par niveau : fixed (initSonar nodes), nodes (addSonarTextNodes),
-// completion (9e node, débloque le portail suivant). Island et mountains n'ont
+// completion (9e node, débloque le monde suivant). Island et mountains n'ont
 // pas de sonar (relevés photo).
 const SONAR_LEVELS = { forest, ocean, space, desert, city };
 export const SONAR_FIXED      = Object.fromEntries(Object.entries(SONAR_LEVELS).map(([k, l]) => [k, l.SONAR.fixed]));
@@ -59,8 +59,7 @@ export const RELEVE = { ...mountains.RELEVE, ...island.RELEVE, ui: common.RELEVE
 export const TUTORIAL = { ...forest.TUTORIAL, ...mountains.TUTORIAL };
 export const MISC     = { ...common.MISC, ...city.MISC };
 
-export { CINEMATICS, RACE_LOBBY, RAIL, INVENTORY, MECANO, LOOKS, WALKMAN, LOADING } from './dialogues/common.js';
-export { DANCE } from './dialogues/forest.js';
+export { TRAVEL, RACE_LOBBY, RAIL, INVENTORY, MECANO, LOOKS, WALKMAN, LOADING } from './dialogues/common.js';
 export { GARDEN } from './dialogues/ocean.js';
 export { CAPSULES } from './dialogues/island.js';
 // Mode de tir : textes de l'île, plus Pluie infinie (mission 7), propre à la montagne.

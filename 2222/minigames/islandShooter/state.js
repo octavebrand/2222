@@ -8,7 +8,7 @@ export const G = {
   waterY: 0,
   bound: 112,              // rayon où les ennemis au sol restent (île : jusqu'au bord de l'eau ; arène : le mur)
   gates: [],               // arène : portes d'où entrent les escouades
-  pads: [],                // arène : trampolines (minimap)
+  pads: [],                // arène : portes-téléporteurs (minimap)
   floor: null,             // arène : (mode) — change le sol à chaque vague
   drift: null,             // arène : (x, z, dt) → { x, z } — ce que le sol (manège) fait glisser
   react: () => {},         // arène : réaction du public ('cheer' | 'roar' | 'boo')
@@ -21,12 +21,14 @@ export const G = {
   hurt: null,              // () — le joueur encaisse (respecte l'invulnérabilité)
   invulnerable: null,      // () → bool
   say: null,               // (texte, durée) — la radio parle
+  texts: null,             // textes de la mission (dialogues/island.js, ISLAND_SHOOTER.missions)
+  said: new Set(),         // clés de texts déjà dites une fois dans la partie (sayOnce)
   cinema: false,           // station : une bobine d'archive se joue (cinematics/stationReel.js)
   dropItem: null,          // (pos) — lâche un ravitaillement
   dropLoot: null,          // (pos, boss) — lâche parfois le butin de la mission (loot.js), toujours pour un boss
   lootPicked: null,        // (n) — un morceau de butin ramassé
   queueSquad: null,        // (squad, maxGround) — renforts envoyés par un boss
-  ring: null,              // (x, z, col, vitesse, rayon max) — onde au sol, à sauter
+  ring: null,              // (x, z, col, vitesse, rayon max, y?) — onde au sol, à sauter
   spawnMerc: null,         // (type, x, z, y0) — un ennemi au sol ou volant, là où le boss le crache
   heal: null, invuln: null,         // fioles : soin (n cœurs), invulnérabilité (s)
   addMaxHp: null, setMaxHp: null,   // objets : cœurs max en plus / fixés
@@ -34,6 +36,13 @@ export const G = {
 };
 
 export const rr = (a, b) => a + Math.random() * (b - a);
+
+// La radio dit texts[key] la première fois que ça arrive dans la partie.
+export function sayOnce(key, dur = 3.5) {
+  if (G.said.has(key) || !G.texts?.[key]) return;
+  G.said.add(key);
+  G.say(G.texts[key], dur);
+}
 
 // Un ou plusieurs ennemis abattus. kind : le look du mercenaire, ou 'drone' | 'bird' | 'sub' | 'medusa'
 // (dialogues/island.js, VICTIMS). Le boss n'y passe pas : un seul, il ne serait jamais la victime préférée.

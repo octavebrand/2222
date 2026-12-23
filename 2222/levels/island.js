@@ -19,8 +19,8 @@ import { MONOLOGUES, RELEVE, VESTIGES } from '../dialogues.js';
 import { queueIslandMonolith } from '../cinematics/monolithIsland.js';
 import { isCinematicQueued } from '../cinematics/index.js';
 import { unlockLevel } from '../idle.js';
-import { refreshPortalLocks } from '../portals.js';
-import { getLastMainLevel, currentLevel } from '../levelManager.js';
+import { announceTravel } from '../worldMap.js';
+import { currentLevel } from '../levelManager.js';
 import { save } from '../saveManager.js';
 import { initPhotoZone, disposePhotoZone, inFrame } from '../minigames/photo.js';
 import { startIslandShooter, disposeIslandShooter, setPendingMission } from '../minigames/islandShooter/index.js';
@@ -28,6 +28,7 @@ import { MISSIONS } from '../minigames/islandShooter/missions.js';
 import { playAbduction } from '../minigames/islandShooter/abduction.js';
 import { playTimeTravel } from '../minigames/islandShooter/timeTravel.js';
 import { playCartridge } from '../minigames/islandShooter/cartridge.js';
+import { playDecrochage, playRetour, disposeHelmetLaunch } from '../minigames/islandShooter/helmetLaunch.js';
 import { LV, storyNext } from '../levelIds.js';
 import { makeRadio, disposeRadio } from '../minigames/islandShooter/radio.js';
 import { makeCapsuleMachine, disposeCapsuleMachine } from '../minigames/islandShooter/capsules.js';
@@ -148,11 +149,9 @@ export const creatureMinY = WATER_LEVEL + 0.2; // la créature libérée (mignon
 // noyaient la caméra). θ = orientation caméra (cf. coordonnées de dev, main.js).
 export const spawnPoint  = { x: 32.8, z: 35.6 };
 export const spawnFacing = -2.79;
-// Rien d'aléatoire (arbres, palmiers, fougères, fleurs, rochers, PNJ, portails) à moins de 12 u
+// Rien d'aléatoire (arbres, palmiers, fougères, fleurs, rochers, PNJ) à moins de 12 u
 // du spawn : un arbre pousse jusqu'à ~5 u de couronne, 12 u laissent une clairière lisible.
 export const spawnClearRadius = 12;
-// Pas de portail sur la plage : ils vont dans la jungle (même bande que les arbres).
-export const portalAllowed = inForestBand;
 
 export const atmosphere = {
   fogColor:     0x66CCDD,
@@ -571,7 +570,7 @@ export function load(_scene) {
   }
   _director = makeDirector(6, { near: true }); // circuit Lagon
   _jukebox  = makeJukebox(6, { far: true });
-  // Hors du sable mouillé et des rochers du volcan : la jungle seule (portalAllowed) n'a
+  // Hors du sable mouillé et des rochers du volcan : la jungle seule (inForestBand) n'a
   // presque pas de replat pour le comptoir.
   _mecano   = makeMecano({ cx: spawnPoint.x, cz: spawnPoint.z, minR: 14, maxR: 60,
                            allowed: (x, z) => { const h = H9(x, z); return h >= 2.5 && h < ROCK_THRESHOLD; } });
@@ -604,12 +603,15 @@ export function load(_scene) {
   // Mission de l'arène : la soucoupe enlève le joueur, puis on charge l'arène (levels/arena.js),
   // qui lance la mission et nous ramène ici au bilan.
   // Missions hors de l'île : la cinématique (soucoupe, voyage dans le temps, cartouche) charge leur niveau.
+  // Missions sur l'île : le Scaphandre dévisse son casque, qui part au combat ; il revient se visser
+  // au bilan (helmetLaunch.js). Avec la sonde v1, rien ne change.
   const radio = _radio = makeRadio(rx, rz, H9, (mission, onClose) => {
     const level = MISSIONS[mission].level;
     if (level === 'arena') playAbduction(() => { setPendingMission(mission); window._loadLevel(LV.ARENA); });
     else if (level === 'glacier') playTimeTravel(() => { setPendingMission(mission); window._loadLevel(LV.GLACIER); });
     else if (level === 'dungeon') playCartridge(() => { setPendingMission(mission); window._loadLevel(LV.DUNGEON); });
-    else startIslandShooter({ heightFn: H9, waterY: WATER_LEVEL, mission, onClose, hide: [_director?.npc.mesh, radio.mesh, machine.g] });
+    else playDecrochage(() => startIslandShooter({ heightFn: H9, waterY: WATER_LEVEL, mission, onClose: () => playRetour(onClose, [radio.mesh]),
+      hide: [_director?.npc.mesh, radio.mesh, machine.g] }), radio.mesh.position, [radio.mesh]);
   });
 }
 
@@ -717,7 +719,7 @@ function _initReleve() {
     ],
     onComplete: () => {
       unlockLevel(storyNext(LV.ISLAND));
-      refreshPortalLocks(getLastMainLevel());
+      announceTravel(storyNext(LV.ISLAND));
       save(currentLevel);
     },
   });
@@ -740,6 +742,7 @@ export function unload(_scene) {
   _ray = _plant = null;
   clearAmbientPool();
   disposeIslandShooter();
+  disposeHelmetLaunch();
   disposeRadio();
   disposeCapsuleMachine();
   setSunAzimuthOffset(0);

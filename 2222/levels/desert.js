@@ -5,8 +5,8 @@ import { addCircleCollider } from '../collision.js';
 import { setDayTime, CYCLE, dayTime } from '../sky.js';
 import { closeDialogue, npcs, makeRedBall } from '../npc.js';
 import { unlockLevel } from '../idle.js';
-import { refreshPortalLocks } from '../portals.js';
-import { getLastMainLevel, currentLevel } from '../levelManager.js';
+import { announceTravel } from '../worldMap.js';
+import { currentLevel } from '../levelManager.js';
 import { save } from '../saveManager.js';
 import { triggerMonologue, clearAmbientPool } from '../monologue.js';
 import { initSonar, disposeSonar, addSonarTextNodes, getSonarRings } from '../minigames/sonar.js';
@@ -23,7 +23,7 @@ import { LV, storyNext } from '../levelIds.js';
 // Complétion sonar → débloque le niveau suivant de l'histoire (STORY_ORDER).
 function _onSonarComplete() {
   unlockLevel(storyNext(LV.DESERT));
-  refreshPortalLocks(getLastMainLevel());
+  announceTravel(storyNext(LV.DESERT));
   save(currentLevel);
 }
 

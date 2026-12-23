@@ -1,6 +1,6 @@
 // Casino · Blackjack · Machine à sous · Higher/Lower
 import { getData, addData, addDataFlat, spendData, showFlash } from '../idle.js';
-import { setPortalsBlocked } from '../portals.js';
+import { setTravelBlocked } from '../worldMap.js';
 import { triggerMonologue } from '../monologue.js';
 import { MONOLOGUES } from '../dialogues.js';
 
@@ -40,7 +40,7 @@ function _reset() {
   if (_slIv) { clearInterval(_slIv); _slIv=null; }
   if (_npc) _npc.pacteState='idle';
   _mise=0; _game=null; _npc=null;
-  setPortalsBlocked(false);
+  setTravelBlocked(false);
 }
 
 function _cancel() {
@@ -61,7 +61,7 @@ function _at(ms, fn) { setTimeout(fn, ms); }
 // ── MENU ──────────────────────────────────────────────────────────────────────
 function _showMenu() {
   _npc.pacteState = 'betting';
-  setPortalsBlocked(true);
+  setTravelBlocked(true);
   _dlg.openRaw(_npc.name,
     `<div style="margin-bottom:16px">Salut mon gaté, tié d'humeur joueuse on dirait</div>` +
     `<div style="display:flex;gap:10px;justify-content:center">` +

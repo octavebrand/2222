@@ -9,7 +9,6 @@ import { LV } from './levelIds.js';
 import { TUTORIAL } from './dialogues.js';
 import { makeWorldHint } from './worldHint.js';
 import { isCinematicPlaying } from './cinematics/index.js';
-import { isDanceActive } from './minigames/dance.js';
 
 const STEPS       = ['move', 'jump', 'multi', 'glide', 'sprint', 'sonar', 'talk'];
 const FIRST_DELAY = 7;    // après le monologue d'arrivée, pour ne pas le chevaucher
@@ -25,7 +24,7 @@ let _active = false, _step = 0, _wait = 0, _shownT = -1, _holdT = 0, _dist = 0, 
 let _layout = null;
 navigator.keyboard?.getLayoutMap?.().then(m => { _layout = m; }).catch(() => {});
 
-// Exporté : le tuto de la danse (minigames/dance.js) nomme les touches pareil
+// Exporté : le tuto du lobby des courses (raceLobby.js) nomme les touches pareil
 export function keyLabels() { return _labels(); }
 
 function _labels() {
@@ -55,7 +54,7 @@ export function startTutorial() {
 function _hide() { _hint?.hide(); }
 
 function _blocked() {
-  return currentLevel !== LV.FOREST || isLevelLoading() || isShopOpen || isCinematicPlaying() || isDanceActive() ||
+  return currentLevel !== LV.FOREST || isLevelLoading() || isShopOpen || isCinematicPlaying() ||
          document.getElementById('dialogue')?.classList.contains('visible');
 }
 

@@ -132,19 +132,6 @@
     gap: 36px;
     align-items: center;
   }
-  .level-dot {
-    width: 36px;
-    height: 36px;
-    border-radius: 50%;
-    cursor: pointer;
-    transition: transform 0.3s ease, box-shadow 0.3s ease;
-    box-shadow: 0 0 18px var(--c);
-  }
-  .level-dot:hover {
-    transform: scale(1.45);
-    box-shadow: 0 0 42px var(--c);
-  }
-
   #hud {
     position: fixed; top: 20px; left: 24px; pointer-events: none; z-index: 90;
   }
@@ -196,7 +183,6 @@
   #dialogue-text button:hover,
   #menu-view button:hover,
   #settings-view button:hover,
-  .level-dot:hover,
   #farm-table-panel .fts-spore:not(.fts-empty):hover,
   #farm-table-panel button.fts-btn:not(:disabled):hover,
   .dock-card:not(:disabled):hover,
@@ -426,6 +412,12 @@
        reste le secours si WebGL est indisponible. -->
   <canvas id="intro-vortex-bg" style="position:absolute;inset:0;width:100%;height:100%;"></canvas>
 
+  <!-- Ciel de nuit du choix du monde : même fond que la carte du voyage (2222/worldMap.js), même opacité,
+       la spirale transparaît derrière ; le temps que la constellation est affichée (main.js). -->
+  <div id="level-sky" style="position:absolute;inset:0;opacity:0;transition:opacity .6s ease;pointer-events:none;background:radial-gradient(ellipse at 50% 40%, rgba(30,22,58,.9) 0%, rgba(8,8,20,.95) 70%);">
+    <canvas style="position:absolute;inset:0;width:100%;height:100%;"></canvas>
+  </div>
+
   <!-- Vue 1 : menu principal — même boîte pour tous (largeur, fond, bordure),
        seule l'opacité du texte marque la hiérarchie (CTA > secondaire > utilitaire). -->
   <div id="menu-view" style="position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;gap:14px;">
@@ -444,17 +436,8 @@
 
   <!-- Vue 2 : choix du niveau -->
   <div id="level-view" style="position:relative;z-index:1;display:none;flex-direction:column;align-items:center;gap:28px;pointer-events:all;">
-    <div id="level-select">
-      <!-- Ordre de l'histoire (STORY_ORDER, levelIds.js), pas celui des index -->
-      <div class="level-dot" data-level="0" style="background:#FF8833;--c:#FF8833"></div>
-      <div class="level-dot" data-level="1" style="background:#4422FF;--c:#4422FF"></div>
-      <div class="level-dot" data-level="2" style="background:#44FF88;--c:#44FF88"></div>
-      <div class="level-dot" data-level="3" style="background:#00CCFF;--c:#00CCFF"></div>
-      <div class="level-dot" data-level="6" style="background:#22DDBB;--c:#22DDBB"></div>
-      <div class="level-dot" data-level="4" style="background:#FFDD00;--c:#FFDD00"></div>
-      <div class="level-dot" data-level="5" style="background:#AA00FF;--c:#AA00FF"></div>
-      <div class="level-dot" data-level="9" style="background:#AAEEFF;--c:#AAEEFF;margin-left:14px"></div>
-    </div>
+    <!-- Constellation des mondes (makeConstellation, 2222/worldMap.js), montée par main.js -->
+    <div id="level-select" style="display:flex;flex-direction:column;align-items:center;gap:18px;"></div>
     <button id="btn-back" style="font-family:monospace;font-size:0.8rem;color:rgba(255,255,255,0.3);background:none;border:none;padding:4px 0;cursor:pointer;letter-spacing:0.1em;">← retour</button>
   </div>
 

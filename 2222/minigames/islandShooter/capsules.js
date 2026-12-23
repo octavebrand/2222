@@ -16,9 +16,11 @@ import { startIntroVortex } from '../../introVortex.js';
 import { isLite } from '../../quality.js';
 import { playHoverClick, playValidateClick, playConfirmClick } from '../../audio/sfx.js';
 
-// Objets « chiffrés » disponibles dès la première partie (board des capsules).
-const START = ['owl', 'heart', 'shield2', 'feather', 'overdrive', 'scope', 'sap', 'top', 'stone', 'fin', 'flint', 'bone', 'periscope',
-               'crab', 'walrus', 'albatross'];   // phase 6 : objets de départ
+// Objets disponibles dès la première partie. Le 17/12, la moitié en « verbes » (des objets qui changent ce que fait
+// le tir) : avec 15 objets chiffrés sur 16, les premières parties se ressemblaient toutes. Œil de chouette, Cœur de
+// pierre, Pointe d'os, Plume d'albatros, Silex et Surcharge sont passés dans la machine.
+const START = ['heart', 'shield2', 'sap', 'feather', 'scope', 'fin', 'crab', 'walrus', 'periscope', 'top',
+               'splash', 'coco', 'harpoon', 'boomerang', 'venom', 'thorns', 'compass'];
 // Poids d'une boule : les légendaires sortent plutôt vers la fin, sans être garantis à la fin.
 const WEIGHT = { c: 6, u: 4, r: 2, l: 1 };
 const TIER_ORDER = ['l', 'r', 'u', 'c'];

@@ -8,7 +8,7 @@ export const MONOLOGUES = {
   race_topo_complete: 'Analyse topographique complète. Rapport transmis.',
   runner_perf:        'Performance locomotrice optimale enregistrée. Données de vitesse archivées.',
   pacte_win:          'Protocole d\'échange conclu avec entité non-classifiée. Type : inconnu. Résultat : données obtenues.',
-  gauge_full: 'Jauge de signal saturée. Rejoindre un portail antenne pour transmettre.',
+  gauge_full: 'Jauge de signal saturée. Transmettre depuis l\'antenne.',
   sonar_gauge_full: 'Mémoire de collecte saturée. Sonar inopérant. Transmettre les données à l\'antenne.',
   sonar_zone_done: 'Zone terminée.',
 };
@@ -25,19 +25,10 @@ export const RELEVE_UI = {
     unlocked:   'Relevé archivé. Mémoire pleine : transmettre à l\'antenne. Je garde l\'objectif. Touche P, où que je sois.',
 };
 
-// ── CINÉMATIQUES — bulles et textes des cinématiques scénarisées (cinematics/) ─
-// PLACEHOLDER
-export const CINEMATICS = {
-  portalAntenna: 'Antenne : transmettre les données', // première jauge pleine
-  portalNext:    'Passage ouvert',                    // zone terminée
-};
-
 // ── DIVERS ────────────────────────────────────────────────────────────────────
 export const MISC = {
   // Jukebox — titres des morceaux « Inédits » (jukebox.js/INEDITS), par slug
-  inedits: {
-    'forest-dance-full': 'Le Danseur (version longue)',
-  },
+  inedits: {},
   // Dock — la borne de chaque niveau (jukebox.js) : onglets Musique et Paysage (panneau de shop.js).
   dock: {
     name:        'DOCK',
@@ -57,7 +48,7 @@ export const MISC = {
     landTag:     'paysage n°',
     landOrigin:  'paysage d\'origine',
     landOther:   'paysage retiré',
-    landText:    'Arbres, ruines, rochers : tout se recompose autour d\'un nouveau tirage. Les portails, les stèles et le chemin de l\'histoire ne bougent pas.',
+    landText:    'Arbres, ruines, rochers : tout se recompose autour d\'un nouveau tirage. Les stèles et le chemin de l\'histoire ne bougent pas.',
     landNew:     'Nouveau paysage',
     landNewSub:  'Le lieu se recompose, et tu reviens à son entrée.',
     landBack:    'Paysage d\'origine',
@@ -65,7 +56,6 @@ export const MISC = {
     landFree:    'gratuit',
     landNone:    'Ce lieu n\'a qu\'un seul visage pour l\'instant.',
   },
-  portalLockedHint: 'Termine le scan de cette zone pour activer le portail.',
   umbrellaCleared:  'Le ciel s\'éclaircit.',
   umbrellaSummoned: 'Les nuages s\'assemblent.',
   umbrellaUseless:  'Rien à faire ici.',
@@ -183,6 +173,9 @@ export const INVENTORY = {
   watchHint:    'touche T',
   // Apparence : les flèches font défiler tout, même ce qui n'est pas encore fabriqué (essayage).
   sondeLooks:   'Apparence',
+  // Silhouette : le Scaphandre, ou la boule d'origine (scaphandre.js).
+  avatar:       'Silhouette',
+  avatars:      { scaph: 'Scaphandre', sonde: 'Sonde v1' },
   tryOn:        'aperçu · à fabriquer',
   sphereGift:   list => `La Sphère rouge te glisse : ${list}`,
   data:     n => `${n} DATA`,
@@ -219,6 +212,18 @@ export const WALKMAN = {
   locked:    n => `??? · ${n} à découvrir`,
   none:      'Pas encore de Walkman. Le mécano en fabrique un.',
   elsewhere: 'Ici, le lieu garde sa musique. Le Walkman joue dans les niveaux de l\'histoire.',
+};
+
+// ── VOYAGE — la constellation des mondes (worldMap.js), touche M / Select ──────
+// PLACEHOLDER. Les mondes gardent les noms du Walkman.
+export const TRAVEL = {
+  title:    'Voyage',
+  places:   { ...WALKMAN.places, antenna: 'Antenne', testbed: 'Banc d\'essai' },
+  here:     'ici',
+  fresh:    'nouveau',
+  home:     'Accueil',
+  keys:     pad => pad ? 'Croix : partir · Rond : fermer' : 'Clic : partir · M : fermer',
+  unlocked: (name, pad) => `${name} · ${pad ? 'Select' : 'touche M'}`, // bulle : un monde s'ouvre
 };
 
 // ── MÉCANO — le même PNJ dans chaque niveau à partir de l'océan (mecano.js) ───

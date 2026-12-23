@@ -45,6 +45,10 @@ export function setBoltWalls(fn) { _boltWall = fn; }
 const _impacts = [];
 const _dummy  = new THREE.Object3D();
 const _v      = new THREE.Vector3();
+// Caméra qui écoute les tirs ennemis (setBoltEar, posée par combat.js à chaque frame).
+let _ear = null;
+const _right = new THREE.Vector3(), _up = new THREE.Vector3(), _back = new THREE.Vector3();
+export function setBoltEar(camera) { _ear = camera; }
 const _p0     = new THREE.Vector3();
 const _c      = new THREE.Vector3();
 const _col    = new THREE.Color();
@@ -215,8 +219,17 @@ export function fireBolt(from, playerPos, playerVel, col = 0xFF3355, carrier = n
   // Point de rencontre visé, pour le cercle d'impact.
   s.tx = playerPos.x + playerVel.x * t; s.ty = playerPos.y; s.tz = playerPos.z + playerVel.z * t;
   s.eta = t;
-  playTone(620, { dur: 0.14, vol: 0.09 * Math.max(0.15, 1 - d / 130), type: 'square', to: 240, cutoff: 1800 });
   s.vx = _v.x + cx; s.vy = _v.y; s.vz = _v.z + cz;
+  // Placé dans la stéréo d'après la caméra, et étouffé quand le tireur est derrière : on entend d'où ça vient
+  // (16/12 ; le volume seul suivait la distance).
+  let pan = 0, cutoff = 1800;
+  if (_ear) {
+    _ear.matrixWorld.extractBasis(_right, _up, _back);
+    _v.subVectors(from, _ear.position).normalize();
+    pan = _v.dot(_right) * 0.9;
+    if (_v.dot(_back) > 0.2) cutoff = 700;
+  }
+  playTone(620, { dur: 0.14, vol: 0.09 * Math.max(0.15, 1 - d / 130), type: 'square', to: 240, cutoff, pan });
 }
 
 // Mine immobile posée sur la route : à contourner ou à abattre (c'est une cible comme un tir).

@@ -1,8 +1,7 @@
 // Objets façon Binding of Isaac, deux familles :
 //
-// Objets — après chaque vague, une offrande : le jeu se fige et deux ou trois cartes
-// montent à l'écran (offerCards.js, depuis le 25/10 : on prenait les socles en courant
-// dessus sans le vouloir). Les objets durent toute la mission et se cumulent.
+// Objets — après chaque vague, une offrande : de zéro à trois socles posés devant le joueur,
+// qu'on prend avec E (OFFRANDE, plus bas). Les objets durent toute la mission et se cumulent.
 // Chacun a une rareté (w : poids du tirage) : avec un petit lot tous au même
 // poids, chaque run finissait avec le meilleur build (retour du 17/10). Certains
 // sont des marchés (plus fort mais fragile, plus solide mais lent).
@@ -27,7 +26,8 @@ import { burst } from '../railshooter/shots.js';
 import { playTone } from '../../audio/sfx.js';
 import { setMoveMods } from '../../player.js';
 import { makeLookGroup } from './units.js';
-import { openCards, closeCards } from './offerCards.js';
+import { itemIcon } from './hud.js';
+import { resolvePosition } from '../../collision.js';
 import { initEffects, disposeEffects, setEffects, updateEffects, isFrenzy, isEclipse, swarmLocks, hermitLocks, snowLocks, waveDone } from './effects.js';
 import { ISLAND_SHOOTER as T } from '../../dialogues.js';
 import { G } from './state.js';
@@ -42,8 +42,11 @@ import { isItemUnlocked } from './capsules.js';
 // offrande ordinaire, seulement sur le socle voilé (les objets maudits). Autre drapeau : buddy.
 export const ITEMS = {
   lava:      { w: 1, col: 0xFF5522, icon: 'mask',    mods: { dmg: 1 } },
-  hawk:      { w: 1, col: 0x7FE3E0, icon: 'eye',     mods: { step: 0.5, radius: 1.5 } },
-  owl:       { w: 3, col: 0xC9B27A, icon: 'eye',     mods: { step: 0.67 } },
+  // wip : effet retiré, plus offert en attendant le nouveau (_allowed). 23/12 : la vitesse de verrouillage ne pèse rien à
+  // côté du rechargement ; ses objets entiers (faucon, chouette, requin-marteau) attendent un autre effet, les autres ont
+  // pris des verrous, des dégâts ou du rechargement à proportion.
+  hawk:      { w: 1, col: 0x7FE3E0, icon: 'eye',     wip: true },
+  owl:       { w: 3, col: 0xC9B27A, icon: 'eye',     wip: true },
   teeth:     { w: 1, col: 0xF2EEDD, icon: 'teeth',   mods: { extra: 2 } },
   // Gerbe de sable : plus à 5 % (inutile) — une petite éclaboussure fiable à chaque impact (18/10).
   splash:    { w: 3, col: 0xE8D29A, icon: 'gem',     mods: { splash: 3, splashP: 1, splashMul: 0.5 } },
@@ -53,7 +56,9 @@ export const ITEMS = {
   shield2:   { w: 3, col: 0x88DDFF, icon: 'shield',  mods: { shieldMax: 1 }, shieldNow: 1 },
   feather:   { w: 3, col: 0xFFFFFF, icon: 'feather', move: { speed: 1.5 } },
   overdrive: { w: 3, col: 0xFFE14D, icon: 'bolt',    mods: { superMul: 2 } },
-  scope:     { w: 3, col: 0x9FB4FF, icon: 'scope',   mods: { range: 1.25 } },   // 1,6 jusqu'au 29/10 : trop fort pour un objet de départ
+  // Les objets de portée raccourcissent le rechargement entre deux salves depuis le 23/12 (reload : durée ×) : la portée
+  // illimitée les avait vidés ; leurs malus de portée (Pointe d'os, Obsidienne, Brume) l'allongent.
+  scope:     { w: 3, col: 0x9FB4FF, icon: 'scope',   mods: { reload: 0.8 } },
   sap:       { w: 2, col: 0x6FCF5A, icon: 'drop',    regen: 25 },
   // Toupie (09/11, à la place de l'Aimant) : chaque salve pleine lance 8 petits missiles autour de la sonde.
   top:       { w: 3, col: 0xFF7FB0, icon: 'top',     fx: { top: true } },
@@ -64,12 +69,14 @@ export const ITEMS = {
 
   // ── 22/10 : verrous et dégâts ──
   fin:       { w: 2, col: 0xB7C9D6, icon: 'teeth',   mods: { extra: 1 } },
-  twin:      { w: 2, col: 0xFF9ACD, icon: 'pair',    mods: { perTarget: 1 } },
+  // Plus d'objets « +n verrous sur un même ennemi » depuis le 23/12 (au banc, un ennemi prend ce qu'il faut pour mourir,
+  // sans plafond fixe : deux nombres de verrous, c'était « confusing ») : ils donnent des verrous, des dégâts, du rechargement.
+  twin:      { w: 2, col: 0xFF9ACD, icon: 'pair',    mods: { extra: 1 } },
   fixed:     { w: 1, col: 0xFFE14D, icon: 'eye',     mods: { charge: true } },
   hydra:     { w: 1, col: 0xFF4FB0, icon: 'star',    fx: { hydra: true }, tint: 0xFF4FB0 },
   cyclops:   { w: 1, col: 0xFFFFFF, icon: 'eye',     mods: { solo: true, mul: 5 }, fx: { pierce: 15 } },
   flint:     { w: 3, col: 0xD9D2C0, icon: 'fist',    mods: { dmg: 0.2 } },
-  bone:      { w: 2, col: 0xF2EEDD, icon: 'fist',    mods: { dmg: 0.4, range: 0.7 } },
+  bone:      { w: 2, col: 0xF2EEDD, icon: 'fist',    mods: { dmg: 0.4, reload: 1.3 } },
   venom:     { w: 2, col: 0x7CFF8A, icon: 'drop',    fx: { venom: true }, tint: 0x7CFF8A },
   // forme du missile
   coco:      { w: 2, col: 0xB07A45, icon: 'orb',     mods: { splash: 4, splashP: 1, splashMul: 0.7, lob: true }, tint: 0xB07A45 },
@@ -92,44 +99,43 @@ export const ITEMS = {
   glitch:    { veiled: true, col: 0x33F0FF, icon: 'gem', fx: { glitch: true } },   // maudit depuis le 29/10 (machine à capsules)
 
   // ── 24/10 : verrous, orage, objets en plusieurs pièces (validés sur la board des costumes) ──
-  octopus:   { w: 2, col: 0xC05AE0, icon: 'star',    mods: { extra: 3, step: 1.3 } },
+  octopus:   { w: 2, col: 0xC05AE0, icon: 'star',    mods: { extra: 3, reload: 1.3 } },
   swarm:     { w: 1, col: 0xFFC21A, icon: 'star',    fx: { swarm: true } },
   web:       { w: 2, col: 0xE8ECF4, icon: 'spiral',  mods: { extra: 1, pair: true } },
   storm:     { w: 1, col: 0xFFF27A, icon: 'bolt',    fx: { storm: true } },
   // set : pièce d'un ensemble (SETS).
   sun:       { w: 3, col: 0xFFC23A, icon: 'orb',     mods: { dmg: 0.1 }, set: 'eclipse' },
-  moon:      { w: 3, col: 0xD8DCF0, icon: 'orb',     mods: { step: 0.9 }, set: 'eclipse' },
+  moon:      { w: 3, col: 0xD8DCF0, icon: 'orb',     mods: { reload: 0.9 }, set: 'eclipse' },
   scaleRed:  { w: 3, col: 0xD8402A, icon: 'shield',  mods: { extra: 1 }, set: 'dragon' },
   scaleGold: { w: 3, col: 0xE8B83A, icon: 'shield',  mods: { extra: 1 }, set: 'dragon' },
   scaleJade: { w: 3, col: 0x2E9E6A, icon: 'shield',  mods: { extra: 1 }, set: 'dragon' },
 
   // ── 26/10 : proposés par l'utilisateur sur la board (« Tes objets ») ──
-  // Périscope : « range +1, cœur +1 » — portée ×1,15 (≈ +2 u vue de haut, +5 u de verrouillage).
-  periscope: { w: 3, col: 0xC9A86A, icon: 'scope',   mods: { range: 1.15 }, hp: 1 },
+  periscope: { w: 3, col: 0xC9A86A, icon: 'scope',   mods: { reload: 0.85 }, hp: 1 },
   // Visée laser : le réticule devient un laser rouge, sans limite de portée, qui verrouille tout ce
   // qu'il traverse à la fois (lockon.js).
   laser:     { w: 0.5, col: 0xFF3344, icon: 'arrow',   mods: { laser: true } },
-  shell:     { w: 2, col: 0xFFB8C8, icon: 'spiral',  mods: { perTarget: 2 } },
+  shell:     { w: 2, col: 0xFFB8C8, icon: 'spiral',  mods: { extra: 1, reload: 0.9 } },
 
   // ── 02/11 : phase 6 (ECONOMIE.md), costumes validés sur la board ──
   // Cœur bleu en plus : un de stock en plus, donné tout de suite (comme le Double bouclier).
   crab:        { w: 3,   col: 0xE8452C, icon: 'fist',    mods: { extra: 1, shieldMax: 1 }, shieldNow: 1 },
   centipede:   { w: 3,   col: 0xD2702E, icon: 'star',    mods: { extra: 2 }, move: { speed: 0.9 } },
-  walrus:      { w: 3,   col: 0xF4EBD0, icon: 'teeth',   mods: { perTarget: 1, dmg: 0.1 } },
-  urchin:      { w: 2,   col: 0x8A4ACF, icon: 'star',    mods: { extra: 1, perTarget: 1 } },
+  walrus:      { w: 3,   col: 0xF4EBD0, icon: 'teeth',   mods: { extra: 1, dmg: 0.1 } },
+  urchin:      { w: 2,   col: 0x8A4ACF, icon: 'star',    mods: { extra: 1, dmg: 0.1 } },
   starfish:    { w: 2,   col: 0xFF6A1E, icon: 'star' },                                // _apply : un verrou par cœur manquant
   hermit:      { w: 2,   col: 0xF2C98A, icon: 'spiral',  fx: { hermit: true } },
-  bigfish:     { w: 2,   col: 0x3D8BFF, icon: 'orb',     mods: { bigExtra: 4 } },
-  trident:     { w: 1,   col: 0xFFC23A, icon: 'arrow',   mods: { extra: 2, range: 1.3 } },
-  hammerhead:  { w: 1,   col: 0x7F95A8, icon: 'teeth',   mods: { perTarget: 2, step: 0.8 } },
-  albatross:   { w: 3,   col: 0xF4F6FA, icon: 'feather', mods: { range: 1.15 }, move: { speed: 1.15 } },
-  spyglass:    { w: 3,   col: 0xD9A441, icon: 'scope',   mods: { range: 1.3, step: 1.1 } },
-  hummingbird: { w: 3,   col: 0x2ED48A, icon: 'feather', mods: { step: 0.75, shieldMax: 1 }, move: { speed: 1.1 }, shieldNow: 1 },
-  binoculars:  { w: 2,   col: 0x6FD8FF, icon: 'scope',   mods: { range: 1.3, extra: 1 } },
-  radar:       { w: 2,   col: 0xAEB6C4, icon: 'eye',     mods: { range: 1.25 } },     // _apply : le bonus double, cœurs pleins
-  lighthouse:  { w: 1,   col: 0xFFF2A0, icon: 'eye',     mods: { range: 1.4, radius: 1.3 } },
+  bigfish:     { w: 2,   col: 0x3D8BFF, icon: 'orb',     fx: { fish: true } },
+  trident:     { w: 1,   col: 0xFFC23A, icon: 'arrow',   mods: { extra: 2, reload: 0.75 } },
+  hammerhead:  { w: 1,   col: 0x7F95A8, icon: 'teeth',   wip: true },
+  albatross:   { w: 3,   col: 0xF4F6FA, icon: 'feather', mods: { reload: 0.85 }, move: { speed: 1.15 } },
+  spyglass:    { w: 3,   col: 0xD9A441, icon: 'scope',   mods: { reload: 0.75, dmg: -0.1 } },
+  hummingbird: { w: 3,   col: 0x2ED48A, icon: 'feather', mods: { extra: 1, shieldMax: 1 }, move: { speed: 1.1 }, shieldNow: 1 },
+  binoculars:  { w: 2,   col: 0x6FD8FF, icon: 'scope',   mods: { reload: 0.75, extra: 1 } },
+  radar:       { w: 2,   col: 0xAEB6C4, icon: 'eye',     mods: { reload: 0.8 } },     // _apply : −40 % cœurs pleins
+  lighthouse:  { w: 1,   col: 0xFFF2A0, icon: 'eye',     mods: { reload: 0.7, radius: 1.3 } },
   chili:       { w: 3,   col: 0xE8261E, icon: 'fist',    mods: { dmg: 0.3 } },
-  obsidian:    { w: 2,   col: 0x8A5ACF, icon: 'gem',     mods: { dmg: 0.5, range: 0.8 } },
+  obsidian:    { w: 2,   col: 0x8A5ACF, icon: 'gem',     mods: { dmg: 0.5, reload: 1.2 } },
   tortoise:    { w: 2,   col: 0x3E8E4A, icon: 'shield',  mods: { shieldMax: 1 }, hp: 1, shieldNow: 1 },
   buoy:        { w: 2,   col: 0xE83A3A, icon: 'shield' },                              // _watchHp : au dernier cœur
   compass:     { w: 3,   col: 0xD9A441, icon: 'eye',     fx: { compass: true } },
@@ -139,28 +145,28 @@ export const ITEMS = {
   net:         { w: 2,   col: 0xD8C090, icon: 'gem',     lootMul: 2 },                 // loot.js
   fireflies:   { w: 1,   col: 0xEFFF7A, icon: 'orb',     fx: { fireflies: true } },
   sonar:       { w: 1,   col: 0x5CFFB0, icon: 'spiral',  fx: { sonar: true } },
-  crabCrown:   { w: 0.5, col: 0xFFC23A, icon: 'gem',     mods: { extra: 3, perTarget: 2, range: 1.3 } },
+  crabCrown:   { w: 0.5, col: 0xFFC23A, icon: 'gem',     mods: { extra: 3, reload: 0.75 } },
   phoenix:     { w: 0.5, col: 0xFF5A1E, icon: 'feather' },                             // tryRevive (index.js)
   hourglass:   { w: 0.5, col: 0xF2C14E, icon: 'spiral',  fx: { hourglass: true } },
   whale:       { w: 0.5, col: 0x3F6FD8, icon: 'orb',     fx: { whale: true } },
   goldMask:    { w: 0.5, col: 0xE8B83A, icon: 'mask' },                                // _apply : les communs comptent double
   // maudits : seulement sur le socle voilé, avec les objets rares
-  fog:       { veiled: true, col: 0x8A8A9A, icon: 'eye',   mods: { range: 0.7 } },
+  fog:       { veiled: true, col: 0x8A8A9A, icon: 'eye',   mods: { reload: 1.3 } },
   lead:      { veiled: true, col: 0x6A6A70, icon: 'stone', move: { speed: 0.75 } },
   cracked:   { veiled: true, col: 0xFF5577, icon: 'heart', mods: { dmg: 0.6 }, hpCut: 1 },
-  jinx:      { veiled: true, col: 0x5A3A6A, icon: 'eye',   mods: { step: 1.4 } },
+  jinx:      { veiled: true, col: 0x5A3A6A, icon: 'eye',   mods: { extra: -1 } },
 };
 
 // Fioles : good dit la couleur du bandeau. t : durée (s) ; heal / invuln : instantané.
 export const VIALS = {
   swift:    { good: true,  t: 20, move: { speed: 2 } },
-  focus:    { good: true,  t: 20, mods: { step: 0.4 } },
+  focus:    { good: true,  t: 20, mods: { reload: 0.6 } },
   ghost:    { good: true,  invuln: 6 },
   heal:     { good: true,  heal: 99 },
   inverted: { good: false, t: 20, move: { invert: true } },
   heavy:    { good: false, t: 20, move: { speed: 1 / 1.5 } },
   shaky:    { good: false, t: 20, mods: { radius: 0.6 } },
-  jam:      { good: false, t: 20, mods: { step: 2 } },
+  jam:      { good: false, t: 20, mods: { reload: 1.5 } },
   // 25/10, validées sur la board.
   storm:    { good: true,  t: 10, fx: { stormFast: true } },
   slip:     { good: false, t: 20, move: { slip: true } },
@@ -170,7 +176,7 @@ export const VIALS = {
 // Mêmes champs que les objets ; buddyRate accélère le Petit totem.
 export const SYNERGIES = {
   sandChain: { needs: ['chain', 'splash'],     col: 0xE8D29A, mods: { chainP: 0.25, splashMul: 0.25 } },
-  predator:  { needs: ['hawk', 'owl'],         col: 0x7FE3E0, mods: { step: 0.7, radius: 1.2 } },
+  predator:  { needs: ['hawk', 'owl'],         col: 0x7FE3E0 },   // effet retiré avec faucon et chouette (wip)
   twinMasks: { needs: ['lava', 'glass'],       col: 0xFF5522, mods: { dmg: 1 } },
   hungry:    { needs: ['buddy', 'teeth'],      col: 0xFF6FA8, buddyRate: 0.5 },
   resonance: { needs: ['overdrive', 'pearl'],  col: 0xFFE14D, mods: { superMul: 1.5 } },
@@ -210,9 +216,9 @@ const BUDDY_FIRE = 1.3;
 const BUDDY_RANGE = 40;
 
 // Radar : portée +25 %, +50 % cœurs pleins. Bouée : cœurs bleus d'un coup. Œuf : vagues avant l'éclosion, chance d'un légendaire.
-const RADAR_FULL = 1.5, BUOY_SHIELDS = 3, EGG_WAVES = 3, EGG_LEGEND_P = 0.2;
+const RADAR_FULL = 0.6, BUOY_SHIELDS = 3, EGG_WAVES = 3, EGG_LEGEND_P = 0.2;
 
-let _owned = [], _temps = [], _offer = null, _buddy = null, _buddyT = 0, _banner = null, _bannerT = 0;
+let _owned = [], _temps = [], _buddy = null, _buddyT = 0, _banner = null, _bannerT = 0;
 let _vialParts = null, _vialCols = {}, _known = new Set(), _vialLabels = null;
 const _vials = [];
 // Objets à usage unique déjà joués dans cette mission (Bouée, Plume de phénix) ; œuf : vagues couvées.
@@ -259,16 +265,17 @@ export function ownedItems() { return _owned; }
 // Ce que porte la sonde : la Bouée et la Plume de phénix s'en vont une fois leur effet joué.
 export const wornItems = () => _spent.size ? _owned.filter(id => !_spent.has(id)) : _owned;
 export function activeTemps() { return _temps; }
-export function offerActive() { return !!_offer; }
+export function offerActive() { return _socles.length > 0; }
 // Socles de l'offrande en cours, pour la minimap.
+export function offerSpots() { return _socles; }
 
 // Tous les effets en cours, objets et fioles, combinés.
 function _apply() {
   // Missiles un peu plus rapides et plus gros que dans le runner (retour du 17/10) ;
   // des objets pourront jouer dessus (mSpeed / mSize se multiplient).
-  const m = { dmg: 1, mul: 1, splash: 0, splashP: 0, splashMul: 0, chainP: 0, step: 1, radius: 1, extra: 0, range: 1,
-              perTarget: 0, solo: false, charge: false, pair: false, laser: false, lob: false, tint: 0xFFFFFF,
-              superMul: 1, shieldMax: 1, chainMax: 4, keepChain: false, mSpeed: 1.35, mSize: 1.35, bigExtra: 0 };
+  const m = { dmg: 1, mul: 1, splash: 0, splashP: 0, splashMul: 0, chainP: 0, step: 1, radius: 1, extra: 0, reload: 1,
+              solo: false, charge: false, pair: false, laser: false, lob: false, tint: 0xFFFFFF,
+              superMul: 1, shieldMax: 1, chainMax: 4, keepChain: false, mSpeed: 1.35, mSize: 1.35 };
   const mv = { speed: 1, invert: false, slip: false };
   const fx = {};
   // Masque d'or : chaque objet commun compte deux fois, son malus compris (Mille-pattes : 0,9 × 0,9).
@@ -283,7 +290,6 @@ function _apply() {
     if (a) {
       if (a.dmg) m.dmg += a.dmg;
       if (a.mul) m.mul *= a.mul;
-      if (a.perTarget) m.perTarget += a.perTarget;
       if (a.solo) m.solo = true;
       if (a.charge) m.charge = true;
       if (a.pair) m.pair = true;
@@ -295,14 +301,13 @@ function _apply() {
       if (a.step) m.step *= a.step;
       if (a.radius) m.radius *= a.radius;
       if (a.extra) m.extra += a.extra;
-      if (a.range) m.range *= a.range;
+      if (a.reload) m.reload *= a.reload;
       if (a.superMul) m.superMul *= a.superMul;
       if (a.shieldMax) m.shieldMax += a.shieldMax;
       if (a.chainMax) m.chainMax += a.chainMax;
       if (a.keepChain) m.keepChain = true;
       if (a.mSpeed) m.mSpeed *= a.mSpeed;
       if (a.mSize) m.mSize *= a.mSize;
-      if (a.bigExtra) m.bigExtra += a.bigExtra;
     }
     if (d.move?.speed) mv.speed *= d.move.speed;
     if (d.move?.invert) mv.invert = true;
@@ -310,13 +315,13 @@ function _apply() {
   }
   m.dmg *= 1 + EVO_DMG * _evo;
   m.step *= 1 - 0.1 * _evo;
-  if (isFrenzy()) m.step *= 0.05;   // frénésie : verrouillage quasi instantané
+  if (isFrenzy()) m.mul *= 2;   // frénésie : dégâts ×2 (verrouillage quasi instantané avant le 23/12)
   if (isEclipse()) m.mul *= 3;
   m.extra += swarmLocks() + hermitLocks() + snowLocks();
   // Étoile de mer et Radar lisent les cœurs : _watchHp recalcule quand ils changent.
   const hp = G.hp?.();
   if (hp && _owned.includes('starfish')) m.extra += hp.max - Math.max(0, hp.hp);
-  if (hp && _owned.includes('radar') && hp.hp >= hp.max) m.range *= RADAR_FULL / ITEMS.radar.mods.range;
+  if (hp && _owned.includes('radar') && hp.hp >= hp.max) m.reload *= RADAR_FULL / ITEMS.radar.mods.reload;
   G.lootMul = _owned.includes('net') ? ITEMS.net.lootMul : 1;
   setCombatMods(m);
   setMoveMods(mv);
@@ -340,49 +345,190 @@ function _draw(n) {
 // Objets jamais offerts dans ce niveau (aucun pour l'instant : le donjon offre de nouveau la Longue-vue
 // depuis que le réticule y a une portée, 25/10).
 // Hors du pool de départ, un objet doit sortir de la machine à capsules (capsules.js) ; les maudits
-// n'y passent pas, la carte voilée les offre toujours.
-const _allowed = id => !G.banItems?.includes(id) && (ITEMS[id].veiled || isItemUnlocked(id));
+// n'y passent pas, la carte voilée les offre toujours. Banc d'essai (G.allItems) : tout le pool, débloqué ou non.
+const _allowed = id => !ITEMS[id].wip && !G.banItems?.includes(id) && (G.allItems || ITEMS[id].veiled || isItemUnlocked(id));
 
 // ── OFFRANDE ─────────────────────────────────────────────────────────────────
-// Deux cartes d'objet, et parfois une troisième (22/10) : une carte voilée « ? » (un objet inconnu,
-// rare ou maudit — on ne sait qu'en la choisissant) ou un pacte rouge (un objet rare contre un cœur
-// maximum). false s'il n'y a plus rien à offrir. Le jeu reste figé tant qu'on n'a pas choisi (index.js) ;
-// G.afterOffer est appelé au choix, dans le geste du joueur.
-const VEILED_P = 0.3, PACT_P = 0.2;
+// Dans le monde depuis le 17/12 : à la fin d'une vague, des socles se posent devant le joueur, l'icône de leur
+// objet au-dessus. On s'approche pour lire la bulle, E (B à la manette, qui envoie E) pour prendre : les autres
+// s'effacent et la vague suivante part 3 s plus tard (index.js). Avant le 26/10, on les prenait en marchant
+// dessus, souvent sans le vouloir en courant ; puis des cartes, le jeu figé. Plus de hasard qu'avec les cartes :
+// parfois rien, un, deux, ou deux et un socle voilé (objet inconnu, rare ou maudit) ou un pacte (un rare contre un
+// cœur maximum). Un socle sur HEART_P porte un cœur rouge ou bleu, et les cœurs prennent la place des objets
+// quand il n'y a plus rien à offrir.
+const OFFER_N = [[0, 0.10], [1, 0.30], [2, 0.45], [3, 0.15]];   // [socles, chance]
+const VEILED_P = 0.6;   // troisième socle : voilé, sinon pacte
+const HEART_P  = 0.15;
+const SOCLE_D = 6, SOCLE_GAP = 4.6, TAKE_R = 2.4;
+// L'icône est décalée à l'écran au-dessus du socle (ICON_PX) et non en hauteur dans le monde : vu de haut, une hauteur
+// se projetait sur le socle et le cachait (retour du 17/12).
+const ICON_PX = 62, BEAM_H = 3.2;
+
+let _socles = [], _near = null, _offerEl = null, _tipEl = null;
 
 function _drawSpecial(exclude, test) {
   const pool = Object.keys(ITEMS).filter(id => !_owned.includes(id) && !exclude.includes(id) && _allowed(id) && test(ITEMS[id]));
   return pool.length ? pool[Math.floor(Math.random() * pool.length)] : null;
 }
 
-export function spawnOffering() {
-  clearOffering();
-  const picks = _draw(2).map(id => ({ id, kind: 'normal' }));
-  if (!picks.length) return false;
-  // Troisième carte : voilée (rare ou maudit) ou pacte (rare, un cœur en moins ; seulement si on peut se le permettre).
-  const used = picks.map(x => x.id), r = Math.random();
-  if (r < VEILED_P) {
-    const id = _drawSpecial(used, d => d.veiled || d.w === 1);
-    if (id) picks.push({ id, kind: 'veiled' });
-  } else if (r < VEILED_P + PACT_P && (G.hp?.().max ?? 1) >= 2) {
-    const id = _drawSpecial(used, d => d.w === 1 && !d.veiled);
-    if (id) picks.push({ id, kind: 'pact' });
+// Cœur rouge (soigne) ou bleu (bouclier) : le rouge plus souvent quand on est blessé, comme les ravitaillements.
+const _heartPick = () => {
+  const hp = G.hp?.();
+  return { kind: Math.random() < (hp && hp.hp < hp.max ? 0.6 : 0.3) ? 'red' : 'blue' };
+};
+
+// Un point de sol libre : au-dessus de l'eau, dans l'aire de jeu, sans mur entre le joueur et lui.
+function _socleFree(x, z, p) {
+  if (G.H(x, z) < G.waterY + 0.2 || Math.hypot(x, z) > G.bound - 2) return false;
+  for (const u of [1, 0.5]) {
+    const cx = p.x + (x - p.x) * u, cz = p.z + (z - p.z) * u, q = resolvePosition(cx, cz, 0.9);
+    if (Math.hypot(q.x - cx, q.z - cz) > 0.01) return false;
   }
-  _offer = { slots: picks };
-  openCards(picks.map(s => ({ ...s, col: _hex(ITEMS[s.id].col) })), i => {
-    const s = _offer?.slots[i];
-    _offer = null;
-    if (s) _take(s.id, s.kind);
-    G.afterOffer?.();
+  return true;
+}
+
+// Vrai si au moins un socle est posé (sinon : rien cette fois, la vague suivante part comme d'habitude).
+export function spawnOffering(p) {
+  clearOffering();
+  // G.offerN : un nombre de socles fixe (le banc d'essai : toujours trois, pour essayer les objets).
+  let r = Math.random(), n = G.offerN ?? 0;
+  if (G.offerN == null) for (const [k, pr] of OFFER_N) if ((r -= pr) < 0) { n = k; break; }
+  if (!n) return false;
+  const picks = _draw(Math.min(n, 2)).map(id => Math.random() < HEART_P ? _heartPick() : { id, kind: 'normal' });
+  while (picks.length < Math.min(n, 2)) picks.push(_heartPick());
+  if (n === 3) {
+    const used = picks.map(x => x.id).filter(Boolean);
+    // Le pacte coûte un cœur maximum : seulement si on peut se le permettre.
+    const veiled = Math.random() < VEILED_P || (G.hp?.().max ?? 1) < 2;
+    const id = _drawSpecial(used, veiled ? d => d.veiled || d.w === 1 : d => d.w === 1 && !d.veiled);
+    if (id) picks.push({ id, kind: veiled ? 'veiled' : 'pact' });
+  }
+  // Devant le joueur, de front, dans le sens de la caméra ; ailleurs autour de lui si le sol manque.
+  camera.getWorldDirection(_fwd); _fwd.y = 0;
+  if (_fwd.lengthSq() < 1e-4) _fwd.set(0, 0, 1);
+  _fwd.normalize();
+  const a0 = Math.atan2(_fwd.x, _fwd.z);
+  const spots = [];
+  for (let k = 0; k < picks.length; k++) {
+    const o = (k - (picks.length - 1) / 2) * SOCLE_GAP;
+    let spot = null;
+    for (let t = 0; t < 12 && !spot; t++) {
+      const a = a0 + (t % 2 ? 1 : -1) * Math.ceil(t / 2) * 0.55, d = t < 8 ? SOCLE_D : SOCLE_D * 0.7;
+      const fx = Math.sin(a), fz = Math.cos(a);
+      const x = p.x + fx * d + fz * o, z = p.z + fz * d - fx * o;
+      if (_socleFree(x, z, p) && !spots.some(s => Math.hypot(s.x - x, s.z - z) < SOCLE_GAP * 0.8)) spot = { x, z };
+    }
+    spots.push(spot ?? { x: p.x + Math.sin(a0) * 2 + Math.cos(a0) * o, z: p.z + Math.cos(a0) * 2 - Math.sin(a0) * o });
+  }
+  _offerEl = document.createElement('div');
+  Object.assign(_offerEl.style, { position: 'fixed', inset: '0', pointerEvents: 'none', zIndex: '56', fontFamily: 'monospace' });
+  document.body.appendChild(_offerEl);
+  _socles = picks.map((pk, k) => {
+    const { x, z } = spots[k];
+    const y = Math.max(G.H(x, z), G.waterY);
+    const col = pk.kind === 'red' ? 0xF2552B : pk.kind === 'blue' ? 0x5AB4FF : pk.kind === 'pact' ? 0xFF2244 : pk.kind === 'veiled' ? 0xB67CFF : ITEMS[pk.id].col;
+    // Socle bas, liseré et anneau au sol de la couleur de l'objet, faisceau qui monte en s'effaçant (lisible de haut
+    // comme de face).
+    const g = new THREE.Group();
+    const glow = o => new THREE.MeshBasicMaterial({ color: col, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, ...o });
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.85, 0.35, 24), new THREE.MeshLambertMaterial({ color: 0x2A2438 }));
+    base.position.y = 0.175;
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.7, 0.06, 6, 32), new THREE.MeshBasicMaterial({ color: col }));
+    rim.rotation.x = Math.PI / 2; rim.position.y = 0.36;
+    const ring = new THREE.Mesh(new THREE.RingGeometry(1.0, 1.25, 40), glow({ opacity: 0.55, side: THREE.DoubleSide }));
+    ring.rotation.x = -Math.PI / 2; ring.position.y = 0.04;
+    const beamGeo = new THREE.CylinderGeometry(0.5, 0.62, BEAM_H, 20, 1, true);
+    const pos = beamGeo.attributes.position, shade = [];
+    for (let i = 0; i < pos.count; i++) { const k = pos.getY(i) > 0 ? 0 : 1; shade.push(k, k, k); }
+    beamGeo.setAttribute('color', new THREE.Float32BufferAttribute(shade, 3));
+    const beam = new THREE.Mesh(beamGeo, glow({ opacity: 0.35, side: THREE.DoubleSide, vertexColors: true }));
+    beam.position.y = 0.35 + BEAM_H / 2;
+    g.add(base, rim, ring, beam);
+    g.position.set(x, y, z);
+    scene.add(g);
+    burst(_v.set(x, y + 1, z), col, 16, 6);
+    const el = document.createElement('div');
+    const css = _hex(col);
+    el.innerHTML = pk.kind === 'veiled' ? `<div style="font-size:26px;font-weight:bold;color:${css}">?</div>`
+      : itemIcon(pk.kind === 'red' || pk.kind === 'blue' ? 'heart' : ITEMS[pk.id].icon, css, 30);
+    // Une pastille sombre cerclée de la couleur : l'icône se lit sur n'importe quel sol.
+    Object.assign(el.style, { position: 'absolute', transform: 'translate(-50%,-50%)', display: 'none', width: '50px', height: '50px',
+      borderRadius: '50%', background: 'rgba(14,10,28,.78)', border: `2px solid ${css}`, boxShadow: `0 0 14px ${css}88`,
+      alignItems: 'center', justifyContent: 'center', transition: 'transform .12s' });
+    _offerEl.appendChild(el);
+    return { ...pk, x, z, y, col, g, el };
   });
+  _tipEl = document.createElement('div');
+  Object.assign(_tipEl.style, { position: 'absolute', transform: 'translate(-50%,-100%)', display: 'none', maxWidth: '260px',
+    padding: '8px 12px', background: 'rgba(10,8,20,.8)', borderRadius: '6px', textAlign: 'center', color: '#FFF4E6',
+    fontSize: '12px', lineHeight: '1.5', textShadow: '0 1px 2px #000' });
+  _offerEl.appendChild(_tipEl);
+  _near = null;
   playTone(520, { dur: 0.6, vol: 0.1, type: 'triangle', to: 1040 });
   return true;
 }
 
+// Ce qu'on lit dans la bulle : nom, phrase, prix du pacte.
+function _tipHtml(s, pad) {
+  const name = s.kind === 'red' ? T.offerRed.name : s.kind === 'blue' ? T.offerBlue.name : s.kind === 'veiled' ? T.veiledName : T.items[s.id].name;
+  const desc = s.kind === 'red' ? T.offerRed.desc : s.kind === 'blue' ? T.offerBlue.desc : s.kind === 'veiled' ? T.veiledDesc : T.items[s.id].desc;
+  return `<div style="font-size:14px;letter-spacing:.06em;color:${_hex(s.col)}">${name}</div><div>${desc}</div>`
+    + (s.kind === 'pact' ? `<div style="color:#FF5C6C">${T.pactCost}</div>` : '')
+    + `<div style="margin-top:6px;opacity:.75;letter-spacing:.14em">${T.offerTake(pad)}</div>`;
+}
+
+// À chaque frame : icônes au-dessus des socles, bulle du plus proche à portée. pad : une manette est branchée.
+export function updateOffering(p, t, pad) {
+  if (!_socles.length) return;
+  const W = innerWidth, H = innerHeight;
+  let near = null, nd = TAKE_R;
+  for (const s of _socles) {
+    s.g.children[3].material.opacity = 0.28 + 0.1 * Math.sin(t * 3 + s.x);
+    _v.set(s.x, s.y + 0.4, s.z).project(camera);
+    const on = _v.z < 1;
+    s.el.style.display = on ? 'flex' : 'none';
+    if (on) {
+      s.sx = (_v.x + 1) / 2 * W; s.sy = (1 - _v.y) / 2 * H - ICON_PX + Math.sin(t * 2.4 + s.x) * 4;
+      s.el.style.left = `${s.sx}px`; s.el.style.top = `${s.sy}px`;
+    }
+    const d = Math.hypot(p.x - s.x, p.z - s.z);
+    if (d < nd) { nd = d; near = s; }
+  }
+  if (near !== _near) {
+    _near = near;
+    for (const s of _socles) s.el.style.transform = `translate(-50%,-50%) scale(${s === near ? 1.25 : 1})`;
+    if (near) { _tipEl.innerHTML = _tipHtml(near, pad); playTone(880, { dur: 0.06, vol: 0.05, type: 'triangle' }); }
+  }
+  _tipEl.style.display = near && near.el.style.display !== 'none' ? 'block' : 'none';
+  if (near) { _tipEl.style.left = `${near.sx}px`; _tipEl.style.top = `${near.sy - 40}px`; }
+}
+
+// E près d'un socle : on le prend, les autres s'effacent. Vrai si quelque chose a été pris.
+export function takeOffer() {
+  const s = _near;
+  if (!s) return false;
+  clearOffering();
+  burst(_v.set(s.x, s.y + 1.2, s.z), s.col, 30, 10);
+  if (s.kind === 'red') {
+    G.heal?.(1);
+    flashJudge('+♥', '#F2545B');
+    playTone(880, { dur: 0.3, vol: 0.12, type: 'triangle', to: 1320 });
+  } else if (s.kind === 'blue') {
+    addShield();
+    flashJudge('+♥', '#5AB4FF');
+    playTone(880, { dur: 0.3, vol: 0.12, type: 'triangle', to: 1320 });
+  } else _take(s.id, s.kind);
+  G.afterOffer?.();
+  return true;
+}
+
 export function clearOffering() {
-  if (!_offer) return;
-  _offer = null;
-  closeCards();
+  for (const s of _socles) {
+    s.g.traverse(o => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } });
+    scene.remove(s.g);
+  }
+  _socles = []; _near = null;
+  _offerEl?.remove(); _offerEl = _tipEl = null;
 }
 
 function _ensureBuddy() {

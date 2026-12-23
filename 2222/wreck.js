@@ -9,8 +9,8 @@ import { addBoxCollider } from './collision.js';
 const UP = new THREE.Vector3(0, 1, 0);
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
-// Ligne de vue stèle → épave : le flash du passé se tourne vers elle depuis la stèle, un temple ou un
-// portail en travers ruinerait le plan. Points de passage tous les 3 u, hors des 4 premiers (la stèle) et
+// Ligne de vue stèle → épave : le flash du passé se tourne vers elle depuis la stèle, un temple en
+// travers ruinerait le plan. Points de passage tous les 3 u, hors des 4 premiers (la stèle) et
 // des 6 derniers (l'épave, déjà testée).
 function sightClear(mono, x, z) {
   const len = Math.hypot(x - mono.x, z - mono.z);
@@ -154,13 +154,5 @@ export function placeWreck(spot, H, mono) {
   const unregister = [registerExclusionZone(spot.x, spot.z, 10)];
   const len = Math.hypot(spot.x - mono.x, spot.z - mono.z);
   for (let s = 4; s < len - 6; s += 4) unregister.push(registerExclusionZone(mono.x + (spot.x - mono.x) * s / len, mono.z + (spot.z - mono.z) * s / len, 2.5));
-  // Pour ce qui se place hors de isFreeSpot (les portails : position tirée une fois pour tous les niveaux,
-  // `portalAllowed` du niveau) : trop près de l'épave ou du couloir de vue ?
-  const tooClose = (x, z) => {
-    if (Math.hypot(x - spot.x, z - spot.z) < 18) return true;
-    const dx = spot.x - mono.x, dz = spot.z - mono.z;
-    const u = Math.min(1, Math.max(0, ((x - mono.x) * dx + (z - mono.z) * dz) / (dx * dx + dz * dz)));
-    return Math.hypot(x - (mono.x + dx * u), z - (mono.z + dz * u)) < 7;
-  };
-  return { group, spot, y, tooClose, dispose() { _dispose(group); unregister.forEach(u => u()); } };
+  return { group, spot, y, dispose() { _dispose(group); unregister.forEach(u => u()); } };
 }

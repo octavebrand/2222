@@ -8,7 +8,6 @@ import { openShop, closeShop } from './shop.js';
 import { audioManager } from './audio/AudioManager.js';
 import { getCircuit, hasRecord } from './minigames/runner/circuits.js';
 import { LEVEL_CIRCUIT } from './director.js';
-import { LV } from './levelIds.js';
 import { MISC } from './dialogues.js';
 
 // Docks — une borne par level principal (LEVELS[] 0-6). Elle ouvre son panneau
@@ -24,9 +23,7 @@ import { MISC } from './dialogues.js';
 
 // slug = nom du mp3 (public/audio/) et du fichier de cues (audio/cues/), comme
 // partout. Titre affiché : MISC.inedits[slug] (dialogues.js).
-export const INEDITS = {
-  [LV.FOREST]: ['forest-dance-full'], // version longue du morceau du Danseur
-};
+export const INEDITS = {};
 
 // Nouveau paysage : prix des consommables, max(plancher, data × %) (cf CLAUDE.md).
 const LAND_PRICE_FLOOR = 1000, LAND_PRICE_PCT = 0.05;

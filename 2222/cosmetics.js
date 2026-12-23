@@ -105,7 +105,13 @@ export function paintTex(id) {
 // enfant du cœur. Tournée par l'hôte (material.rotation).
 let _spiralTex = null;
 export function makeCoreSpiral(size) {
-  _spiralTex ??= canvasTex((x, s) => {
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: coreSpiralTex(), depthWrite: false, opacity: 0.8 }));
+  sp.scale.setScalar(size); sp.renderOrder = 2; sp.visible = false;
+  return sp;
+}
+// Aussi peinte à plat sur le sac du Scaphandre (scaphandre.js).
+export function coreSpiralTex() {
+  return _spiralTex ??= canvasTex((x, s) => {
     x.translate(s / 2, s / 2); x.strokeStyle = '#F6EEFF'; x.lineWidth = s / 11; x.lineCap = 'round';
     for (let a = 0; a < 3; a++) {
       x.save(); x.rotate(a * Math.PI * 2 / 3); x.beginPath();
@@ -116,9 +122,6 @@ export function makeCoreSpiral(size) {
       x.stroke(); x.restore();
     }
   });
-  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: _spiralTex, depthWrite: false, opacity: 0.8 }));
-  sp.scale.setScalar(size); sp.renderOrder = 2; sp.visible = false;
-  return sp;
 }
 
 // outer / inner : MeshPhongMaterial de la coque et du cœur (player.js, aperçu du menu Tab).
@@ -214,7 +217,9 @@ export function makeTrail(parent) {
 // ── ESSAYAGE (onglet Sonde du menu Tab) ───────────────────────────────────────
 // La sonde court en rond pour montrer sa traînée ; getLookFn() est relu à chaque image.
 // Son propre contexte WebGL, libéré par dispose() (le menu le crée à l'ouverture).
-export function startLookPreview(canvas, getLookFn) {
+// avatar : { active(), make() } — le Scaphandre (scaphandre.js) quand il est choisi, construit
+// à la première image où il l'est ; le menu le fournit pour éviter un import croisé.
+export function startLookPreview(canvas, getLookFn, avatar = null) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
   renderer.setPixelRatio(1); renderer.setSize(canvas.width, canvas.height, false); renderer.setClearColor(0x000000, 0);
   const scene = new THREE.Scene();
@@ -232,17 +237,29 @@ export function startLookPreview(canvas, getLookFn) {
   shadow.rotation.x = -Math.PI / 2;
   scene.add(body, shadow);
   const trail = makeTrail(scene);
-  let key = '', raf = 0, last = performance.now();
+  let key = '', raf = 0, last = performance.now(), sc = null, dist = 0;
   const frame = now => {
     raf = requestAnimationFrame(frame);
     const dt = Math.min(0.05, (now - last) / 1000), t = now / 1000, look = getLookFn();
     last = now;
+    const scaphOn = !!avatar?.active();
+    if (scaphOn && !sc) { sc = avatar.make(); scene.add(sc.group); key = ''; }
     const k = look.paint + '|' + look.core;
-    if (k !== key) { key = k; applyLook(outer, inner, look, spiral); }
+    if (k !== key) { key = k; applyLook(outer, inner, look, spiral); sc?.applyLook(look); }
     animLook(outer, look.paint, t);
     spiral.material.rotation = -t * 2.5;
     const a = t * 1.1;
     body.position.set(Math.cos(a) * 0.75, 0.9 + Math.abs(Math.sin(t * 4)) * 0.06, Math.sin(a) * 0.75);
+    body.visible = !scaphOn;
+    if (sc) {
+      sc.group.visible = scaphOn;
+      dist += 0.75 * 1.1 * dt;
+      sc.group.position.set(body.position.x, 0, body.position.z);
+      sc.group.rotation.y = -a;
+      animLook(sc.suit, look.paint, t, 0.5);
+      sc.update({ dt, t, beat: 0, speed: 0.83, sprintT: 0, onGround: true, vy: 0, jumped: 0, landed: 0,
+        gliding: false, flying: false, turn: -1.1, accF: 0, dist, still: 0 });
+    }
     shadow.position.set(body.position.x, 0.005, body.position.z);
     trail.update(dt, t, body.position, look.trail, true);
     renderer.render(scene, camera);

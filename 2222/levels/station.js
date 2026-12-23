@@ -562,7 +562,8 @@ export function updateStation(dt) {
     _started = true;
     const mission = takePendingMission();
     if (mission != null) {
-      startIslandShooter({ heightFn, waterY: -50, mission, away: true, bound: R - 1.5, gates: _gates, surface: surfaceAt,
+      // Vue de haut pour toute la mission (16/12 ; elle alternait avec la première personne d'une vague à l'autre).
+      startIslandShooter({ heightFn, waterY: -50, mission, away: true, bound: R - 1.5, gates: _gates, surface: surfaceAt, topDown: true,
         newLoop: () => _goToFloor(0, false),
         // Une vague s'ouvre quand on est à son étage.
         canOpenWave: i => floorOf(i) === _floorI && !_moving,

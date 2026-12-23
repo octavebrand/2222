@@ -13,7 +13,8 @@
 //   hop    — avance par bonds ; son « tir » est un grand saut qui envoie une onde au sol, à sauter
 //            (les mous ; plus utilisés depuis que Les totems n'ont que des totems)
 //   burrow — planté ; s'enfonce dans le sable (intouchable) et resurgit ailleurs
-//   glitch — se téléporte par petits sauts, intouchable pendant le saut
+//   glitch — se téléporte par petits sauts, intouchable pendant le saut ; avec ring, il réapparaît dans une
+//            onde à sauter (ring : sa portée)
 //   mortar — obus en cloche : il tombe du ciel sur le cercle
 //   shield — protège les alliés proches (les missiles ricochent) tant qu'il vit
 //   pack   — (loups) tournent autour du joueur ; un seul de la meute à la fois bondit sur lui ;
@@ -32,6 +33,8 @@
 // level : la mission se joue hors de l'île — 'arena' (levels/arena.js, on y est emmené par la
 // soucoupe, abduction.js), 'glacier' (levels/glacier.js, par le voyage dans le temps, timeTravel.js)
 // ou 'dungeon' (levels/dungeon.js, vu de haut, aspiré dans la cartouche, cartridge.js).
+// tide : { from, every } — des rouleaux montent de la mer à partir de la vague from (indice), un toutes
+// les every s, à sauter (tide.js).
 // floors : sol (arène) ou météo (glacier : 'calme' | 'blizzard') de chaque vague, boss compris.
 // airLook : 'bird' — les formations sont des tératornis au lieu des drones (air.js).
 // aliveMax : ennemis au sol en même temps au plus (16 par défaut). squadGap : écart
@@ -43,9 +46,10 @@ const RED = 0xD8352B, YELLOW = 0xF0BE2C, BLUE = 0x2F68DC;
 const NEVER = [999, 999];
 
 export const MISSIONS = {
-  // Marée haute : les mercenaires débarquent, l'hélico arrive à la fin.
+  // Marée haute : les mercenaires débarquent, l'hélico arrive à la fin. Des rouleaux montent de la mer à partir
+  // de la 3e vague (tide.js), boss compris ; l'hélico largue des barils (bosses.js).
   1: {
-    delivery: 'boat', boss: 'heli',
+    delivery: 'boat', boss: 'heli', tide: { from: 2, every: [11, 16] },
     kinds: {
       grunt:  { col: MAGENTA, n: 24, looks: ['human'], hull: 1, value: 10, speed: 4.2, scale: 1,   range: [6, 11],  fire: [2.6, 3.8], bolt: 17, burst: 1, ability: 'zigzag' },
       gunner: { col: CYAN,    n: 10, looks: ['human'], hull: 2, value: 25, speed: 3.0, scale: 1,   range: [16, 24], fire: [3.0, 4.2], bolt: 21, burst: 1, mark: true },
@@ -123,8 +127,6 @@ export const MISSIONS = {
     // (hexagones mobiles) sont retirés depuis le passage en vue de haut (25/10) ; la spirale (tourbillon)
     // les remplace, en vue de haut seulement.
     floors: ['normal', 'spirale', 'manege', 'extinction', 'spirale', 'manege', 'extinction', 'manege', 'normal'],
-    // Vue de chaque vague (25/10) : deux vagues vues de haut, deux en première personne… et la soucoupe vue de haut.
-    views:  ['top', 'top', 'fps', 'fps', 'top', 'top', 'fps', 'fps', 'top'],
     kinds: {
       droidR: { col: MAGENTA, paint: RED,    n: 16, looks: ['droid'], hull: 4, value: 30, speed: 3.2, scale: 1.1, range: [7, 13],  fire: [2.0, 2.8], bolt: 20, burst: 3 },
       droidY: { col: ORANGE,  paint: YELLOW, n: 8,  looks: ['droid'], hull: 4, value: 35, speed: 2.4, scale: 1.1, range: [16, 26], fire: [2.8, 3.6], bolt: 18, burst: 2, mark: true, ability: 'mortar' },
@@ -175,7 +177,7 @@ export const MISSIONS = {
     delivery: 'boat', boss: 'queen',
     kinds: {
       wire:  { col: CYAN,   n: 16, looks: ['wire'], hull: 2, value: 25, speed: 3.2, scale: 1,    range: [9, 16], fire: [2.8, 3.8], bolt: 20, burst: 1, ability: 'glitch' },
-      wireH: { col: ORANGE, n: 4,  looks: ['wire'], hull: 4, value: 60, speed: 2.2, scale: 1.35, range: [8, 14], fire: [3.6, 4.6], bolt: 16, burst: 3, ability: 'glitch', drop: true },
+      wireH: { col: ORANGE, n: 4,  looks: ['wire'], hull: 4, value: 60, speed: 2.2, scale: 1.35, range: [8, 14], fire: [3.6, 4.6], bolt: 16, burst: 3, ability: 'glitch', drop: true, ring: 15 },
     },
     waves: [
       [[['wire', 3]]],
@@ -190,8 +192,8 @@ export const MISSIONS = {
   },
 
   // Pluie infinie (30/10) : la station météo de la montagne, lancée depuis sa porte (door : absente de
-  // la radio). On monte la tour étage par étage (levels/station.js), deux vagues par étage, vues
-  // alternées ; chaque étage présente un élément puis le mélange aux précédents. Techniciens,
+  // la radio). On monte la tour étage par étage (levels/station.js), deux vagues par étage, vue
+  // de haut ; chaque étage présente un élément puis le mélange aux précédents. Techniciens,
   // cousins du mécano ; leurs dangers au sol sont dans hazards.js (lob : boule ou obus en cloche,
   // element = feu | glace ; fog : nuage autour de lui ; zap : ligne foudroyée). Butin : des spores
   // (loot.js), spores = celles que l'ennemi peut lâcher. Quantités provisoires, comme ailleurs.
@@ -199,7 +201,6 @@ export const MISSIONS = {
   7: {
     level: 'station', door: true, music: 'pluie-infinie', delivery: 'gate', boss: 'coeur', aliveMax: 18, squadGap: 5,
     floors: ['chaufferie', 'chaufferie', 'froide', 'froide', 'humidificateurs', 'humidificateurs', 'bobines', 'bobines', 'sommet'],
-    views:  ['top', 'fps', 'top', 'fps', 'top', 'fps', 'top', 'fps', 'top'],
     kinds: {
       cle:        { col: MAGENTA, n: 30, looks: ['techCle'],        hull: 3, value: 15, speed: 5.2, scale: 1,   range: [0, 1],   fire: NEVER,      ability: 'zigzag', spores: [3, 5] },
       feu:        { col: MAGENTA, n: 10, looks: ['techFeu'],        hull: 3, value: 30, speed: 3.0, scale: 1,   range: [7, 12],  fire: [2.6, 3.6], burst: 1, ability: 'lob', element: 'feu', spores: [2, 11] },
@@ -216,6 +217,32 @@ export const MISSIONS = {
       [[['brouillard', 2], ['feu', 2]], [['glace', 2], ['cle', 4]]],
       [[['eclair', 1], ['cle', 4]], [['brouillard', 1], ['glace', 2]]],
       [[['eclair', 2], ['feu', 2], ['cle', 3]], [['brouillard', 2], ['glace', 2]], [['cle', 5]]],
+    ],
+  },
+
+  // Banc d'essai (23/12) : une planète plate (levels/testbed.js), vue de haut, pour régler la visée avant tout le reste.
+  // Des droïdes, un rôle chacun, des PV lisibles ; vagues en boucle sans boss, sans gain (index.js : test) ; trois socles
+  // d'offrande après chaque vague, tirés dans tout le pool (items.js : G.allItems, G.offerN).
+  // Les variantes de la visée se basculent en jouant (touches du panneau).
+  // medic (soigneur, heal) et blob (grossit, grow) : les deux à abattre en premier (index.js : _support).
+  // PV ×10 depuis le 23/12, missiles à 10 (index.js : TEST_DMG) : les bonus de dégâts comptent par petits pas.
+  8: {
+    level: 'testbed', door: true, test: true, delivery: 'gate', aliveMax: 18, squadGap: 5,
+    kinds: {
+      runner:  { col: MAGENTA, paint: RED,      n: 24, looks: ['droid'], hull: 10, value: 10, speed: 5.2, scale: 0.9, range: [0, 1],   fire: NEVER,      ability: 'charge' },
+      soldier: { col: MAGENTA, paint: YELLOW,   n: 12, looks: ['droid'], hull: 30, value: 30, speed: 3.0, scale: 1.1, range: [8, 13],  fire: [2.4, 3.4], bolt: 18, burst: 1 },
+      heavy:   { col: ORANGE,  paint: BLUE,     n: 6,  looks: ['droid'], hull: 60, value: 60, speed: 1.6, scale: 1.5, range: [6, 10],  fire: [3.6, 4.6], bolt: 14, burst: 3 },
+      sniper:  { col: CYAN,    paint: 0x3FBF5A, n: 8,  looks: ['droid'], hull: 20, value: 35, speed: 2.4, scale: 1.0, range: [18, 26], fire: [3.2, 4.2], bolt: 26, burst: 1, mark: true },
+      medic:   { col: 0x7CFF8A, paint: 0xF4F4F4, n: 6, looks: ['droid'], hull: 20, value: 40, speed: 2.6, scale: 1.0, range: [12, 18], fire: NEVER,      ability: 'heal', heal: 10 },
+      blob:    { col: MAGENTA, paint: 0x9A5ACF, n: 6,  looks: ['droid'], hull: 10, value: 20, speed: 2.0, scale: 0.8, range: [7, 12],  fire: [3.0, 4.0], bolt: 16, burst: 1, ability: 'grow', growHp: 10 },
+    },
+    waves: [
+      [[['runner', 4]], [['soldier', 2]]],
+      [[['soldier', 2], ['runner', 3]], [['blob', 1], ['sniper', 1]]],
+      [[['heavy', 1], ['medic', 1], ['runner', 3]], [['soldier', 2], ['sniper', 1]]],
+      [[['runner', 6], ['blob', 1]], [['heavy', 1], ['soldier', 2], ['medic', 1]]],
+      [[['sniper', 2], ['soldier', 2], ['blob', 2]], [['runner', 5], ['heavy', 1], ['medic', 1]]],
+      [[['heavy', 2], ['medic', 1], ['runner', 4]], [['soldier', 3], ['sniper', 2], ['blob', 1]], [['runner', 6], ['medic', 1]]],
     ],
   },
 };

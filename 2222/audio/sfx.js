@@ -121,7 +121,8 @@ export function getSfxContext() {
 let _toneGain = 1;
 export function setToneGain(k) { _toneGain = k; }
 
-export function playTone(freq, { dur = 0.14, vol = 0.18, type = 'triangle', to = 0, cutoff = 0 } = {}) {
+// pan : place dans la stéréo (-1 gauche, 1 droite), comme playPluck.
+export function playTone(freq, { dur = 0.14, vol = 0.18, type = 'triangle', to = 0, cutoff = 0, pan = 0 } = {}) {
   if (!_ctx) _ctx = new (window.AudioContext || window.webkitAudioContext)();
   if (_ctx.state === 'suspended') _ctx.resume();
   const t    = _ctx.currentTime;
@@ -138,7 +139,9 @@ export function playTone(freq, { dur = 0.14, vol = 0.18, type = 'triangle', to =
     f.type = 'lowpass'; f.frequency.value = cutoff;
     out = osc.connect(f);
   }
-  out.connect(gain).connect(_out());
+  out = out.connect(gain);
+  if (pan && _ctx.createStereoPanner) { const p = _ctx.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, pan)); out = out.connect(p); }
+  out.connect(_out());
   osc.start(t);
   osc.stop(t + dur + 0.02);
 }

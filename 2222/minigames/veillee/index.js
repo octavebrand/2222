@@ -4,7 +4,6 @@ import { getPlayer, setCamPhi, getCamPhi, setPhiRangeOverride, setCamDistOverrid
 import { isShopOpen, addDataFlat } from '../../idle.js';
 import { playSfx, playSfxAt, playSfxAtDelayed, setListenerPosition } from '../../audio/sfx.js';
 import { isAntennaOverlayOpen, openObservatoryMenu } from '../../antenna.js';
-import { setPortalsBlocked, setReturnPortalVisible } from '../../portals.js';
 import { setPlazaSeamColor, setPlazaGroundColor, setPlazaVortex,
          setStarsColor, setSkyOverride, setPlanetsVisible, setPlanetsWireframe, setBlackHoleVisible,
          setAntennaWireframe } from '../../levels/levelAntenna.js';
@@ -224,12 +223,6 @@ export function enterVeillee(rank = getVeilleeRank()) {
   hud.showAbilityBar(_abilities.map((a, i) => ({ key: i + 1, name: VEILLEE.abilityLabel[a.def.id], color: a.def.color })));
   playSfx('obs-entree');
   setJumpBlocked(true);
-  // Le portail de retour de l'antenne est planté entre deux anneaux du
-  // plateau (cf portals.js/ANTENNA_PORTAL_POS). Le masquer suffit à empêcher
-  // la traversée (updatePortals ignore tout portail non visible), mais on
-  // garde aussi le blocage explicite en filet de sécurité.
-  setReturnPortalVisible(false);
-  setPortalsBlocked(true);
   _refreshHud();
 }
 
@@ -265,8 +258,6 @@ export function exitVeillee() {
   _spaceHeld = -1;
   _setHoldPause(false);
   setJumpBlocked(false);
-  setPortalsBlocked(false);
-  setReturnPortalVisible(true);
   // Le repos reflète la progression réelle (la frontière), pas le rang qu'on
   // vient de rejouer — rejouer un vieux rang re-décore la partie, pas le repos.
   _applyZone(getVeilleeRank());

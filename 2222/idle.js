@@ -41,7 +41,7 @@ export function transmit() {
   return _transmissionCount;
 }
 
-// ── DÉBLOCAGE PORTAILS ────────────────────────────────────────────────────────
+// ── DÉBLOCAGE DES MONDES (voyage, worldMap.js) ────────────────────────────────
 // Déblocage narratif (complétion du scan sonar de la zone), pas par coût en
 // DATA — l'ancien système à tokens a été abandonné (cf. mémoire portal-progression).
 let _unlockedLevels = new Set([0]);
@@ -117,11 +117,6 @@ const PROLOGUE_LEVEL = 10;
 let _prologueOver = true;
 export function isPrologueOver() { return _prologueOver; }
 
-// Meilleurs scores de danse (forêt, minigames/dance.js), un par version du morceau.
-let _danceRecords = {};
-export function getDanceRecord(version)        { return _danceRecords[version] ?? 0; }
-export function setDanceRecord(version, score) { _danceRecords[version] = score; }
-export function getDanceRecords()              { return { ..._danceRecords }; }
 
 // Inédits du Dock découverts (jukebox.js) : écoutés une fois au Dock de leur
 // niveau d'origine, ils sont ensuite proposés dans le Dock de tous les niveaux.
@@ -163,7 +158,6 @@ export function resetGame() {
   clearRecords();
   restoreInventory(null);
   _gardenFx = {};
-  _danceRecords = {};
   _discoveredInedits = [];
 }
 
@@ -176,8 +170,8 @@ export function _restoreFromSave(save) {
   if (save.sphereLoreSeen)            initSphereLoreSeen(save.sphereLoreSeen);
   if (save.transmissionCount != null) _transmissionCount = save.transmissionCount;
   _prologueOver = save.prologueOver ?? true;
-  _danceRecords = { ...(save.danceRecords ?? {}) };
-  _discoveredInedits = [...(save.discoveredInedits ?? [])];
+  // forest-dance-full : inédit retiré avec le Danseur (20/12), il restait proposé partout aux saves qui l'avaient découvert.
+  _discoveredInedits = (save.discoveredInedits ?? []).filter(s => s !== 'forest-dance-full');
   restoreInventory(save.inventory);
   if (save.upgrades) {
     for (const k of Object.keys(upgrades)) if (save.upgrades[k] != null) upgrades[k] = save.upgrades[k];

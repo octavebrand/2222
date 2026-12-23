@@ -22,8 +22,8 @@
 import { playTone, playPluck, getShotSound, melodyFreq } from '../../audio/sfx.js';
 import * as THREE from 'three';
 import { cueManager } from '../../audio/CueManager.js';
-import { initShots, disposeShots, fireVolley, updateMissiles, updateBolts, burst, updateSparks, enemyBolts, blastBolts, setMissileMods, setFlatMissiles } from './shots.js';
-import { initLockon, disposeLockon, startLock, releaseLock, clearLocks, updateLockon, popScore, flashJudge, setSuperReady, setLockMods, lockMax, lockCap, LOCK_MAX, sparkAt, lockMelody } from './lockon.js';
+import { initShots, disposeShots, fireVolley, updateMissiles, updateBolts, burst, updateSparks, enemyBolts, blastBolts, setMissileMods, setFlatMissiles, setBoltEar } from './shots.js';
+import { initLockon, disposeLockon, startLock, releaseLock, setReloadK, clearLocks, updateLockon, popScore, flashJudge, setSuperReady, setLockMods, lockMax, lockNeed, LOCK_MAX, sparkAt, lockMelody } from './lockon.js';
 
 export { enemyBolts, LOCK_MAX };
 
@@ -37,9 +37,9 @@ export const SHIELD_KILLS = 20;   // kills pour un bouclier (10 était trop gén
 const SCALE        = [0, 3, 5, 7, 10, 12, 15, 17];   // demi-tons, pentatonique mineure : une note par impact (son classique)
 const FREE_STEP    = 0.09;   // écart entre impacts quand le morceau n'a pas de grille (tempo changeant)
 const CHAIN_R      = 18;     // ricochet : portée du missile relancé depuis un ennemi abattu
-const MODS0 = { dmg: 1, mul: 1, splash: 0, splashP: 1, splashMul: 0, chainP: 0, step: 1, radius: 1, extra: 0, range: 1,
+const MODS0 = { dmg: 1, mul: 1, splash: 0, splashP: 1, splashMul: 0, chainP: 0, step: 1, radius: 1, extra: 0, reload: 1,
                 perTarget: 0, solo: false, charge: false, pair: false, laser: false, lob: false,
-                superMul: 1, shieldMax: 1, chainMax: CHAIN_MAX, keepChain: false, mSpeed: 1, mSize: 1, tint: 0xFFFFFF, bigExtra: 0 };
+                superMul: 1, shieldMax: 1, chainMax: CHAIN_MAX, keepChain: false, mSpeed: 1, mSize: 1, tint: 0xFFFFFF };
 
 let _o = {};
 let _s = null;
@@ -52,18 +52,21 @@ let _origin = null, _yaw = 0, _camera = null, _targets = [], _now = 0, _reticle 
 //              réticule en laser (lockon.js)
 //   lob      — missiles en cloche (Noix de coco) ; tint — couleur des missiles
 //   chainP   — chance qu'un ennemi abattu relance un missile vers le plus proche
-//   step / radius / range — multiplicateurs du temps de verrouillage, du cercle du réticule, de la portée
+//   step / radius / reload — multiplicateurs du temps de verrouillage, du cercle du réticule, du rechargement
 //   extra    — verrous en plus (salve plus grande, multiplicateur compris)
 //   superMul — la surcharge se remplit d'autant plus vite
 //   shieldMax — boucliers gagnés en stock (1 = pas de stock)
 //   chainMax / keepChain — plafond de la chaîne, et encaisser ne la fait que baisser d'un cran
 //   mSpeed / mSize — missiles plus rapides / plus gros
-//   bigExtra — verrous en plus sur une même cible, pour les gros ennemis seulement (lockon.js)
 let _mods = { ...MODS0 };
+// Dégâts de base d'un missile (1 ; 10 au banc d'essai du mode de tir, où les PV sont ×10 pour que les bonus de dégâts
+// comptent par petits pas, 23/12). Les objets s'y appliquent.
+let _dmgBase = 1;
+export function setDamageBase(n) { _dmgBase = n; setCombatMods(_mods); }
 export function setCombatMods(m) {
   _mods = { ...MODS0, ...m };
-  setLockMods({ step: _mods.step, radius: _mods.radius, dmg: _mods.dmg * _mods.mul, extra: _mods.extra, range: _mods.range,
-               perTarget: _mods.perTarget, solo: _mods.solo, charge: _mods.charge, pair: _mods.pair, laser: _mods.laser, bigExtra: _mods.bigExtra });
+  setLockMods({ step: _mods.step, radius: _mods.radius, dmg: _dmgBase * _mods.dmg * _mods.mul, extra: _mods.extra,
+               perTarget: _mods.perTarget, solo: _mods.solo, charge: _mods.charge, pair: _mods.pair, laser: _mods.laser });
   setMissileMods({ speed: _mods.mSpeed, size: _mods.mSize, tint: _mods.tint });
   if (_s) _s.shield = Math.min(_s.shield, _cap());
 }
@@ -77,14 +80,17 @@ const _cap = () => _mods.shieldMax + (_s?.over ?? 0);
 let _hooks = {};
 export function setCombatHooks(h) { _hooks = h ?? {}; }
 // Dégâts d'un missile ordinaire et état de la partie, pour les effets.
-export const combatDamage = () => _mods.dmg * _mods.mul;
+export const combatDamage = () => _dmgBase * _mods.dmg * _mods.mul;
+// La jauge de l'objet actif (mode de tir de l'île) se remplit à la vitesse de la surcharge (objet Surcharge, Résonance).
+export const superSpeed = () => _mods.superMul;
+export const damageBase = () => _dmgBase;
 export const combatState = () => ({ targets: _targets, origin: _origin, now: _now, yaw: _yaw, camera: _camera, reticle: _reticle });
 
 const _hex = c => '#' + (c ?? 0xFFFFFF).toString(16).padStart(6, '0');
 
 // opts.root     — tonique des notes d'impact, en Hz (à accorder sur le morceau)
 // opts.onSuper  — effets de l'hôte au déclenchement d'une super attaque
-// opts.onImpact — effets de l'hôte à chaque impact (secousse…) : (cible, abattue par cet impact)
+// opts.onImpact — effets de l'hôte à chaque impact (secousse…) : (cible, abattue par cet impact, dernier impact d'une salve pleine)
 // opts.onKill   — à chaque cible abattue (hors tirs ennemis), ce qu'elle rapporte à l'hôte
 // opts.showPoints — false : pas de points flottants (circuit aux tours, où ils ne comptent pas)
 // opts.lockRange — [min, max] de distance verrouillable (défaut : celui de la caméra de poursuite)
@@ -95,6 +101,8 @@ const _hex = c => '#' + (c ?? 0xFFFFFF).toString(16).padStart(6, '0');
 //                 lockon.js), pour les circuits ; le son se choisit à part (audio/sfx.js, getShotSound)
 // opts.fullMin  — verrous au moins pour qu'une salve compte comme pleine : à 2 verrous, chaque
 //                 salve était pleine et la chaîne ne voulait plus rien dire (mode de tir de l'île)
+// opts.onVolley — à chaque salve qui part (relâché, surcharge)
+// opts.noSuper  — pas de surcharge (mode de tir de l'île depuis le 23/12 : l'objet actif a pris sa touche)
 export function initCombat(opts = {}) {
   _o = { root: 329.63, showPoints: true, ...opts };
   _hooks = {};
@@ -108,43 +116,59 @@ export function initCombat(opts = {}) {
 
 export function combatStats() { return _s; }
 
-export function pressFire() { if (_s) startLock(); }
+// Rechargement (banc d'essai du mode de tir, 23/12 : « le spam est possible, c'est complètement cheaté ») : après
+// une salve, sec s sans tirer ni verrouiller (verrouiller pendant, puis relâcher à la fin, revenait presque au même :
+// retour du 23/12). Appui tenu pendant le rechargement : le verrouillage commence dès qu'il est fini.
+// 0 : pas de rechargement (les circuits, les missions de l'île pour l'instant). La surcharge n'est pas concernée.
+let _reload = 0, _reloadT = 0, _reloadDur = 1, _held = false;   // _reloadDur : celle de la salve, objets compris
+export function setReload(sec) { _reload = sec; _reloadT = Math.min(_reloadT, sec); }
+
+export function pressFire() { if (_s) { _held = true; if (_reloadT <= 0) startLock(); } }
 
 // now : horloge du morceau (s) — sert à caler les impacts sur la grille.
 export function releaseFire(now) {
   if (!_s) return;
-  let locks = releaseLock();
-  const superShot = _s.super >= 1;
+  _held = false;
+  if (_reloadT > 0) return;
+  const locks = releaseLock();
+  if (_s.super >= 1) { _super(now); return; }
+  if (!locks.length) return;
   let full = false;
-  if (!locks.length && !superShot) return;
-  if (superShot) {
-    locks = _superTargets();
-    _s.super = 0; _s.supers++;
-    setSuperReady(false);
-    flashJudge('SURCHARGE', '#FFE14D');
-    playTone(2400, { dur: 0.6, vol: 0.12, type: 'sawtooth', to: 90, cutoff: 3500 });
-    playTone(90,   { dur: 0.5, vol: 0.35, type: 'sine', to: 30 });
-    _o.onSuper?.();
-  } else {
-    if (locks.length === lockMax() && locks.length >= (_o.fullMin ?? 0)) {
-      full = true;
-      _s.chain = Math.min(_mods.chainMax, _s.chain + 1); _s.fullSalvos++;
-      _o.onFullSalvo?.();
-      flashJudge(`SALVE PLEINE · ×${_s.chain}`, '#FFE14D');
-    }
-    // Son « horizons » : rien au relâché, la salve parle seule.
-    if (getShotSound() === 'classic') {
-      playTone(1600, { dur: 0.22, vol: 0.2, type: 'sawtooth', to: 200, cutoff: 2600 });
-      playTone(150,  { dur: 0.18, vol: 0.48, type: 'sine', to: 45 });
-    }
+  if (locks.length === lockMax() && locks.length >= (_o.fullMin ?? 0)) {
+    full = true;
+    _s.chain = Math.min(_mods.chainMax, _s.chain + 1); _s.fullSalvos++;
+    _o.onFullSalvo?.();
+    flashJudge(`SALVE PLEINE · ×${_s.chain}`, '#FFE14D');
   }
+  // Son « horizons » : rien au relâché, la salve parle seule.
+  if (getShotSound() === 'classic') {
+    playTone(1600, { dur: 0.22, vol: 0.2, type: 'sawtooth', to: 200, cutoff: 2600 });
+    playTone(150,  { dur: 0.18, vol: 0.48, type: 'sine', to: 45 });
+  }
+  _fire(locks, now, false, full);
+}
+
+
+function _super(now) {
+  _s.super = 0; _s.supers++;
+  setSuperReady(false);
+  flashJudge('SURCHARGE', '#FFE14D');
+  playTone(2400, { dur: 0.6, vol: 0.12, type: 'sawtooth', to: 90, cutoff: 3500 });
+  playTone(90,   { dur: 0.5, vol: 0.35, type: 'sine', to: 30 });
+  _o.onSuper?.();
+  _fire(_superTargets(), now, true, false);
+}
+
+function _fire(locks, now, superShot, full) {
   _s.bestChain = Math.max(_s.bestChain, _s.chain);
+  if (!superShot && locks.length) _reloadT = _reloadDur = _reload * _mods.reload;
   // Sans grille calibrée, le 120 BPM de repli tomberait à côté de la musique : impacts à intervalle fixe.
   const grid = cueManager.isBeatCalibrated();
   if (locks.length) fireVolley(locks, now, grid ? 15 / cueManager.getBPM() : FREE_STEP, grid ? cueManager.getBeatOrigin() : null,
     { muls: superShot ? undefined : locks.muls, lob: _mods.lob, quick: getShotSound() !== 'classic' });
   for (const t of new Set(locks)) _doom(t);
   _hooks.onFire?.(locks, full);
+  if (locks.length) _o.onVolley?.();
 }
 
 // Tout ce qui est devant l'origine et à portée, un verrou par point de coque,
@@ -157,7 +181,7 @@ function _superTargets() {
     if (!t.alive) continue;
     const dx = t.pos.x - _origin.x, dz = t.pos.z - _origin.z;
     if (dx * fx + dz * fz < 0 || Math.hypot(dx, dz) > SUPER_RANGE) continue;
-    for (let i = 0; i < Math.min(lockCap(t), lockMax()); i++) out.push(t);
+    for (let i = 0; i < Math.min(lockNeed(t), lockMax()); i++) out.push(t);
   }
   return out.sort((a, b) => a.pos.distanceTo(_origin) - b.pos.distanceTo(_origin)).slice(0, SUPER_MAX);
 }
@@ -192,11 +216,12 @@ function _impact({ tgt, k, n, mul = 1, gen = 0 }) {
   // Survivante (bouclier levé entre-temps, dégâts réduits) et plus rien en vol : elle peut de nouveau blesser.
   if (tgt.alive && !(tgt.inbound > 0)) tgt.doomed = false;
   _hooks.onImpact?.(tgt, { gen, mul, killed: !tgt.alive });
-  _o.onImpact?.(tgt, !tgt.alive);
+  // end : le dernier impact d'une salve pleine ou d'une surcharge (le gel de l'hôte).
+  _o.onImpact?.(tgt, !tgt.alive, !gen && k === n - 1 && n >= lockMax());
 }
 
 // Dégâts d'un missile : le niveau de base, les objets, un ennemi sonné (weak) ou étourdi (vuln) en prend plus.
-const _dmgFor = (tgt, mul = 1) => _mods.dmg * _mods.mul * mul * (tgt.weak ?? 1) * (tgt.vuln > 0 ? 2 : 1);
+const _dmgFor = (tgt, mul = 1) => _dmgBase * _mods.dmg * _mods.mul * mul * (tgt.weak ?? 1) * (tgt.vuln > 0 ? 2 : 1);
 
 // Éclats d'un impact : en traits 2D avec le visuel « horizons » (sur l'écran, comme la planche), sinon les éclats 3D.
 function _burst(tgt, n, speed, kill) {
@@ -266,8 +291,10 @@ export function fireAt(tgt) { if (_s && tgt?.alive) fireVolley([tgt], _now, FREE
 // Bouclier : pas de stock, un palier atteint avec un bouclier déjà actif est perdu.
 function _countKill() {
   _o.onKill?.();
-  _s.super = Math.min(1, _s.super + _mods.superMul / SUPER_KILLS);
-  setSuperReady(_s.super >= 1);
+  if (!_o.noSuper) {
+    _s.super = Math.min(1, _s.super + _mods.superMul / SUPER_KILLS);
+    setSuperReady(_s.super >= 1);
+  }
   if (++_s.shieldKills < (_o.shieldKills ?? SHIELD_KILLS)) return;
   _s.shieldKills = 0;
   if (_s.shield >= _cap()) return;
@@ -284,6 +311,12 @@ function _countKill() {
 export function updateCombat(dt, { now, camera, origin, yaw, targets, beat = 0, reticle, muzzle = null, aim = null, foeK = 1 }) {
   if (!_s) return null;
   _camera = camera; _origin = origin; _yaw = yaw; _targets = targets; _now = now; _reticle = reticle ?? null;
+  setBoltEar(camera);
+  if (_reloadT > 0 && (_reloadT -= dt) <= 0) {
+    playTone(1760, { dur: 0.05, vol: 0.07, type: 'square', cutoff: 3000 });
+    if (_held) startLock();
+  }
+  setReloadK(_reloadT > 0 ? 1 - _reloadT / _reloadDur : 1);
   for (const hit of updateMissiles(now, muzzle ?? origin, yaw, muzzle ? 0 : 0.8)) _impact(hit);
   updateSparks(dt);
   updateLockon(dt, camera, origin, targets, beat, reticle, aim ? { from: muzzle ?? origin, to: aim } : null);
@@ -326,5 +359,7 @@ export function combatPlayerHit(origin) {
 export function disposeCombat() {
   disposeShots();
   disposeLockon();
+  setBoltEar(null);
   _s = null; _origin = null; _camera = null; _targets = []; _hooks = {};
+  _reload = _reloadT = 0; _held = false; _dmgBase = 1;
 }

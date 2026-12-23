@@ -21,7 +21,6 @@ import { triggerMonologue } from '../monologue.js';
 import { MONOLOGUES } from '../dialogues.js';
 import { LV } from '../levelIds.js';
 import { getForestTrees, formCrater, CRATER } from '../levels/forest.js';
-import { stashPortals } from '../portals.js';
 import { queueCinematic, easeInOut, phase, placeCamera } from './index.js';
 
 const STAR = 0.8, FALL = 1.5, IMPACT = 8.0, WALL = 8.25, THICK = 8.9, PULSES = [9.6, 10.15, 10.7],
@@ -208,10 +207,6 @@ export function queueArrival() {
       p0 = new THREE.Vector3(pl.position.x, ground, pl.position.z);
       pl.visible = false;
       setProbeDim(1);
-      // Les portails se placent après la forêt, autour de ce qui y est posé : tout changement
-      // du niveau les déplace, et l'un d'eux finissait dans le premier plan. Pas encore
-      // découverts à l'arrivée : masqués le temps de la cinématique.
-      stashPortals(true);
       // Deux caméras au sol : une lointaine pour la chute, une proche pour l'impact.
       // Près du point d'impact, l'étoile arrivait forcément droit sur l'objectif et ne
       // traversait le cadre que dans la dernière seconde ; de loin, elle décrit un long
@@ -452,7 +447,6 @@ export function queueArrival() {
       }
     },
     end() {
-      stashPortals(false);
       const pl = getPlayer();
       if (!impacted) { // Échap avant l'impact
         formCrater();

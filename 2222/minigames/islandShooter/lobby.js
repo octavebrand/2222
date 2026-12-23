@@ -2,18 +2,18 @@
 // une fréquence par mission, carte postale du lieu de la mission (l'île au couchant, le donjon,
 // l'arène, le glacier : THEMES), la radio en portrait 3D qui grésille, record de la mission choisie. Ambiance du jeu, pas
 // militaire (retour du 16/10 : le premier jet orange façon radar l'était trop). Ouvert à la place du dialogue une fois la
-// première mission jouée. « Commandes » rappelle les touches et règle l'axe
-// vertical du stick (player.js, setPadInvertY).
+// première mission jouée. « Réglages » rappelle les touches, règle la sensibilité de la visée
+// et l'axe vertical du stick (player.js).
 //
 // Navigation : flèches / Q-D, Entrée ou Espace = lancer, Échap = retour, souris.
 // Manette : gauche/droite (croix ou stick) choisissent la mission, lues ici ; les
 // boutons passent par le registre de menus de player.js (id 'radio-lobby').
 import * as THREE from 'three';
-import { setPlayerFrozen, isPadInvertY, setPadInvertY } from '../../player.js';
+import { setPlayerFrozen, isPadInvertY, setPadInvertY, getMouseSens, setMouseSens, getPadSens, setPadSens } from '../../player.js';
 import { playHoverClick, playValidateClick } from '../../audio/sfx.js';
 import { ISLAND_SHOOTER as T, CAPSULES } from '../../dialogues.js';
 import { openCapsules } from './capsules.js';
-import { getIslandShooterRecord, isMissionOpen } from './index.js';
+import { getIslandShooterRecord, isMissionOpen, getHpDisplay, cycleHpDisplay } from './index.js';
 import { MISSIONS as MISSION_DATA, RADIO_IDS } from './missions.js';
 import { MISSION_LOOT } from './loot.js';
 import { buildRadioMesh } from './radio.js';
@@ -34,6 +34,12 @@ let _el = null, _sel = 0, _onLaunch = null, _stopPortrait = null, _controls = fa
 let _stopVortex = null, _vortex = null;   // spirale de fond : sa couleur suit l'accent de la mission choisie
 const VORTEX_ALPHA = 0.36;                // légère : elle se pose sur le fond de la mission, sans le couvrir
 let _padDir = 0, _padT = 0;
+// Sensibilité de la visée (player.js) : des crans plutôt qu'un curseur glissant, pour que la manette la règle aussi.
+const SENS_STEPS = [0.4, 0.5, 0.6, 0.7, 0.85, 1, 1.2, 1.4, 1.7, 2, 2.5, 3];
+// Enveloppés : lobby.js se charge au milieu de player.js (player → levelManager → mountains → lobby),
+// ses exports ne sont pas encore initialisés à ce moment-là.
+const SENS = { mouse: { get: () => getMouseSens(), set: v => setMouseSens(v) }, pad: { get: () => getPadSens(), set: v => setPadSens(v) } };
+const _fmtSens = v => `×${v.toFixed(2).replace(/\.?0+$/, '').replace('.', ',')}`;
 
 const _count = () => MISSIONS.length;
 const _open  = i => _isOpen(MISSIONS[i]);
@@ -481,11 +487,30 @@ function _render() {
 
   const info = _el.querySelector('#il-info');
   if (_controls) {
-    info.innerHTML = `<div style="font-size:16px;letter-spacing:.06em;color:${CREAM};margin-bottom:10px">${_T.controlsTitle}</div>
+    const head = t => `<div style="font-size:12px;letter-spacing:.2em;color:${DIM};margin:16px 0 4px">${t}</div>`;
+    const sens = (k, label) => `<div class="il-row"><span style="align-self:center">${label}</span><span style="display:flex;align-items:center;gap:8px">
+        <button class="il-btn il-nav il-step" data-k="${k}" data-d="-1" style="padding:6px 14px">−</button>
+        <b id="il-sens-${k}" style="min-width:44px;text-align:center">${_fmtSens(SENS[k].get())}</b>
+        <button class="il-btn il-nav il-step" data-k="${k}" data-d="1" style="padding:6px 14px">+</button></span></div>`;
+    info.innerHTML = `<div style="font-size:16px;letter-spacing:.06em;color:${CREAM}">${_T.settingsTitle}</div>
+      ${head(_T.controlsTitle)}
       ${_T.controls.map(([a, b]) => `<div class="il-row small"><span>${a}</span><b>${b}</b></div>`).join('')}
       <div class="il-row small" style="color:#FFB347;display:block;margin-top:10px">${_T.controlsNote}</div>
-      <button id="il-invert" class="il-btn il-nav" style="width:100%;margin-top:12px">${_T.invertY(isPadInvertY())}</button>`;
+      ${head(_T.sensTitle)}
+      ${sens('mouse', _T.sensMouse)}
+      ${sens('pad', _T.sensPad)}
+      <button id="il-invert" class="il-btn il-nav" style="width:100%;margin-top:12px">${_T.invertY(isPadInvertY())}</button>
+      <button id="il-hp" class="il-btn il-nav" style="width:100%;margin-top:8px">${T.hpLabel(getHpDisplay())}</button>`;
     info.querySelector('#il-invert').addEventListener('click', () => { setPadInvertY(!isPadInvertY()); playValidateClick(); _render(); });
+    info.querySelector('#il-hp').addEventListener('click', e => { e.currentTarget.textContent = T.hpLabel(cycleHpDisplay()); playHoverClick(); });
+    // Pas de _render ici : il referait les boutons, et la manette perdrait celui qu'elle a sous le doigt.
+    info.querySelectorAll('.il-step').forEach(b => b.addEventListener('click', () => {
+      const s = SENS[b.dataset.k];
+      const i = SENS_STEPS.reduce((best, v, j) => Math.abs(v - s.get()) < Math.abs(SENS_STEPS[best] - s.get()) ? j : best, 0);
+      s.set(SENS_STEPS[Math.max(0, Math.min(SENS_STEPS.length - 1, i + +b.dataset.d))]);
+      info.querySelector(`#il-sens-${b.dataset.k}`).textContent = _fmtSens(s.get());
+      playHoverClick();
+    }));
   } else {
     const rec = open ? getIslandShooterRecord(id) : null;
     info.innerHTML = open ? `

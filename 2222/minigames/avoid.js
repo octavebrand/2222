@@ -4,7 +4,7 @@ import { scene, rr } from '../world.js';
 import { activeHeightFn } from '../levelManager.js';
 import { showFlash } from '../idle.js';
 import { createHudSlot, removeHudSlot } from './index.js';
-import { setPortalsBlocked } from '../portals.js';
+import { setTravelBlocked } from '../worldMap.js';
 
 const PLAYER_RADIUS = 1.0;
 const BASE_TIME     = 10;   // s pour le niveau 0
@@ -26,7 +26,7 @@ export function start(npc, playerPos) {
   npc.avoidState = 'active';
   npc.avoidTimer = BASE_TIME + npc.avoidLevel * TIME_STEP;
   const count = 6 + Math.floor(npc.avoidLevel / 2);
-  setPortalsBlocked(true);
+  setTravelBlocked(true);
   _spawnZones(count, playerPos);
   _updateHud(npc);
 }
@@ -137,7 +137,7 @@ function _onFail(npc) {
 function _end(npc) {
   npc.avoidState = 'idle';
   _clearZones();
-  setPortalsBlocked(false);
+  setTravelBlocked(false);
   removeHudSlot('avoid');
 }
 

@@ -5,7 +5,6 @@ import { upgrades, addDataFlat } from '../../idle.js';
 import { addMaterial } from '../../inventory.js';
 import { triggerMonologue } from '../../monologue.js';
 import { MONOLOGUES } from '../../dialogues.js';
-import { setPortalsBlocked, setPortalsVisible } from '../../portals.js';
 import { setDayTime, lockDayTime, unlockDayTime, CYCLE } from '../../sky.js';
 import { initTrack,  disposeTrack,  circuitPath,  ROAD_HALF, updateTrackEdges  } from './track.js';
 import { initTrack2, disposeTrack2, circuitPath2, ROAD_HALF2, updateTrack2Beat } from './track2.js';
@@ -841,7 +840,6 @@ export function load() {
   player.position.set(_px, _vehicleY, _pz); player.rotation.set(0, 0, 0);
 
   if (terrainMesh_) terrainMesh_.visible = false;
-  setPortalsBlocked(true); setPortalsVisible(false);
 
   if (_circuit === 3) {
     setObstacleDensity(DESERT_START.cactus, DESERT_START.boost);
@@ -911,7 +909,6 @@ export function unload() {
   const player = getPlayer();
   player.rotation.set(0, 0, 0);
   if (terrainMesh_) terrainMesh_.visible = true;
-  setPortalsBlocked(false); setPortalsVisible(true);
 
   unlockDayTime();
   stopSfxLoop('run-wind-gust');

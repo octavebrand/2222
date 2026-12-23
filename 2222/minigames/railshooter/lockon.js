@@ -10,6 +10,7 @@ import { playTone, playBlip, getShotSound, pickMelody, melodyFreq } from '../../
 import { audioManager } from '../../audio/AudioManager.js';
 import { cueManager } from '../../audio/CueManager.js';
 import { activeMissiles } from './shots.js';
+import { getPadSens } from '../../player.js';
 
 export const LOCK_MAX = 8;
 // Capture serrée et verrou lent : avec un cercle large et 0,085 s par verrou,
@@ -30,11 +31,14 @@ let _root = null, _ret = null, _zone = null, _count = null, _judge = null, _lase
 let _feel = false, _fx = null, _g = null, _sparks = [], _clock = 0, _tonic = 329.63, _lockSlot = -1, _melody = pickMelody();
 let _markers = [];
 let _holding = false, _stepT = 0, _superReady = false, _kick = 0;
+// Jauge de surcharge autour du réticule (setSuperGauge) : null = pas affichée (les circuits, où elle part seule).
+let _superK = null, _superCol = '#FFE14D', _superEl = null, _superArc = null, _superBg = null, _superWave = null, _superNudge = 0;
+const SUPER_C = 2 * Math.PI * 24;
 let _range = LOCK_RANGE;
 // Objets du mode de tir de l'île (islandShooter/items.js) : verrouillage plus rapide,
 // cercle plus large, et moins de verrous par cible quand un missile frappe plus fort.
-// extra : verrous en plus ; range : portée verrouillable ×.
-let _stepMul = 1, _radMul = 1, _dmg = 1, _max = LOCK_MAX, _rangeMul = 1;
+// extra : verrous en plus.
+let _stepMul = 1, _radMul = 1, _dmg = 1, _max = LOCK_MAX;
 const MARKER_N = LOCK_MAX + 6;
 // Réglages de base propres à l'hôte (initLockon) : le mode de tir de l'île part de beaucoup plus
 // bas que les circuits (21/10). perTarget : verrous au plus sur une même cible ; waitImpact : pas
@@ -43,19 +47,20 @@ const MARKER_N = LOCK_MAX + 6;
 let _base = { max: LOCK_MAX, step: LOCK_STEP, radius: RET_R, perTarget: Infinity, waitImpact: false };
 // perTarget : verrous en plus sur une même cible ; solo : un seul verrou par salve (Œil du cyclope) ;
 // charge : garder le réticule sur une cible verrouillée la charge (Œil fixe) — un seul missile, plus gros.
-let _perExtra = 0, _solo = false, _canCharge = false, _pair = false, _laser = false, _bigExtra = 0;
+// setLockBase : verrous par salve de base changés en jouant (banc d'essai), les objets s'y ajoutent toujours.
+let _extraN = 0;
+export function setLockBase(max) { _base.max = max; _max = _solo ? 1 : Math.max(1, Math.min(MARKER_N, max + _extraN)); }
+let _perExtra = 0, _solo = false, _canCharge = false, _pair = false, _laser = false;
 const CHARGE_MAX = 4;
 const _charge = new Map();
 // pair : chaque pas verrouille deux cibles à la fois (Toile d'araignée). laser : le réticule devient un
 // laser rouge, sans limite de portée, qui verrouille à chaque pas tout ce qu'il traverse (Visée laser).
-// bigExtra : verrous en plus sur une même cible, pour les gros ennemis seulement (Gros poisson).
-export function setLockMods({ step = 1, radius = 1, dmg = 1, extra = 0, range = 1, perTarget = 0, solo = false, charge = false, pair = false, laser = false, bigExtra = 0 } = {}) {
-  _stepMul = step; _radMul = radius; _dmg = dmg; _max = solo ? 1 : Math.min(MARKER_N, _base.max + extra); _rangeMul = range;
-  _perExtra = perTarget; _solo = solo; _canCharge = charge; _pair = pair; _laser = laser; _bigExtra = bigExtra;
+export function setLockMods({ step = 1, radius = 1, dmg = 1, extra = 0, perTarget = 0, solo = false, charge = false, pair = false, laser = false } = {}) {
+  _stepMul = step; _radMul = radius; _dmg = dmg; _max = solo ? 1 : Math.max(1, Math.min(MARKER_N, _base.max + extra));   // Mauvais œil : −1 verrou
+  _extraN = extra; _perExtra = perTarget; _solo = solo; _canCharge = charge; _pair = pair; _laser = laser;
 }
 export function isLaser() { return _laser; }
 export function lockMax() { return _max; }
-export function lockRangeMul() { return _rangeMul; }
 // Verrous posés pendant qu'on maintient (0 au repos) : l'orbe de l'île enfle avec.
 export function lockCount() { return _holding ? _locks.length : 0; }
 export function isHolding() { return _holding; }
@@ -69,10 +74,13 @@ const _locks = [];
 const _ndc   = new THREE.Vector3();
 
 // Une cible à coque prend un verrou par coup qu'il lui faut encore (au plus perTarget).
-// Gros ennemi : marqué big (lourds, champions coriaces) ou boss (maxHull).
-const BIG_HULL = 4;
-const _isBig = t => t.big || (t.maxHull ?? 0) >= BIG_HULL;
-export const lockCap = t => Math.min(_base.perTarget + _perExtra + (_bigExtra && _isBig(t) ? _bigExtra : 0), Math.max(1, Math.ceil((t.hull ?? 1) / _dmg)));
+// Sans plafond (banc d'essai du mode de tir) : rester sur une cible y ajoute des verrous jusqu'au plein ; la vitesse du
+// balayage décide de la répartition, et les verrous de trop sont perdus.
+let _uncapped = false;
+export function setLockUncapped(on) { _uncapped = on; }
+// lockNeed : le plafond réglé, que la surcharge garde même sans plafond (elle répartit seule).
+export const lockNeed = t => Math.min(_base.perTarget + _perExtra, Math.max(1, Math.ceil((t.hull ?? 1) / _dmg)));
+export const lockCap = t => _uncapped ? Infinity : lockNeed(t);
 // Méduse : la cible est-elle verrouillée en ce moment ?
 export const isLocked = t => _locks.includes(t);
 
@@ -82,8 +90,8 @@ export function initLockon(range = LOCK_RANGE, base = {}, feel = null, root = 32
   disposeLockon();
   _range = range;
   _base = { max: LOCK_MAX, step: LOCK_STEP, radius: RET_R, perTarget: Infinity, waitImpact: false, ...base };
-  _stepMul = 1; _radMul = 1; _dmg = 1; _max = _base.max; _rangeMul = 1; _tint = null;
-  _perExtra = 0; _solo = false; _canCharge = false; _pair = false; _laser = false; _bigExtra = 0; _charge.clear(); _hidden = false;
+  _stepMul = 1; _radMul = 1; _dmg = 1; _max = _base.max; _tint = null;
+  _extraN = 0; _perExtra = 0; _solo = false; _canCharge = false; _pair = false; _laser = false; _charge.clear(); _hidden = false;
   _root = document.createElement('div');
   _root.id = 'lockon-hud';
   Object.assign(_root.style, { position: 'fixed', inset: '0', zIndex: '59', pointerEvents: 'none', fontFamily: 'monospace' });
@@ -97,11 +105,24 @@ export function initLockon(range = LOCK_RANGE, base = {}, feel = null, root = 32
     <div id="lk-count" style="position:absolute;transform:translate(-50%,0);color:#9FF4FF;font-size:13px;
          letter-spacing:.2em;text-shadow:0 0 6px rgba(0,200,255,.8)"></div>
     <div id="lk-judge" style="position:absolute;transform:translate(-50%,0);font-size:20px;font-weight:bold;
-         letter-spacing:.25em;opacity:0;transition:opacity .5s ease-in"></div>`;
+         letter-spacing:.25em;opacity:0;transition:opacity .5s ease-in"></div>
+    <svg id="lk-reload" viewBox="0 0 100 100" style="position:absolute;display:none;overflow:visible;transform:translate(-50%,-50%)">
+      <circle cx="50" cy="50" r="50" fill="none" stroke="rgba(160,170,190,.2)" stroke-width="5" vector-effect="non-scaling-stroke"/>
+      <circle id="lk-reload-arc" cx="50" cy="50" r="50" fill="none" stroke="#C8D2E6" stroke-width="5" stroke-linecap="round" pathLength="100"
+              stroke-dasharray="100" vector-effect="non-scaling-stroke" transform="rotate(-90 50 50)"/></svg>
+    <svg id="lk-super" width="64" height="64" style="position:absolute;display:none;overflow:visible">
+      <circle id="lk-super-bg" cx="32" cy="32" r="24" fill="none" stroke="#FFE14D" stroke-opacity=".18" stroke-width="3"/>
+      <circle id="lk-super-arc" cx="32" cy="32" r="24" fill="none" stroke="#FFE14D" stroke-width="3" stroke-linecap="round"
+              stroke-dasharray="${SUPER_C}" transform="rotate(-90 32 32)"/>
+      <path id="lk-super-wave" fill="none" stroke-width="2.5" stroke-linejoin="round"/></svg>`;
   document.body.appendChild(_root);
   _ret = _root.querySelector('#lk-ret'); _zone = _root.querySelector('#lk-zone'); _count = _root.querySelector('#lk-count');
   _laserEl = _root.querySelector('#lk-laser');
   _judge = _root.querySelector('#lk-judge');
+  _superEl = _root.querySelector('#lk-super'); _superArc = _root.querySelector('#lk-super-arc');
+  _superBg = _root.querySelector('#lk-super-bg'); _superWave = _root.querySelector('#lk-super-wave');
+  _superK = null; _superNudge = 0;
+  _reloadEl = _root.querySelector('#lk-reload'); _reloadArc = _root.querySelector('#lk-reload-arc'); _reloadK = 1; _reloadFlash = 0;
   _markers = [];
   for (let i = 0; i < MARKER_N; i++) {
     const m = document.createElement('div');
@@ -222,7 +243,7 @@ const PAD_AIM_SPEED = 1.7, PAD_AIM_DEAD = 0.18;
 export function padMoveReticle(ret, rx, ry, dt, mul = 1) {
   const m = Math.hypot(rx, ry);
   if (m < PAD_AIM_DEAD) return false;
-  const k = PAD_AIM_SPEED * mul * Math.pow((m - PAD_AIM_DEAD) / (1 - PAD_AIM_DEAD), 2) / m * dt;
+  const k = PAD_AIM_SPEED * mul * getPadSens() * Math.pow((m - PAD_AIM_DEAD) / (1 - PAD_AIM_DEAD), 2) / m * dt;
   ret.x = Math.max(-0.97, Math.min(0.97, ret.x + rx * k * innerHeight / innerWidth));
   ret.y = Math.max(-0.95, Math.min(0.95, ret.y - ry * k));
   return true;
@@ -254,8 +275,16 @@ export function releaseLock() {
 
 // Surcharge prête : réticule doré, le prochain relâché verrouille tout.
 export function setSuperReady(on) { _superReady = on; }
+// k : remplissage de la surcharge (0-1) ; null la masque. col : sa couleur (celle de l'objet actif).
+export function setSuperGauge(k, col = '#FFE14D') { _superK = k; _superCol = col; }
+// Rappel : l'étiquette grossit un instant (surcharge pleine qui attend).
+export function nudgeSuper() { _superNudge = 1; }
 
 export function clearLocks() { _locks.length = 0; _charge.clear(); _holding = false; }
+// Rechargement (combat.js : setReload) : k, son avancée (1 = prêt) ; le réticule rapetisse et grise.
+// Le rechargement se lit sur le cercle de capture : un arc gris qui le fait le tour, puis un éclair cyan quand c'est prêt.
+let _reloadK = 1, _reloadFlash = 0, _reloadEl = null, _reloadArc = null;
+export function setReloadK(k) { if (k >= 1 && _reloadK < 1) _reloadFlash = 1; _reloadK = k; }
 
 function _toScreen(pos, camera) {
   _ndc.copy(pos).project(camera);
@@ -313,7 +342,7 @@ export function updateLockon(dt, camera, playerPos, targets, beat = 0, reticle =
       for (const t of targets) {
         if (!t.alive || (_base.waitImpact && t.inbound > 0)) continue;
         const dist = t.pos.distanceTo(playerPos);
-        if (dist < _range[0] || dist > _range[1] * _rangeMul) continue;
+        if (dist < _range[0] || dist > _range[1]) continue;
         let n = 0; for (const l of _locks) if (l === t) n++;
         if (!_toScreen(t.pos, camera)) continue;
         const d = Math.hypot((_ndc.x - reticle.x) * aspect, _ndc.y - reticle.y);
@@ -349,16 +378,49 @@ export function updateLockon(dt, camera, playerPos, targets, beat = 0, reticle =
   }
   const full = _locks.length >= _max;
   _kick = Math.max(0, _kick - dt * 6);
-  _ret.style.transform = `translate(-50%,-50%) rotate(${_holding ? 45 + performance.now() * 0.4 : 45}deg) scale(${(_holding ? 1.25 : 1) * (1 + beat * 0.35) * (1 + _kick * 0.3)})`;
-  _ret.style.borderColor = full || _superReady ? '#FFE14D' : _tint ?? 'rgba(120,240,255,.85)';
+  const ready = _reloadK >= 1;
+  _ret.style.transform = `translate(-50%,-50%) rotate(${_holding ? 45 + performance.now() * 0.4 : 45}deg) scale(${(_holding ? 1.25 : 1) * (1 + beat * 0.35) * (1 + _kick * 0.3) * (ready ? 1 : 0.45 + 0.35 * _reloadK)})`;
+  _ret.style.borderColor = !ready ? 'rgba(150,160,180,.6)' : full || _superReady ? '#FFE14D' : _tint ?? 'rgba(120,240,255,.85)';
   _ret.style.boxShadow   = _superReady ? '0 0 18px #FFE14D, 0 0 6px #FFE14D inset' : '0 0 10px rgba(80,220,255,.6)';
   const zr = _base.radius * _radMul * H / 2;
   Object.assign(_zone.style, { left: `${rx}px`, top: `${ry}px`, width: `${zr * 2}px`, height: `${zr * 2}px`,
     borderColor: _holding ? 'rgba(120,240,255,.35)' : 'rgba(120,240,255,0)' });
+  _reloadFlash = Math.max(0, _reloadFlash - dt * 4);
+  const reloading = _reloadK < 1;
+  _reloadEl.style.display = (reloading || _reloadFlash > 0) && !_hidden && !beam ? 'block' : 'none';
+  if (reloading || _reloadFlash > 0) {
+    const d = (zr + 6) * 2 * (1 + 0.35 * _reloadFlash);
+    Object.assign(_reloadEl.style, { left: `${rx}px`, top: `${ry}px`, width: `${d}px`, height: `${d}px`, opacity: reloading ? '0.9' : `${_reloadFlash}` });
+    _reloadArc.setAttribute('stroke-dashoffset', `${100 * (1 - _reloadK)}`);
+    _reloadArc.setAttribute('stroke', reloading ? '#C8D2E6' : '#7FF6FF');
+  }
   _count.style.left = `${rx + zr + 34}px`; _count.style.top = `${ry - 8}px`;   // à droite du cercle : dessous, il masquait le véhicule
   _count.textContent = _holding ? `${_locks.length} / ${_max}` : '';
   _count.style.color = full ? '#FFE14D' : '#9FF4FF';
   _judge.style.left = `${rx}px`; _judge.style.top = `${ry - zr - 34}px`;
+  // Surcharge (ou objet actif) : un anneau qui se remplit autour du réticule, là où le regard est déjà (retour du 16/12 :
+  // la barre dans un coin, on ne la voyait jamais) ; pleine, il devient une couronne qui ondule (23/12 : la touche
+  // affichée à côté du réticule « pas ouf » — elle est dans l'encart de l'actif, au HUD).
+  _superEl.style.display = _superK == null || _hidden ? 'none' : 'block';
+  if (_superK != null) {
+    const ready = _superK >= 1, t = performance.now() / 1000;
+    _superNudge = Math.max(0, _superNudge - dt * 2);
+    Object.assign(_superEl.style, { left: `${rx - 32}px`, top: `${ry - 32}px`, opacity: ready ? '0.95' : '0.55',
+      transform: `scale(${1 + 0.3 * _superNudge})`, filter: ready ? `drop-shadow(0 0 6px ${_superCol})` : 'none' });
+    _superArc.setAttribute('stroke', _superCol); _superBg.setAttribute('stroke', _superCol);
+    _superArc.style.display = _superBg.style.display = ready ? 'none' : '';
+    _superWave.style.display = ready ? '' : 'none';
+    _superArc.setAttribute('stroke-dashoffset', `${SUPER_C * (1 - Math.min(1, _superK))}`);
+    if (ready) {
+      let d = '';
+      for (let i = 0; i <= 72; i++) {
+        const a = i / 72 * Math.PI * 2, r = 25 + 2.4 * Math.sin(8 * a + t * 5) + 1.2 * Math.sin(3 * a - t * 3);
+        d += `${i ? 'L' : 'M'}${(32 + Math.cos(a) * r).toFixed(1)} ${(32 + Math.sin(a) * r).toFixed(1)}`;
+      }
+      _superWave.setAttribute('d', d + 'Z');
+      _superWave.setAttribute('stroke', _superCol);
+    }
+  }
   _clock += dt;
   if (_feel) { _drawFx(dt, camera, reticle, beat, full); return; }
 
@@ -420,8 +482,9 @@ export function popScore(pos, camera, text, color = '#FFFFFF') {
 
 export function disposeLockon() {
   _root?.remove();
-  _root = _ret = _zone = _count = _judge = _laserEl = null;
+  _root = _ret = _zone = _count = _judge = _laserEl = _superEl = _superArc = _superBg = _superWave = _reloadEl = _reloadArc = null;
+  _superK = null;
   _fx = _g = null; _sparks = []; _feel = false;
   _markers = [];
-  _locks.length = 0; _charge.clear(); _holding = false; _superReady = false; _kick = 0;
+  _locks.length = 0; _charge.clear(); _holding = false; _superReady = false; _kick = 0; _reloadK = 1;
 }
