@@ -21,7 +21,7 @@ const ORBITS = {
   [LV.TESTBED]: { r: 1.5,  tilt: -20, spin: -24, speed: .055, u0: .6, dashed: true },
   [LV.PLATEAU]: { r: 1.4,  tilt: -8,  spin: 34,  speed: .07,  u0: 4.1 },
 };
-const CAM_Z = 4.25, DIVE_MS = 810;
+const CAM_Z = 4.45, DIVE_MS = 810, SHIFT = .165;
 // Midi du continent dans le cycle de sky.js (jour de 0,08 à 0,75) : la face éclairée suit l'heure du monde.
 // Le jeu n'a qu'une heure ; sur le globe elle vaut au centre du continent (les bords ont ±3 h d'écart).
 export const NOON = .415;
@@ -228,6 +228,9 @@ export function makeGlobe(stage, { colors, sats, onFrame, clock = true }) {
 
   // Fil de l'histoire, posé sur le sol : plein entre deux lieux ouverts, pointillé jusqu'au prochain éteint.
   let route = null;
+  const beadGeo = new THREE.SphereGeometry(.0052, 10, 8), beadM = new THREE.Matrix4();
+  const beadMat = new THREE.MeshBasicMaterial({ color: 0xfff0d8 });
+  const beadDim = new THREE.MeshBasicMaterial({ color: 0xfff0d8, transparent: true, opacity: .4 });
   function arc(a, b) {
     const va = dirOf(...GEO[a]), vb = dirOf(...GEO[b]), ang = va.angleTo(vb), pts = [];
     for (let i = 0; i <= 48; i++) {
@@ -238,7 +241,7 @@ export function makeGlobe(stage, { colors, sats, onFrame, clock = true }) {
     return pts;
   }
 
-  const view = { yaw: -LON0 * D2R, pitch: LAT0 * D2R + .08, idle: 0, busy: false, drag: null };
+  const view = { yaw: -LON0 * D2R, pitch: LAT0 * D2R + .08, idle: 0, busy: false, drag: null, shift: 1 };
   let raf = 0, last = 0;
 
   function size() {
@@ -247,7 +250,8 @@ export function makeGlobe(stage, { colors, sats, onFrame, clock = true }) {
     renderer.setPixelRatio(isLite() ? 1 : Math.min(devicePixelRatio, 2));
     renderer.setSize(w, h, false);
     cam.aspect = w / h;
-    cam.updateProjectionMatrix();
+    // Planète à gauche, la fiche à droite ; le piqué ramène le lieu au centre de l'écran (view.shift → 0).
+    cam.setViewOffset(w, h, w * SHIFT * view.shift, 0, w, h);
   }
   new ResizeObserver(size).observe(stage);
 
@@ -285,7 +289,7 @@ export function makeGlobe(stage, { colors, sats, onFrame, clock = true }) {
   }
 
   function resetCam() {
-    cam.position.set(0, 0, CAM_Z); look.set(0, 0, 0); cam.lookAt(look);
+    cam.position.set(0, 0, CAM_Z * Math.max(1, 1.5 / (stage.clientWidth / stage.clientHeight || 1.6))); look.set(0, 0, 0); cam.lookAt(look);
   }
   resetCam();
 
@@ -309,21 +313,22 @@ export function makeGlobe(stage, { colors, sats, onFrame, clock = true }) {
     // Les lieux ouverts colorent le sol et tracent le fil ; relance la boucle si la scène vient de s'afficher.
     refresh(reachable) {
       uniforms.uOpen.value = STORY_ORDER.map(lv => reachable(lv) ? 1 : 0);
-      if (route) { planet.remove(route); route.traverse(o => o.geometry?.dispose()); }
+      if (route) { planet.remove(route); route.children.forEach(l => l.dispose()); }
       route = new THREE.Group();
       for (let i = 0; i < STORY_ORDER.length - 1; i++) {
         const a = STORY_ORDER[i], b = STORY_ORDER[i + 1];
         if (!reachable(a)) break;
         const solid = reachable(b);
-        const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints(arc(a, b)), solid
-          ? new THREE.LineBasicMaterial({ color: 0xfff0c8, transparent: true, opacity: .6 })
-          : new THREE.LineDashedMaterial({ color: 0xfff0c8, transparent: true, opacity: .35, dashSize: .012, gapSize: .022 }));
-        if (!solid) l.computeLineDistances();
+        // Perles posées sur le sol : serrées entre deux lieux ouverts, espacées et pâles vers le prochain.
+        const pts = arc(a, b), len = pts[0].distanceTo(pts[48]), n = Math.round(len / (solid ? .036 : .07));
+        const at = Array.from({ length: n - 1 }, (_, k) => pts[Math.round((k + 1) / n * 48)]).filter(p => p.distanceTo(pts[0]) > .07 && p.distanceTo(pts[48]) > .07);
+        const l = new THREE.InstancedMesh(beadGeo, solid ? beadMat : beadDim, at.length);
+        at.forEach((p, k) => l.setMatrixAt(k, beadM.makeTranslation(p.x, p.y, p.z)));
         route.add(l);
         if (!solid) break;
       }
       planet.add(route);
-      view.busy = false; view.idle = 99;
+      view.busy = false; view.idle = 99; view.shift = 1;
       resetCam();
       size();
       if (!raf) { last = performance.now(); raf = requestAnimationFrame(frame); }
@@ -362,6 +367,8 @@ export function makeGlobe(stage, { colors, sats, onFrame, clock = true }) {
         cam.position.lerpVectors(p0, end, easeIn3(u));
         look.lerpVectors(l0, target, Math.min(1, u * 1.6));
         cam.lookAt(look);
+        view.shift = 1 - easeInOut(u);
+        cam.setViewOffset(stage.clientWidth, stage.clientHeight, stage.clientWidth * SHIFT * view.shift, 0, stage.clientWidth, stage.clientHeight);
         progress?.(u);
       });
     },

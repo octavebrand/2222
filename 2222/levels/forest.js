@@ -13,6 +13,7 @@ import { makeMonolith, removeVestige, readStele, setSteleHidden } from '../vesti
 import { makeDirector } from '../director.js';
 import { makeJukebox } from '../jukebox.js';
 import { buildScenery, disposeScenery, setSceneryVisible, inScenery } from './forestScenery.js';
+import { hollowTree, dressForest, undressForest, groundCover, setLookPast } from './forestLook.js';
 import { MONOLOGUES, VESTIGES, SONAR_NODES, SONAR_FIXED, SONAR_COMPLETION, VISITE, TUTORIAL } from '../dialogues.js';
 import { queueSphereIntercept } from '../cinematics/sphereIntercept.js';
 import { queueMonolithFlashback } from '../cinematics/monolithFlashback.js';
@@ -50,7 +51,8 @@ export const atmosphere = {
 
 const treePositions = [];
 let _treeObjects    = [];
-export const getForestTrees = () => _treeObjects; // cinématique d'arrivée : les arbres ploient sous l'onde de choc
+let _groves         = []; // troncs ajoutés aux bosquets (forestLook.js)
+export const getForestTrees = () => [..._treeObjects, ..._groves]; // cinématique d'arrivée : les arbres ploient sous l'onde de choc
 let _ballObjects    = [];
 const _decorObjects = [];
 let _rocksMesh      = null;
@@ -128,12 +130,16 @@ function _inClearing(x, z, margin = 0) {
 // Tableaux du circuit (forestScenery.js) : arbres, décor, rochers et fougères ne poussent pas dessus.
 const _blocked = (x, z, margin = 0) => _inClearing(x, z, margin) || inScenery(x, z, margin);
 
+// Couloir de la caméra lointaine de la cinématique d'arrivée (FAR_CAM, arrival.js) vers le point d'impact.
+const _inArrivalShot = (x, z) => { const t = Math.max(0, Math.min(1, (x * 42.3 + z * -13.1) / (42.3 ** 2 + 13.1 ** 2))); return Math.hypot(x - 42.3 * t, z + 13.1 * t) < 5; };
+
 // Flash du passé (monolithe) : la forêt n'existait pas encore.
 function _setPast(on) {
-  _treeObjects.forEach(o => { o.visible = !on; });
+  getForestTrees().forEach(o => { o.visible = !on; });
   _decorObjects.forEach(({ obj }) => { obj.visible = !on; });
   for (const m of [_rocksMesh, _grassMesh, ..._fernsMeshes, ..._flowerMeshes, _craterClods]) if (m) m.visible = !on;
   setSceneryVisible(!on);
+  setLookPast(on);
   // PNJ (Déesse, Directeur, Danseur, Sphère rouge…) : n'existaient pas.
   // Maillages masqués, lumières mises à 0 sans être retirées : en changer le nombre
   // recompilerait tous les shaders en pleine scène.
@@ -237,15 +243,9 @@ function _reshapeGround(tint) {
   pos.needsUpdate = col.needsUpdate = true;
   geo.computeVertexNormals(); geo.computeBoundingSphere();
 }
-// Creuse le cratère. La cinématique d'arrivée l'appelle à l'impact (il ne doit pas se voir
-// avant, dans le premier plan) ; sinon load() dès le chargement. L'herbe et les fleurs du fond
-// et du bourrelet sont écrasées après coup : les éviter au tirage décalerait toute la végétation
-// de la graine par défaut.
-export function formCrater() {
-  _craterOn = true;
-  _reshapeGround(_biome.leaves.ground);
+function _crushCover(meshes) {
   const m4 = new THREE.Matrix4(), v = new THREE.Vector3(), none = new THREE.Matrix4().makeScale(0, 0, 0);
-  for (const mesh of [_grassMesh, ..._flowerMeshes]) {
+  for (const mesh of meshes) {
     if (!mesh?.isInstancedMesh) continue;
     for (let i = 0; i < mesh.count; i++) {
       mesh.getMatrixAt(i, m4); v.setFromMatrixPosition(m4);
@@ -253,6 +253,15 @@ export function formCrater() {
     }
     mesh.instanceMatrix.needsUpdate = true;
   }
+}
+// Creuse le cratère. La cinématique d'arrivée l'appelle à l'impact (il ne doit pas se voir
+// avant, dans le premier plan) ; sinon load() dès le chargement. L'herbe et les fleurs du fond
+// et du bourrelet sont écrasées après coup : les éviter au tirage décalerait toute la végétation
+// de la graine par défaut.
+export function formCrater() {
+  _craterOn = true;
+  _reshapeGround(_biome.leaves.ground);
+  _crushCover([_grassMesh, ..._flowerMeshes, ...groundCover()]);
   // Mottes projetées par l'impact.
   randStream('cratere');
   const N = 28, cols = [0x4A3A2A, 0x5A4632, 0x3A3028, 0x6A5A48];
@@ -286,6 +295,7 @@ function spawnTree(x, z) {
   if (_blocked(x, z, 2) || _treeMeshes >= TREE_MESHES_MAX) return;
   const obj = makeTree(x, z, H, _biome.leaves);
   _treeMeshes += _meshCount(obj);
+  hollowTree(obj);
   treePositions.push({ x, z });
   _treeObjects.push(obj);
 }
@@ -305,7 +315,7 @@ function findFreeSpot(min, max, minDist) {
 
 export function swapTrees(toMode) {
   if (toMode === 'balls') {
-    _treeObjects.forEach(o => scene.remove(o));
+    getForestTrees().forEach(o => scene.remove(o));
     _decorObjects.forEach(({ obj }) => { obj.visible = false; });
     if (_rocksMesh) _rocksMesh.visible = false;
     _fernsMeshes.forEach(m => { m.visible = false; });
@@ -326,7 +336,7 @@ export function swapTrees(toMode) {
     }
   } else {
     _ballObjects.forEach(o => scene.remove(o));
-    _treeObjects.forEach(o => scene.add(o));
+    getForestTrees().forEach(o => scene.add(o));
     _decorObjects.forEach(({ obj }) => { obj.visible = true; });
     if (_rocksMesh) _rocksMesh.visible = true;
     _fernsMeshes.forEach(m => { m.visible = true; });
@@ -529,9 +539,17 @@ export function load(_scene) {
     // Sonde figée dès la lecture jusqu'à la fin du flash ; la stèle se referme 1,2 s
     // après l'inscription (au lieu des 3 s habituelles), ou dès qu'on la ferme avec E.
     setPlayerFrozen(true);
-    queueMonolithFlashback({ monolith: _monolithNPC.mesh, setPast: _setPast, trees: _treeObjects });
+    queueMonolithFlashback({ monolith: _monolithNPC.mesh, setPast: _setPast, trees: getForestTrees() });
     setTimeout(closeDialogue, VESTIGES.l1_monolith.length * 38 + 1200);
   };
+  // En dernier : les bosquets évitent tout ce qui est déjà posé, et rien ne décale les tirages d'avant.
+  const temples = _decorObjects.slice(0, _biome.temples), folk = [_goddessNPC.mesh, _director.npc.mesh, _jukebox.npc.mesh, _redBallNPC.mesh].map(m => m.position);
+  _groves = dressForest({
+    H, trees: _treeObjects, grass: _grassMesh, ferns: _fernsMeshes, flowers: _flowerMeshes, leaves: _biome.leaves,
+    avoidGrass: (x, z) => inScenery(x, z, 0),
+    isFree: (x, z, m) => !_blocked(x, z, m) && !_inArrivalShot(x, z) && temples.every(t => Math.hypot(t.x - x, t.z - z) > 9 + m) && folk.every(p => Math.hypot(p.x - x, p.z - z) > 5 + m),
+  });
+  if (_craterOn) _crushCover(groundCover());
   // Fil de la forêt : le Directeur n'arrive qu'en fin de zone (updateForest), le dock une fois l'océan visité.
   // Posés quand même au chargement, à leur place tirée de la graine.
   if (!isExplorationMode()) {
@@ -560,6 +578,8 @@ export function unload(_scene) {
   clearAmbientPool();
   disposeSonar();
   disposeScenery();
+  undressForest();
+  _groves = [];
   _treeObjects.forEach(o => disposeGroup(o));
   _ballObjects.forEach(o => disposeGroup(o));
   _decorObjects.forEach(({ obj }) => disposeGroup(obj));

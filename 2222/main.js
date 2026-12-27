@@ -52,6 +52,7 @@ import { triggerPulse, updateSonar, getHardcorePhase, hasSonar, devCompleteSonar
 import { updateBeat, beatSin }                   from './beat.js';
 import { updateScenery } from './levels/forestScenery.js';
 import { updateForest } from './levels/forest.js';
+import { updateForestLook } from './levels/forestLook.js';
 import { updateBarker } from './rabatteur.js';
 import { cueManager }                            from './audio/CueManager.js';
 import { playHoverClick, playValidateClick, playConfirmClick } from './audio/sfx.js';
@@ -556,6 +557,7 @@ function loop(t) {
     updateDayNight(timeDt);
     ambLight.intensity *= 0.65;
   }
+  if (currentLevel === LV.FOREST) updateForestLook(dt);
   // animateIsland() (island, île déserte) réécrit aussi scene.fog sans condition
   // (effet sous-marin) — updateRainAtmosphere() doit passer APRÈS pour avoir le
   // dernier mot sur ce niveau quand il pleut, sinon la pluie n'y change jamais rien.

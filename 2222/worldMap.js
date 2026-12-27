@@ -4,7 +4,7 @@
 // Partir : le globe pivote, la caméra pique sur le lieu jusqu'à sa couleur, qui couvre le chargement puis
 // s'ouvre en iris sur la sonde, à son point d'apparition (planche validée le 16/12 : iris, ×1).
 // La même carte sert au choix du monde de l'écran d'accueil (makeConstellation, main.js).
-// À droite du globe, la fiche du lieu survolé (planche du 25/12) : vignette, ce qu'on y fait, ce qu'on y trouve.
+// À droite du globe, la fiche du lieu survolé (redessinée le 27/12) : diorama 3D, objectifs, personnages, ressources.
 import { STORY_ORDER, LV } from './levelIds.js';
 import { currentLevel, loadLevel, getAudioSlug, isLevelLoading } from './levelManager.js';
 import { isLevelUnlocked, getVisitedLevels, markLevelVisited, setShopOpen, isSonarCollected, markSonarCollected } from './idle.js';
@@ -22,7 +22,7 @@ import { getIslandShooterRecord } from './minigames/islandShooter/index.js';
 import { RAIN_STOPPED } from './calendar.js';
 import { FREED_KEY } from './mignon.js';
 import { MATERIALS, materialIcon } from './inventory.js';
-import { VIGNETTES, VIGNETTE_CSS, actIcon } from './worldVignettes.js';
+import { makeDiorama } from './worldDioramas.js';
 import { makeGlobe } from './worldGlobe.js';
 
 // Mêmes couleurs que les ronds de l'écran d'accueil (index.html).
@@ -30,6 +30,12 @@ export const WORLD_COLORS = {
   [LV.FOREST]: '#FF8833', [LV.OCEAN]: '#4422FF', [LV.MOUNTAINS]: '#44FF88', [LV.SPACE]: '#00CCFF',
   [LV.ISLAND]: '#22DDBB', [LV.DESERT]: '#FFDD00', [LV.CITY]: '#AA00FF', [LV.ANTENNA]: '#AAEEFF', [LV.TESTBED]: '#FF4FA0',
   [LV.PLATEAU]: '#FFB347',
+};
+// Les points de la carte, plus vifs que WORLD_COLORS (que la planète fond en pastel).
+const PIN = {
+  [LV.FOREST]: '#FF6A00', [LV.OCEAN]: '#2F4BFF', [LV.MOUNTAINS]: '#00E85C', [LV.SPACE]: '#00BFFF',
+  [LV.ISLAND]: '#00F0C8', [LV.DESERT]: '#FFD900', [LV.CITY]: '#C81EFF', [LV.ANTENNA]: '#3FE0FF', [LV.TESTBED]: '#FF1F8A',
+  [LV.PLATEAU]: '#FF9500',
 };
 // Banc d'essai du mode de tir (levels/testbed.js) : en dev seulement, toujours ouvert, hors du fil.
 // Le plateau télé (levels/plateau.js) : ouvert dès la forêt, comme l'antenne.
@@ -57,67 +63,55 @@ function _injectStyle() {
   _styled = true;
   const s = document.createElement('style');
   s.textContent = `
-    #world-map { position: fixed; inset: 0; z-index: 60; display: none; overflow: hidden; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
-      background: radial-gradient(ellipse at 50% 40%, rgba(30,22,58,.9) 0%, rgba(8,8,20,.95) 70%);
-      backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); color: rgba(255,240,200,.9);
-      font-family: 'Press Start 2P', monospace; opacity: 0; transition: opacity .35s ease; }
+    #world-map { position: fixed; inset: 0; z-index: 60; display: none; overflow: hidden;
+      background: #0B0920; color: #EFE6DA; opacity: 0; transition: opacity .35s ease; }
+    /* VT323 partout sur la carte : plus fine que la police du jeu, qu'index.html impose par « body.font-press * ». */
+    body #world-map *, body .wm-row, body .wm-row * { font-family: 'VT323', monospace !important; }
     #world-map.shown { opacity: 1; }
     #world-map canvas.wm-sky { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-    #world-map .wm-title { position: relative; font-size: 12px; letter-spacing: .5em; text-transform: uppercase; color: rgba(255,240,200,.55); }
-    #world-map .wm-foot { position: relative; display: flex; gap: 28px; align-items: center; font-size: 8px; letter-spacing: .15em; color: rgba(255,240,200,.35); }
-    #world-map .wm-home { font: inherit; font-size: 8px; letter-spacing: .15em; padding: 7px 10px; border-radius: 3px; cursor: pointer;
-      background: transparent; color: rgba(255,240,200,.5); border: 1px solid rgba(255,240,200,.2); text-transform: uppercase; }
-    #world-map .wm-home:hover { color: rgba(255,240,200,.9); border-color: rgba(255,240,200,.5); }
+    #world-map .wm-title { position: absolute; left: 48px; top: 36px; font-size: 30px; pointer-events: none; }
+    #world-map .wm-foot { position: absolute; left: 48px; bottom: 34px; display: flex; gap: 32px; align-items: baseline; font-size: 21px; color: #9A90B4; }
+    #world-map .wm-home { font: inherit; padding: 0 0 2px; cursor: pointer; background: none; color: #EFE6DA; border: 0; border-bottom: 1px solid #9A90B4; }
+    #world-map .wm-home:hover { border-color: #EFE6DA; }
+    #level-view > #btn-back { position: fixed; left: 48px; bottom: 36px; z-index: 2; }
     #world-map .wm-fill { position: absolute; inset: 0; z-index: 5; pointer-events: none; opacity: 0; }
     #travel-veil { position: fixed; inset: 0; z-index: 101; pointer-events: none; display: none; }
     #travel-ring { position: fixed; z-index: 102; pointer-events: none; display: none; box-sizing: border-box; border-radius: 50%; border: 2px solid #fff; }
-    .wm-row { position: relative; display: flex; align-items: center; gap: 32px; }
-    .wm-stage { position: relative; width: min(58vw, 900px); aspect-ratio: 1000 / 680; cursor: grab; touch-action: none; }
+    .wm-row { position: fixed; inset: 0; color: #EFE6DA; }
+    .wm-stage { position: absolute; inset: 0; cursor: grab; touch-action: none; }
     .wm-stage.grabbing { cursor: grabbing; }
     .wm-stage canvas.wm-globe { position: absolute; inset: 0; width: 100%; height: 100%; }
-    .wm-star { position: absolute; left: 0; top: 0; width: 44px; height: 44px; margin: -22px 0 0 -22px; padding: 0; border: 0; border-radius: 50%;
-      background: none; cursor: pointer; outline-offset: 6px; }
-    .wm-star::before { content: ''; position: absolute; inset: 10px; border-radius: 50%;
-      background: radial-gradient(circle, #fff 0%, var(--c) 55%); box-shadow: 0 0 16px var(--c), 0 0 4px var(--c);
-      transition: transform .25s ease, box-shadow .25s ease; }
-    .wm-star.antenna::before { inset: 14px; }
-    .wm-star.on::before { transform: scale(1.55); box-shadow: 0 0 40px var(--c), 0 0 10px var(--c); }
-    .wm-star.fresh::before { animation: wm-pulse 1.4s ease-in-out infinite; }
-    .wm-star.here::after { content: ''; position: absolute; inset: 0; border-radius: 50%;
-      border: 1px dashed rgba(255,240,200,.7); animation: wm-spin 9s linear infinite; }
-    .wm-star { transition: opacity .2s ease; }
+    .wm-star { position: absolute; left: 0; top: 0; width: 48px; height: 48px; margin: -24px 0 0 -24px; padding: 0; border: 0; border-radius: 50%;
+      background: none; cursor: pointer; outline-offset: -4px; transition: opacity .2s ease; }
+    .wm-star::before { content: ''; position: absolute; inset: 13px; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 2.5px #FFF6EA, 0 0 16px 2px var(--c); transition: transform .2s ease-out; }
+    .wm-star.antenna::before { inset: 15px; }
+    .wm-star.on::before { transform: scale(1.3); }
+    .wm-star.fresh:not(.on)::before { animation: wm-pulse 1.8s ease-in-out infinite; }
+    .wm-star.here::after { content: ''; position: absolute; inset: 5px; border-radius: 50%; border: 1px solid #FFF6EA; }
     .wm-star.hid { opacity: 0; pointer-events: none; }
     .wm-star.locked { cursor: default; pointer-events: none; }
-    .wm-star.locked::before { inset: 19px; background: rgba(255,240,200,.25); box-shadow: none; }
-    .wm-star.night::before { box-shadow: 0 0 30px var(--c), 0 0 10px var(--c), 0 0 60px var(--c); }
-    .wm-star.lit::before { transform: scale(2.2); box-shadow: 0 0 70px var(--c), 0 0 20px #fff; }
-    @keyframes wm-pulse { 50% { transform: scale(1.3); box-shadow: 0 0 34px var(--c), 0 0 8px var(--c); } }
-    @keyframes wm-spin { to { transform: rotate(360deg); } }
-    .wm-fiche { width: 380px; flex: none; padding: 20px 20px 22px; border: 1px solid rgba(255,240,200,.14); border-radius: 4px;
-      background: rgba(8,8,26,.55); display: flex; flex-direction: column; gap: 15px; font-family: 'Press Start 2P', monospace;
-      color: rgba(255,240,200,.9); transition: opacity .25s ease; }
-    .wf-vign { position: relative; aspect-ratio: 8 / 5; border-radius: 6px; overflow: hidden; border: 1px solid rgba(255,240,200,.14);
-      box-shadow: 0 16px 34px rgba(0,0,0,.45); }
-    .wf-vign:empty { display: none; }
-    .wf-kind, .wf-h { font-size: 8px; letter-spacing: .22em; text-transform: uppercase; color: rgba(255,240,200,.42); }
-    .wf-name { font-size: 16px; line-height: 1.4; letter-spacing: .18em; text-transform: uppercase; }
-    .wf-h { margin-bottom: -4px; }
-    .wf-goals { display: flex; flex-direction: column; gap: 9px; margin: 0; padding: 0; list-style: none; }
-    .wf-goal { display: flex; gap: 9px; align-items: center; font-size: 9px; line-height: 1.5; letter-spacing: .04em; min-width: 0; }
-    .wf-goal svg { flex: none; width: 20px; height: 20px; color: color-mix(in srgb, var(--c) 65%, #fff); }
-    .wf-goal.done { color: rgba(255,240,200,.4); }
-    .wf-goal.done span { text-decoration: line-through; text-decoration-thickness: 2px; }
-    .wf-goal.done svg { color: rgba(255,240,200,.3); }
-    .wf-goal i { margin-left: auto; font-style: normal; color: #9ff5c8; }
-    .wf-chars { display: flex; flex-wrap: wrap; gap: 7px; }
-    .wf-finds { display: flex; flex-wrap: wrap; gap: 7px; }
-    .wf-find { display: inline-flex; gap: 5px; align-items: center; font-size: 8px; line-height: 1.4; letter-spacing: .04em; padding: 6px 10px; border-radius: 999px;
-      border: 1px solid rgba(255,240,200,.24); color: rgba(255,240,200,.66); }
-    .wf-find svg { width: 14px; height: 14px; }
-    .wf-sec { display: flex; flex-direction: column; gap: 15px; }
+    .wm-star.locked::before { inset: 21px; background: #C9B8E8; opacity: .5; box-shadow: none; }
+    .wm-star.lit::before { transform: scale(2.2); }
+    @keyframes wm-pulse { 50% { transform: scale(1.35); } }
+
+    /* La fiche, en planche d'atlas : le diorama en grand dans sa loupe (cercle et tangentes tracés par _lens vers
+       le point de la planète), le texte dessous. --R : rayon de la loupe, même calcul que LENS. */
+    .wm-fiche { --R: min(24vh, 15vw); position: absolute; inset: 0; pointer-events: none; transition: opacity .25s ease; }
+    .wm-fiche svg.wf-lens { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; stroke: #EFE6DA; }
+    .wm-fiche canvas { position: absolute; left: 74vw; top: 30vh; width: calc(var(--R) * 3); height: calc(var(--R) * 2.5); transform: translate(-50%, -50%); }
+    .wf-text { position: absolute; left: calc(74vw - var(--R)); right: 32px; top: calc(30vh + var(--R) + 4vh); }
+    .wf-head { display: flex; align-items: baseline; gap: 20px; }
+    .wf-name { font-size: clamp(56px, 9.4vh, 96px); line-height: .9; color: #FFF6EA; }
+    .wf-state { font-size: 26px; color: #9A90B4; }
+    .wf-cols { display: flex; gap: clamp(24px, 2.6vw, 44px); margin-top: 2.4vh; font-size: clamp(20px, 3vh, 30px); line-height: 1.2; }
     .wf-sec:has(> :last-child:empty) { display: none; }
-    ${VIGNETTE_CSS}
-    @media (prefers-reduced-motion: reduce) { .wf-vign * { animation: none !important; } }
+    .wf-h { color: #9A90B4; margin-bottom: .35em; }
+    .wf-list { margin: 0; padding: 0; list-style: none; white-space: nowrap; }
+    .wf-list li { display: flex; align-items: center; gap: 9px; }
+    .wf-goals li::before { content: ''; width: 7px; height: 7px; box-shadow: 0 0 0 1px #EFE6DA; }
+    .wf-goals li.done { color: #9A90B4; text-decoration: line-through; }
+    .wf-goals li.done::before { background: #EFE6DA; }
+    .wf-list svg { width: 19px; height: 19px; margin-left: -2px; }
   `;
   document.head.appendChild(s);
 }
@@ -141,6 +135,7 @@ const DONE = {
 const _goalDone = (slug, check) => !!check &&
   (check.startsWith('mission:') ? !!getIslandShooterRecord(+check.slice(8))?.won : !!DONE[check]?.(slug));
 
+
 // Globe, étoiles, fil et fiche dans `parent`. reachable(lv) : monde ouvert ; stateOf(lv) : mention en tête
 // de fiche (ici, nouveau) ; la fiche suit le survol, souris ou manette ('gp-focus' de player.js) ; onPick(lv)
 // au clic. clock : la face éclairée suit l'heure du monde (false à l'accueil : midi).
@@ -152,17 +147,33 @@ export function makeConstellation(parent, { reachable, stateOf = () => '', onPic
   stage.className = 'wm-stage';
   const fiche = document.createElement('aside');
   fiche.className = 'wm-fiche';
-  fiche.innerHTML = `<div class="wf-vign" role="img"></div><div class="wf-kind"></div><div class="wf-name"></div>
-    <div class="wf-sec"><div class="wf-h">${T.goals}</div><ul class="wf-goals"></ul></div>
-    <div class="wf-sec"><div class="wf-h">${T.chars}</div><div class="wf-chars"></div></div>
-    <div class="wf-sec"><div class="wf-h">${T.mats}</div><div class="wf-finds"></div></div>`;
+  fiche.innerHTML = `<svg class="wf-lens" aria-hidden="true"><path/></svg><canvas></canvas>
+    <div class="wf-text"><div class="wf-head"><div class="wf-name"></div><div class="wf-state"></div></div>
+      <div class="wf-cols">
+        <div class="wf-sec"><div class="wf-h">${T.goals}</div><ul class="wf-list wf-goals"></ul></div>
+        <div class="wf-sec"><div class="wf-h">${T.chars}</div><ul class="wf-list wf-chars"></ul></div>
+        <div class="wf-sec"><div class="wf-h">${T.mats}</div><ul class="wf-list wf-mats"></ul></div>
+      </div></div>`;
+  const lens = fiche.querySelector('.wf-lens path');
+  // La loupe : un petit cercle sur le lieu, un grand autour du diorama, leurs deux tangentes extérieures.
+  function _lens([x, y, vis]) {
+    const R = Math.min(innerHeight * .24, innerWidth * .15), X = innerWidth * .74, Y = innerHeight * .3, r = 24;
+    let d = `M${X - R} ${Y}a${R} ${R} 0 1 0 ${2 * R} 0a${R} ${R} 0 1 0 ${-2 * R} 0`;
+    if (vis && Math.hypot(X - x, Y - y) > R) {
+      const dx = X - x, dy = Y - y, a = Math.atan2(dy, dx), b = Math.acos((r - R) / Math.hypot(dx, dy));
+      d += `M${x - r} ${y}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0`;
+      for (const t of [a - b, a + b]) d += `M${x + Math.cos(t) * r} ${y + Math.sin(t) * r}L${X + Math.cos(t) * R} ${Y + Math.sin(t) * R}`;
+    }
+    lens.setAttribute('d', d);
+  }
+  const diorama = makeDiorama(fiche.querySelector('canvas'));
   row.append(stage, fiche);
   parent.append(row);
   const stars = WORLDS.map(lv => {
     const b = document.createElement('button');
     b.className = 'wm-star' + (SATELLITES.includes(lv) ? ' antenna' : '');
     b.dataset.lv = lv;
-    b.style.setProperty('--c', WORLD_COLORS[lv]);
+    b.style.setProperty('--c', PIN[lv]);
     b.addEventListener('mouseenter', () => { if (c.focused !== lv) playHoverClick(); focus(lv); });
     b.addEventListener('gp-focus', () => focus(lv));
     b.addEventListener('click', () => onPick(lv));
@@ -179,7 +190,7 @@ export function makeConstellation(parent, { reachable, stateOf = () => '', onPic
         if (!p) continue;
         b.style.transform = `translate(${p[0].toFixed(1)}px, ${p[1].toFixed(1)}px)`;
         b.classList.toggle('hid', !p[2]);
-        b.classList.toggle('night', !b.classList.contains('locked') && globe.isNight(lv));
+        if (lv === c.focused) _lens(p);
       }
     },
   });
@@ -189,20 +200,17 @@ export function makeConstellation(parent, { reachable, stateOf = () => '', onPic
     c.focused = lv;
     for (const b of stars) b.classList.toggle('on', +b.dataset.lv === lv);
     const slug = _slug(lv), f = { goals: [], chars: [], mats: [], ...T.fiche[slug] }, state = stateOf(lv);
-    fiche.style.setProperty('--c', WORLD_COLORS[lv]);
-    const v = fiche.querySelector('.wf-vign');
-    v.innerHTML = VIGNETTES[slug]?.() ?? '';
-    v.setAttribute('aria-label', _name(lv));
-    fiche.querySelector('.wf-kind').textContent = (SATELLITES.includes(lv) ? T.inOrbit : T.onPlanet) + (state ? ` · ${state}` : '');
+    diorama.show(slug);
+    fiche.querySelector('.wf-state').textContent = state;
     fiche.querySelector('.wf-name').textContent = _name(lv);
-    fiche.querySelector('.wf-goals').innerHTML = f.goals.map(([ic, l, check]) => {
+    fiche.querySelector('.wf-goals').innerHTML = f.goals.map(([, l, check]) => {
       const done = _goalDone(slug, check);
-      return `<li class="wf-goal${done ? ' done' : ''}">${actIcon(ic)}<span>${l}</span>${done ? '<i>✓</i>' : ''}</li>`;
+      return `<li${done ? ' class="done"' : ''}>${l}</li>`;
     }).join('');
     const met = f.chars.filter(([who]) => isSonarCollected(`met:${lv}:${who}`));
-    fiche.querySelector('.wf-chars').innerHTML = met.map(([, l]) => `<span class="wf-find">${l}</span>`).join('');
-    fiche.querySelector('.wf-finds').innerHTML =
-      f.mats.map(id => `<span class="wf-find">${materialIcon(MATERIALS.find(m => m.id === id))}${I.materials[id].name}</span>`).join('');
+    fiche.querySelector('.wf-chars').innerHTML = met.map(([, l]) => `<li>${l}</li>`).join('');
+    fiche.querySelector('.wf-mats').innerHTML =
+      f.mats.map(id => `<li>${materialIcon(MATERIALS.find(m => m.id === id))}${I.materials[id].name}</li>`).join('');
   }
 
   const c = {
@@ -280,6 +288,8 @@ export function startStarSky(c) {
     const W = c.width, H = c.height, t = isLite() ? 0 : now / 1000;
     for (const p of planets) {
       const a = p.a0 + t * p.w, px = W / 2 + Math.cos(a) * W * .46 * p.k, py = H / 2 + Math.sin(a) * H * .42 * p.k;
+      // Effacées derrière le texte de la fiche.
+      if (px > W * .54 && py > H * .58) continue;
       x.globalAlpha = .6;
       const g = x.createRadialGradient(px - p.size * .35, py - p.size * .35, 0, px, py, p.size);
       g.addColorStop(0, '#fff'); g.addColorStop(.35, p.col); g.addColorStop(1, '#0A0A1E');

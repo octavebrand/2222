@@ -95,7 +95,7 @@ scene.add(sunHalo);
 export const starsMat = new THREE.PointsMaterial({
   color: 0xFFFFFF, size: .55, transparent: true, opacity: 0, sizeAttenuation: true
 });
-let _starsMesh;
+export let starsMesh;
 {
   const pos = new Float32Array(1800 * 3);
   for (let i = 0; i < 1800; i++) {
@@ -106,8 +106,8 @@ let _starsMesh;
   }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  _starsMesh = new THREE.Points(geo, starsMat);
-  scene.add(_starsMesh);
+  starsMesh = new THREE.Points(geo, starsMat);
+  scene.add(starsMesh);
 }
 
 // ── CLOUDS ────────────────────────────────────────────────────────────────────
@@ -171,7 +171,7 @@ export function updateDayNight(dt) {
   // le joueur est en bord de niveau et que l'extrémité opposée de la sphère
   // (r=210) dépasse 250 u de la caméra.
   skyMesh.position.copy(camera.position);
-  _starsMesh.position.copy(camera.position);
+  starsMesh.position.copy(camera.position);
 
   dayTime = _lockedTime !== null ? _lockedTime : (dayTime + dt) % CYCLE;
   const phase = dayTime / CYCLE;
