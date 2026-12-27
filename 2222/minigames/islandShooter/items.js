@@ -23,8 +23,8 @@ import { scene, camera } from '../../world.js';
 import { setCombatMods, fireAt, addShield, grantShields } from '../railshooter/combat.js';
 import { flashJudge } from '../railshooter/lockon.js';
 import { burst } from '../railshooter/shots.js';
-import { playTone } from '../../audio/sfx.js';
-import { setMoveMods } from '../../player.js';
+import { playTone, playNoise } from '../../audio/sfx.js';
+import { setMoveMods, getPlayer, addCameraShake } from '../../player.js';
 import { makeLookGroup } from './units.js';
 import { itemIcon } from './hud.js';
 import { resolvePosition } from '../../collision.js';
@@ -43,10 +43,10 @@ import { isItemUnlocked } from './capsules.js';
 export const ITEMS = {
   lava:      { w: 1, col: 0xFF5522, icon: 'mask',    mods: { dmg: 1 } },
   // wip : effet retiré, plus offert en attendant le nouveau (_allowed). 23/12 : la vitesse de verrouillage ne pèse rien à
-  // côté du rechargement ; ses objets entiers (faucon, chouette, requin-marteau) attendent un autre effet, les autres ont
-  // pris des verrous, des dégâts ou du rechargement à proportion.
-  hawk:      { w: 1, col: 0x7FE3E0, icon: 'eye',     wip: true },
-  owl:       { w: 3, col: 0xC9B27A, icon: 'eye',     wip: true },
+  // côté du rechargement ; ses objets entiers (faucon, chouette, requin-marteau) sont devenus des objets de rechargement
+  // (« 7 objets, c'est peu, c'est important cette stat »), les autres ont pris des verrous, des dégâts ou du rechargement.
+  hawk:      { w: 1, col: 0x7FE3E0, icon: 'eye',     mods: { reload: 0.75, radius: 1.5 } },
+  owl:       { w: 3, col: 0xC9B27A, icon: 'eye',     mods: { reload: 0.85 } },
   teeth:     { w: 1, col: 0xF2EEDD, icon: 'teeth',   mods: { extra: 2 } },
   // Gerbe de sable : plus à 5 % (inutile) — une petite éclaboussure fiable à chaque impact (18/10).
   splash:    { w: 3, col: 0xE8D29A, icon: 'gem',     mods: { splash: 3, splashP: 1, splashMul: 0.5 } },
@@ -127,7 +127,7 @@ export const ITEMS = {
   hermit:      { w: 2,   col: 0xF2C98A, icon: 'spiral',  fx: { hermit: true } },
   bigfish:     { w: 2,   col: 0x3D8BFF, icon: 'orb',     fx: { fish: true } },
   trident:     { w: 1,   col: 0xFFC23A, icon: 'arrow',   mods: { extra: 2, reload: 0.75 } },
-  hammerhead:  { w: 1,   col: 0x7F95A8, icon: 'teeth',   wip: true },
+  hammerhead:  { w: 1,   col: 0x7F95A8, icon: 'teeth',   fx: { hammer: true } },
   albatross:   { w: 3,   col: 0xF4F6FA, icon: 'feather', mods: { reload: 0.85 }, move: { speed: 1.15 } },
   spyglass:    { w: 3,   col: 0xD9A441, icon: 'scope',   mods: { reload: 0.75, dmg: -0.1 } },
   hummingbird: { w: 3,   col: 0x2ED48A, icon: 'feather', mods: { extra: 1, shieldMax: 1 }, move: { speed: 1.1 }, shieldNow: 1 },
@@ -139,10 +139,12 @@ export const ITEMS = {
   tortoise:    { w: 2,   col: 0x3E8E4A, icon: 'shield',  mods: { shieldMax: 1 }, hp: 1, shieldNow: 1 },
   buoy:        { w: 2,   col: 0xE83A3A, icon: 'shield' },                              // _watchHp : au dernier cœur
   compass:     { w: 3,   col: 0xD9A441, icon: 'eye',     fx: { compass: true } },
-  piggy:       { w: 3,   col: 0xFF6FA8, icon: 'gem',     dataMul: 1.25 },              // index.js, bilan
+  // Tirelire (data +25 %) et Filet de pêche (butin ×2) ne changeaient rien au combat : remplacés le 23/12 par deux idées
+  // de la board des objets, sous les mêmes ids (saves, machine à capsules, costumes).
+  piggy:       { w: 3,   col: 0xFF6FA8, icon: 'arrow',   fx: { cover: true } },
   jelly:       { w: 2,   col: 0xFF8AD0, icon: 'drop',    fx: { jelly: true } },        // index.js, marche des ennemis
   turtleEgg:   { w: 2,   col: 0xF4EEDC, icon: 'pearl' },                               // waveCleared : éclot à 3 vagues
-  net:         { w: 2,   col: 0xD8C090, icon: 'gem',     lootMul: 2 },                 // loot.js
+  net:         { w: 2,   col: 0xD8C090, icon: 'gem',     mods: { emptyCut: 0.25 } }, // combat.js : verrous laissés vides
   fireflies:   { w: 1,   col: 0xEFFF7A, icon: 'orb',     fx: { fireflies: true } },
   sonar:       { w: 1,   col: 0x5CFFB0, icon: 'spiral',  fx: { sonar: true } },
   crabCrown:   { w: 0.5, col: 0xFFC23A, icon: 'gem',     mods: { extra: 3, reload: 0.75 } },
@@ -176,7 +178,7 @@ export const VIALS = {
 // Mêmes champs que les objets ; buddyRate accélère le Petit totem.
 export const SYNERGIES = {
   sandChain: { needs: ['chain', 'splash'],     col: 0xE8D29A, mods: { chainP: 0.25, splashMul: 0.25 } },
-  predator:  { needs: ['hawk', 'owl'],         col: 0x7FE3E0 },   // effet retiré avec faucon et chouette (wip)
+  predator:  { needs: ['hawk', 'owl'],         col: 0x7FE3E0, mods: { reload: 0.8 } },
   twinMasks: { needs: ['lava', 'glass'],       col: 0xFF5522, mods: { dmg: 1 } },
   hungry:    { needs: ['buddy', 'teeth'],      col: 0xFF6FA8, buddyRate: 0.5 },
   resonance: { needs: ['overdrive', 'pearl'],  col: 0xFFE14D, mods: { superMul: 1.5 } },
@@ -273,7 +275,7 @@ export function offerSpots() { return _socles; }
 function _apply() {
   // Missiles un peu plus rapides et plus gros que dans le runner (retour du 17/10) ;
   // des objets pourront jouer dessus (mSpeed / mSize se multiplient).
-  const m = { dmg: 1, mul: 1, splash: 0, splashP: 0, splashMul: 0, chainP: 0, step: 1, radius: 1, extra: 0, reload: 1,
+  const m = { dmg: 1, mul: 1, splash: 0, splashP: 0, splashMul: 0, chainP: 0, step: 1, radius: 1, extra: 0, reload: 1, emptyCut: 0,
               solo: false, charge: false, pair: false, laser: false, lob: false, tint: 0xFFFFFF,
               superMul: 1, shieldMax: 1, chainMax: 4, keepChain: false, mSpeed: 1.35, mSize: 1.35 };
   const mv = { speed: 1, invert: false, slip: false };
@@ -302,6 +304,7 @@ function _apply() {
       if (a.radius) m.radius *= a.radius;
       if (a.extra) m.extra += a.extra;
       if (a.reload) m.reload *= a.reload;
+      if (a.emptyCut) m.emptyCut += a.emptyCut;
       if (a.superMul) m.superMul *= a.superMul;
       if (a.shieldMax) m.shieldMax += a.shieldMax;
       if (a.chainMax) m.chainMax += a.chainMax;
@@ -322,7 +325,6 @@ function _apply() {
   const hp = G.hp?.();
   if (hp && _owned.includes('starfish')) m.extra += hp.max - Math.max(0, hp.hp);
   if (hp && _owned.includes('radar') && hp.hp >= hp.max) m.reload *= RADAR_FULL / ITEMS.radar.mods.reload;
-  G.lootMul = _owned.includes('net') ? ITEMS.net.lootMul : 1;
   setCombatMods(m);
   setMoveMods(mv);
   setEffects(fx, _apply);
@@ -553,12 +555,17 @@ function _take(id, kind = 'normal') {
   for (let k = 0; k < (def.shieldNow ?? 0); k++) addShield();
   // Palier d'ensemble atteint : son bandeau suit celui de la pièce.
   const step = _setSteps().find(k => !hadSteps.includes(k));
-  if (step) setTimeout(() => { if (_vialParts) _showBanner(`${T.setKicker} · ${T.sets[step].name}`, T.sets[step].desc, _hex(SETS[step.slice(0, -1)].col)); }, 2200);
+  if (step) {
+    const sid = step.slice(0, -1);
+    setTimeout(() => { if (_vialParts) _fusionFx(T.setKicker, T.sets[step].name, T.sets[step].desc, _hex(SETS[sid].col),
+      _owned.filter(o => ITEMS[o]?.set === sid)); }, FUSION_DELAY);
+  }
   // Synergie découverte : son bandeau suit celui de l'objet.
   const fresh = _synergies().find(sid => !had.includes(sid));
   if (fresh) {
     for (let k = 0; k < (SYNERGIES[fresh].shieldNow ?? 0); k++) addShield();
-    setTimeout(() => { if (_vialParts) _showBanner(`${T.synergyKicker} · ${T.synergies[fresh].name}`, T.synergies[fresh].desc, _hex(SYNERGIES[fresh].col)); }, 2200);
+    setTimeout(() => { if (_vialParts) _fusionFx(T.synergyKicker, T.synergies[fresh].name, T.synergies[fresh].desc, _hex(SYNERGIES[fresh].col),
+      SYNERGIES[fresh].needs); }, FUSION_DELAY);
   }
   if (def.buddy) _ensureBuddy();
   _showBanner(T.items[id].name, T.items[id].desc, _hex(def.col));
@@ -679,6 +686,59 @@ function _showBanner(name, desc, col) {
 
 const _hex = c => '#' + c.toString(16).padStart(6, '0');
 
+// Synergie ou palier d'ensemble (23/12, « il faut un feedback visuel fort ») : les icônes des objets en jeu arrivent des
+// bords et se fondent au centre dans un éclair à la couleur de la synergie, le jeu se fige un instant, une onde part de
+// la sonde, un accord monte ; puis le nom, en grand, au-dessus du bandeau de l'objet. Avant : le même bandeau que l'objet.
+const FUSION_DELAY = 900, FUSION_MS = 3400;
+let _fusion = null;
+function _fusionStyle() {
+  if (document.getElementById('is-fusion-style')) return;
+  const st = document.createElement('style');
+  st.id = 'is-fusion-style';
+  st.textContent = `
+    .is-fusion { position:fixed; inset:0; z-index:58; pointer-events:none; font-family:monospace; color:var(--c); }
+    .is-fusion .fu-flash { position:absolute; inset:0; opacity:0; background:radial-gradient(circle at 50% 40%, var(--c) 0%, transparent 60%);
+      animation:fu-flash 1.1s .55s ease-out forwards; }
+    @keyframes fu-flash { 0% { opacity:0; } 12% { opacity:.75; } 100% { opacity:0; } }
+    .is-fusion .fu-ic { position:absolute; left:50%; top:40%; width:72px; height:72px; margin:-36px 0 0 -36px; border-radius:18px;
+      display:grid; place-items:center; background:rgba(14,10,28,.85); border:2px solid var(--c); box-shadow:0 0 20px var(--c);
+      transform:translateX(var(--from)); animation:fu-ic .65s cubic-bezier(.6,0,.9,.4) forwards; }
+    @keyframes fu-ic { 0% { transform:translateX(var(--from)) scale(.6); opacity:0; } 25% { opacity:1; transform:translateX(var(--from)) scale(1); }
+      85% { transform:translateX(0) scale(1.15); opacity:1; } 100% { transform:translateX(0) scale(1.8); opacity:0; } }
+    .is-fusion .fu-text { position:absolute; left:50%; top:40%; transform:translate(-50%,-50%); text-align:center; width:min(720px,90vw);
+      opacity:0; animation:fu-text ${FUSION_MS / 1000 - 0.6}s .6s ease-out forwards; text-shadow:0 0 24px var(--c), 0 2px 6px #000; }
+    @keyframes fu-text { 0% { opacity:0; transform:translate(-50%,-50%) scale(1.6); } 12% { opacity:1; transform:translate(-50%,-50%) scale(1); }
+      82% { opacity:1; } 100% { opacity:0; } }
+    .is-fusion .fu-k { font-size:13px; letter-spacing:.6em; padding-left:.6em; opacity:.85; }
+    .is-fusion .fu-n { font-size:40px; letter-spacing:.1em; padding-left:.1em; margin-top:6px; }
+    .is-fusion .fu-d { font-size:14px; letter-spacing:.12em; margin-top:10px; color:#FFF; }
+  `;
+  document.head.appendChild(st);
+}
+function _fusionFx(kicker, name, desc, col, ids) {
+  _fusionStyle();
+  _fusion?.remove();
+  const el = _fusion = document.createElement('div');
+  el.className = 'is-fusion';
+  el.style.setProperty('--c', col);
+  el.innerHTML = '<div class="fu-flash"></div>'
+    + ids.map((id, i) => `<div class="fu-ic" style="--from:${(i - (ids.length - 1) / 2) * 200}px">${itemIcon(ITEMS[id].icon, _hex(ITEMS[id].col), 40)}</div>`).join('')
+    + `<div class="fu-text"><div class="fu-k">${kicker}</div><div class="fu-n">${name}</div><div class="fu-d">${desc}</div></div>`;
+  document.body.appendChild(el);
+  setTimeout(() => { if (_fusion === el) { el.remove(); _fusion = null; } }, FUSION_MS);
+  // Au moment où les icônes se touchent.
+  setTimeout(() => {
+    if (!el.isConnected) return;
+    const p = getPlayer().position, c = parseInt(col.slice(1), 16);
+    G.hitstop?.(0.3);
+    G.ring?.(p.x, p.z, c, 34, 34, null, true);
+    burst(p, c, 60, 18);
+    addCameraShake(0.5);
+    playNoise(500, { dur: 0.5, vol: 0.14, to: 120, q: 0.8 });
+    [0, 4, 7, 12].forEach((k, i) => setTimeout(() => playTone(330 * Math.pow(2, k / 12), { dur: 0.7, vol: 0.09, type: 'triangle' }), i * 70));
+  }, 550);
+}
+
 // ── BOUCLE ───────────────────────────────────────────────────────────────────
 export function updateItems(dt, p, targets) {
   _watchHp();
@@ -748,12 +808,12 @@ export function disposeItems() {
   for (const m of _vialParts ?? []) { m.geometry.dispose(); m.material.dispose(); scene.remove(m); }
   _vialParts = null;
   _vialLabels?.remove(); _vialLabels = null;
+  _fusion?.remove(); _fusion = null;
   _evo = 0;
   _vials.length = 0;
   _banner?.remove(); _banner = null; _bannerT = 0;
   _owned = []; _temps = [];
   _spent.clear(); _hpSeen = null; _eggWaves = 0;
-  G.lootMul = 1;
   disposeEffects();
   setMoveMods({});
 }

@@ -12,10 +12,21 @@ export const DIALOGUES = {
   deesse: ['O ancienne gloire, si lointaine aujourd\'hui.'], // makeGoddess — forest
 };
 
+// ── VISITE GUIDÉE (cinematics/tour.js) — revue depuis le menu Tab ; ses arrêts servent aussi un à un au fil de
+// la forêt (stèle, sonde, Directeur : cadre « Nouveau »). PLACEHOLDER, 27/12.
+export const VISITE = {
+  stele:     { name: 'La stèle',              line: 'Un caillou qui se souvient. Lis-la (E) : elle te montre ce qu\'il y avait ici avant.' },
+  directeur: { name: 'Le Directeur de course', line: 'Les courses en rail, c\'est lui. Parle-lui, prends un circuit, fonce.' },
+  dock:      { name: 'Le dock',               line: 'La borne du coin : change la musique, ou carrément le paysage, contre un peu de data.' },
+  sphere:    { name: 'La Sphère rouge',       line: 'Une autre sonde, plus vieille que toi. Elle tourne en rond, mais elle a des trucs à raconter.' },
+  sonde:     { name: 'Toi',                   line: 'Ton sonar repère les indices cachés dans les clairières. Trouve-les tous : la zone est finie, le voyage continue.' },
+};
+
 // ── MONOLOGUES — voix off (triggerMonologue)
 export const MONOLOGUES = {
-  l1_arrival: 'Initialisation complète. Début du protocole de collecte.',
-  l1_goddess: 'Entité locale observée. Comportement non-hostile. Donnée enregistrée.',
+  l1_arrival: 'Initialisation complète.',
+  l1_protocole: 'Début du protocole de collecte.', // fil de la forêt : après le regard sur la sonde — PLACEHOLDER
+  l1_goddess: '',
   // Flash du passé au monolithe (cinematics/monolithFlashback.js) — PLACEHOLDER
   l1_archive_debut: 'Archive. Lecture forcée',
   l1_archive_fin:   '',
@@ -26,7 +37,7 @@ export const SONAR = {
   fixed: [
     'Structure végétale dense. Formes végétales récurrentes. Répertoriées.',
     'Prélevement de sol effectué, analyse en cours.',
-    'Aucune radioactivité anormale détectée.',
+    'Aucune radioactivité détectée.',
     'Atmosphère dans le cadre des normes. Aucune pollution détectée.',
   ],
   nodes: [
@@ -35,7 +46,7 @@ export const SONAR = {
     'Prélevement effectué.',
     'Prélevement effectué.',
   ],
-  completion: 'Analyse de sol effectuée, aucun polluant détecté, zone 13 terminée.',
+  completion: 'Analyse de sol effectuée, aucun polluant détecté, zone 13 terminée. Passons à la zone suivante.',
 };
 
 // ── VESTIGES — stèle (makeMonolith)
@@ -44,7 +55,10 @@ export const VESTIGES = {
 };
 
 // ── SPHÈRE ROUGE — sa réplique ici (1re rencontre ; cf. interception, cinematics/)
-export const SPHERE_ROUGE = ['Ah, tu es une sonde toi aussi. Données collectées, bla bla bla.'];
+export const SPHERE_ROUGE = [
+  'Ah, tu es une sonde toi aussi. Données collectées, bla bla bla.',
+  'Moi je suis la v1, on m\'a envoyé là sans même avoir vérifié mon oreille interne. J\'ai tourné en rond pendant 6 mois en attendant une mise a jour.',
+];
 
 // ── TUTO DU PROLOGUE — consignes en bas d'écran (tutorial.js) ────────────────
 // Une consigne à la fois, validée quand le joueur fait l'action. `k` = noms des
@@ -56,7 +70,8 @@ export const TUTORIAL = {
   multi:  (k, n) => `${k.jump} encore en l'air : autant que tu peux`,
   glide:  k => `Maintiens ${k.jump} en retombant pour planer`,
   sprint: k => `Maintiens ${k.sprint} pour aller plus vite`,
-  sonar:  k => `${k.sonar} pour lancer le sonar et repérer les indices`,
+  sonar:  k => `${k.sonar} pour lancer le sonar et repérer les indices`, // après le flash de la stèle (fil de la forêt)
+  read:   k => `${k.talk} pour lire`,                                     // près de la stèle, tant qu'elle n'est pas lue
   talk:   k => `${k.talk} près de quelqu'un/quelque chose pour intéragir`,
   keys: { jump: 'Espace', sprint: 'Maj' }, // move/sonar/talk : lus sur la disposition du clavier
   pad:  { move: 'Stick gauche', jump: 'Croix', sprint: 'Carré', sonar: 'Triangle', talk: 'Rond' },

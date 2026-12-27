@@ -14,24 +14,20 @@ import { audioManager } from '../audio/AudioManager.js';
 import { makeDirector } from '../director.js';
 import { makeJukebox } from '../jukebox.js';
 import { makeMecano } from '../mecano.js';
-import { getPlayer, setPlayerFrozen } from '../player.js';
+import { getPlayer, setPlayerFrozen, snapCamera } from '../player.js';
 import { MONOLOGUES, RELEVE, VESTIGES } from '../dialogues.js';
 import { queueIslandMonolith } from '../cinematics/monolithIsland.js';
 import { isCinematicQueued } from '../cinematics/index.js';
 import { unlockLevel } from '../idle.js';
 import { announceTravel } from '../worldMap.js';
-import { currentLevel } from '../levelManager.js';
+import { currentLevel, isLevelLoading } from '../levelManager.js';
 import { save } from '../saveManager.js';
 import { initPhotoZone, disposePhotoZone, inFrame } from '../minigames/photo.js';
-import { startIslandShooter, disposeIslandShooter, setPendingMission } from '../minigames/islandShooter/index.js';
-import { MISSIONS } from '../minigames/islandShooter/missions.js';
-import { playAbduction } from '../minigames/islandShooter/abduction.js';
-import { playTimeTravel } from '../minigames/islandShooter/timeTravel.js';
-import { playCartridge } from '../minigames/islandShooter/cartridge.js';
+import { startIslandShooter, disposeIslandShooter, takePendingMission, hasPendingMission } from '../minigames/islandShooter/index.js';
 import { playDecrochage, playRetour, disposeHelmetLaunch } from '../minigames/islandShooter/helmetLaunch.js';
 import { LV, storyNext } from '../levelIds.js';
 import { makeRadio, disposeRadio } from '../minigames/islandShooter/radio.js';
-import { makeCapsuleMachine, disposeCapsuleMachine } from '../minigames/islandShooter/capsules.js';
+import { returnToPlateau } from './plateau.js';
 
 // Le cycle jour/nuit continue de tourner normalement (pas de lockDayTime) —
 // animateIsland() se contente de doper la lumière quand la phase courante
@@ -200,7 +196,7 @@ let _steleNPC         = null; // stèle de la plage : son flash du passé (cinem
 let _site             = null; // { x, z, hdg } où le flash pose le parc à containers
 let _siteZones        = [];
 let _radio            = null;
-let _machine          = null;
+let _program          = false;   // un programme du plateau (Totems, Grand large) attend d'être lancé ici
 let _pastNow          = false;
 const _pastCols       = {};
 
@@ -414,7 +410,7 @@ function _setPast(on) {
   _treeObjects.forEach((o, i) => { o.visible = !on || i % 14 === 0; });
   for (const m of [..._coralMeshes, ..._anemoneMeshes, ..._medusas, ..._spiralPlants, _seaweedResult?.mesh, _seagrassResult?.mesh,
                    _bubblesResult?.mesh, _planktonResult?.points, _fishResult?.bodyMesh, _fishResult?.tailMesh, _moonMesh,
-                   _radio?.mesh, _machine?.g]) if (m) m.visible = !on;
+                   _radio?.mesh]) if (m) m.visible = !on;
   if (_waterMesh) {
     const wc = _waterMesh.geometry.attributes.color, wp = _waterMesh.geometry.attributes.position;
     _pastCols.water ??= wc.array.slice();
@@ -452,7 +448,8 @@ function _setPast(on) {
 }
 
 export function load(_scene) {
-  triggerMonologue(MONOLOGUES.l9_ile, 'l9_ile');
+  // Venue pour un programme du plateau, la sonde ne découvre pas l'île : son monologue attend la vraie visite.
+  if (!hasPendingMission()) triggerMonologue(MONOLOGUES.l9_ile, 'l9_ile');
   setSunAzimuthOffset(SUN_AZ_OFFSET);
   _baseFov = camera.fov;
 
@@ -587,12 +584,7 @@ export function load(_scene) {
 
   // Radio du mode de tir : près du rivage sud (retour du 17/10), dans l'axe de la vue de
   // départ (spawnFacing). Elle est masquée le temps d'une partie, comme le Directeur de course
-  // (on le confondait avec les droïdes).
-  // Machine à capsules : place et cap choisis en jeu par l'utilisateur (29/10), près de la radio.
-  // Posée avant le tirage de la radio (sans graine sur l'île), sinon la radio pouvait tomber dessus.
-  const CAPS_X = -4.7, CAPS_Z = 83.2, CAPS_YAW = 2.33;
-  const machine = _machine = makeCapsuleMachine(CAPS_X, CAPS_Z, H9(CAPS_X, CAPS_Z) - 0.05, CAPS_YAW);
-  occupiedPositions.push({ x: CAPS_X, z: CAPS_Z });
+  // (on le confondait avec les droïdes). La machine à capsules, qui était à côté, est au plateau télé.
   let rx = 0, rz = 88;
   for (let i = 0; i < 40; i++) {
     const x = rr(-8, 8), z = rr(84, 91), h = H9(x, z);
@@ -600,19 +592,38 @@ export function load(_scene) {
   }
   _initReleve();
 
-  // Mission de l'arène : la soucoupe enlève le joueur, puis on charge l'arène (levels/arena.js),
-  // qui lance la mission et nous ramène ici au bilan.
-  // Missions hors de l'île : la cinématique (soucoupe, voyage dans le temps, cartouche) charge leur niveau.
-  // Missions sur l'île : le Scaphandre dévisse son casque, qui part au combat ; il revient se visser
-  // au bilan (helmetLaunch.js). Avec la sonde v1, rien ne change.
-  const radio = _radio = makeRadio(rx, rz, H9, (mission, onClose) => {
-    const level = MISSIONS[mission].level;
-    if (level === 'arena') playAbduction(() => { setPendingMission(mission); window._loadLevel(LV.ARENA); });
-    else if (level === 'glacier') playTimeTravel(() => { setPendingMission(mission); window._loadLevel(LV.GLACIER); });
-    else if (level === 'dungeon') playCartridge(() => { setPendingMission(mission); window._loadLevel(LV.DUNGEON); });
-    else playDecrochage(() => startIslandShooter({ heightFn: H9, waterY: WATER_LEVEL, mission, onClose: () => playRetour(onClose, [radio.mesh]),
-      hide: [_director?.npc.mesh, radio.mesh, machine.g] }), radio.mesh.position, [radio.mesh]);
-  });
+  // La radio ne lance plus que Marée haute (PLATEAU.md) ; les autres missions sont les programmes du plateau télé.
+  // Le Scaphandre dévisse son casque, qui part au combat ; il revient se visser au bilan (helmetLaunch.js).
+  // Avec la sonde v1, rien ne change.
+  _radio = makeRadio(rx, rz, H9, (mission, onClose) => _playHere(mission, onClose));
+  _program = true;
+}
+
+function _playHere(mission, onClose) {
+  const radio = _radio;
+  playDecrochage(() => startIslandShooter({ heightFn: H9, waterY: WATER_LEVEL, mission, onClose: () => playRetour(onClose, [radio.mesh]),
+    hide: [_director?.npc.mesh, radio.mesh] }), radio.mesh.position, [radio.mesh]);
+}
+
+// main.js, chaque image sur l'île. Les Totems et Le grand large, lancés depuis le plateau, se jouent sur le
+// terrain de l'île (son décor de programme) : on pose la sonde devant la radio, comme pour Marée haute, et le
+// bilan ramène au plateau.
+// Posée devant la radio dès la première image (encore sous l'écran de chargement), la mission part une fois le
+// chargement fini.
+let _programMission = null;
+export function updateIslandProgram() {
+  if (!_program) return;
+  if (_programMission == null) {
+    _programMission = takePendingMission();
+    if (_programMission == null || !_radio) { _program = false; _programMission = null; return; }
+    const p = _radio.mesh.position, x = p.x, z = p.z - 5;
+    getPlayer().position.set(x, H9(x, z), z);
+    snapCamera(Math.PI);
+  }
+  if (isLevelLoading()) return;
+  const mission = _programMission;
+  _program = false; _programMission = null;
+  _playHere(mission, () => returnToPlateau());
 }
 
 // ── RELEVÉ D'ISLAND — sujets uniques ──────────────────────────────────────────
@@ -731,7 +742,7 @@ export function unload(_scene) {
   if (_pastNow) _setPast(false);
   removeVestige(_steleNPC); _steleNPC = null;
   _siteZones.forEach(u => u()); _siteZones = []; _site = null;
-  _radio = _machine = null;
+  _radio = null; _program = false; _programMission = null;
   for (const k of Object.keys(_pastCols)) delete _pastCols[k];
   disposePhotoZone();
   for (const o of [_ray?.g, _plant?.g]) {
@@ -744,7 +755,6 @@ export function unload(_scene) {
   disposeIslandShooter();
   disposeHelmetLaunch();
   disposeRadio();
-  disposeCapsuleMachine();
   setSunAzimuthOffset(0);
 
   if (_origTerrainMat) {

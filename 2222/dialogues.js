@@ -56,12 +56,16 @@ for (const lv of [LV.RUNNER, LV.CAVE, LV.ANTENNA, LV.RESTAURANT]) SPHERE_ROUGE_L
 // ── RELEVÉS PHOTO — island et mountains (minigames/photo.js) ─────────────────
 export const RELEVE = { ...mountains.RELEVE, ...island.RELEVE, ui: common.RELEVE_UI };
 
+export const RABATTEUR = ocean.RABATTEUR;
+// Visites guidées (cinematics/tour.js) : forest et ocean ici, le plateau dans PLATEAU.visite.
+export const VISITE = { forest: forest.VISITE, ocean: ocean.VISITE, ui: common.VISITE_UI };
 export const TUTORIAL = { ...forest.TUTORIAL, ...mountains.TUTORIAL };
 export const MISC     = { ...common.MISC, ...city.MISC };
 
-export { TRAVEL, RACE_LOBBY, RAIL, INVENTORY, MECANO, LOOKS, WALKMAN, LOADING } from './dialogues/common.js';
+export { TRAVEL, RACE_LOBBY, RAIL, INVENTORY, MECANO, LOOKS, WALKMAN, LOADING, CREATOR } from './dialogues/common.js';
 export { GARDEN } from './dialogues/ocean.js';
 export { CAPSULES } from './dialogues/island.js';
+export { PLATEAU } from './dialogues/plateau.js';
 // Mode de tir : textes de l'île, plus Pluie infinie (mission 7), propre à la montagne.
 export const ISLAND_SHOOTER = { ...island.ISLAND_SHOOTER, missions: { ...island.ISLAND_SHOOTER.missions, 7: mountains.STATION.mission } };
 export const STATION = mountains.STATION;

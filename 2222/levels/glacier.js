@@ -1,5 +1,5 @@
 // La montagne enneigée de « L'ère glaciaire » (mission 4 du mode de tir) : on y arrive par
-// le voyage dans le temps depuis la radio de l'île (minigames/islandShooter/timeTravel.js),
+// le voyage dans le temps depuis le plateau télé (minigames/islandShooter/timeTravel.js),
 // et on en repart de la même façon une fois le bilan refermé. Pas d'accès par portail.
 //
 // Un cirque glaciaire : une cuvette enneigée cernée de crêtes, de sapins et de sommets. Le
@@ -27,7 +27,7 @@ import { startSnow, setSnow, updateSnow, stopSnow } from '../snow.js';
 import { LV } from '../levelIds.js';
 import { startIslandShooter, isIslandShooterActive, takePendingMission, disposeIslandShooter } from '../minigames/islandShooter/index.js';
 import { playTimeTravel } from '../minigames/islandShooter/timeTravel.js';
-import { returnToRadio } from '../minigames/islandShooter/radio.js';
+import { returnToPlateau } from './plateau.js';
 import { G } from '../minigames/islandShooter/state.js';
 import { sfxIceCrack, sfxIceBreak } from '../minigames/islandShooter/sounds.js';
 
@@ -488,9 +488,9 @@ export function updateGlacier(dt) {
   if (mission != null) {
     startIslandShooter({ heightFn, waterY: -50, mission, away: true, bound: R - 2, floor: setWeather, impact: _impact, rocks: _rocks, brightGround: true,
       surface: _surface, hole: _isHole, extraTargets: _weakTargets,
-      onClose: () => playTimeTravel(() => returnToRadio(), { back: true }) });
+      onClose: () => playTimeTravel(() => returnToPlateau(), { back: true }) });
   } else if (!isIslandShooterActive()) {
-    // Arrivé ici sans mission (sauvegarde, touches de debug) : retour sur l'île.
-    window._loadLevel(LV.ISLAND);
+    // Arrivé ici sans mission (sauvegarde, touches de debug) : retour au plateau.
+    window._loadLevel(LV.PLATEAU);
   }
 }

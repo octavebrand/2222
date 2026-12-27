@@ -543,7 +543,7 @@ export function setFragmentsSave(data) {
 // dégradé d'origine, une couleur force un ciel plat (Matrice, noir).
 // fragments : Fragments gagnés pour 1, 2 et 3 étoiles dans cette zone.
 export const ZONES = [
-  { name: 'Antenne', maxRank: 4,        fragments: [1, 2, 3], seam: 0x55CCEE, ground: 0x2E3A58, rgb: '170,238,255',
+  { name: 'Antenne', maxRank: 4,        fragments: [1, 2, 3], seam: 0x55CCEE, ground: 0x7E76A8, rgb: '170,238,255',
     stars: 0xCCDDFF, sky: null,      planets: true,  blackHole: false, vortex: false, antennaWire: false },
   { name: 'Matrice', maxRank: 8,        fragments: [1, 3, 5], seam: 0x33FF77, ground: 0x000000, rgb: '110,255,140',
     stars: 0x33FF66, sky: 0x000000, planets: false, blackHole: false, vortex: false, antennaWire: true  },

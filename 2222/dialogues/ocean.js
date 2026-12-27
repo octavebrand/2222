@@ -16,6 +16,34 @@ export const DIALOGUES = {
   ],
 };
 
+// ── LE RABATTEUR — droïde du public du plateau télé venu faire de la réclame (PLATEAU.md, chantier 5), près de l'arrivée (rabatteur.js)
+// PLACEHOLDER — premier jet du 27/12.
+export const RABATTEUR = {
+  name:  'Droïde du public',
+  call:  'Eh ! Toi !',                          // bulle au-dessus de lui tant qu'on ne lui a pas parlé
+  sign:  ['PRIME ARENA', 'LE PLATEAU · EN ORBITE'], // sa pancarte
+  // Une réplique par fois qu'on lui parle, dans l'ordre.
+  lines: [
+    'Eh ! Il faut que tu essaies les combats du plateau télé ! C\'est là-haut, en orbite : ouvre ta carte du voyage, tu ne peux pas rater la télé.',
+    'Des donjons, des soucoupes, des mammouths… Et du butin pour ton mécano ! Le présentateur t\'attend, il adore les nouvelles têtes.',
+    'Moi ? Je suis du public. J\'applaudis très fort. C\'est un métier.',
+  ],
+  // Une fois venu au plateau.
+  after: [
+    'Alors, la Prime Arena ? Je te l\'avais dit ! Reviens-y, il y a une nouvelle émission chaque fois que tu gagnes.',
+    'Je t\'ai vu à l\'écran ! Enfin, je crois. Tu ressembles à beaucoup de monde, vu d\'ici.',
+  ],
+};
+
+// ── VISITE GUIDÉE — un arrêt par lieu ou PNJ utile (cinematics/tour.js), après la plongée. PLACEHOLDER, 27/12.
+export const VISITE = {
+  mecano:    { name: 'Le mécano',             line: 'Il répare ce que la plongée t\'a cassé. Apporte-lui des matériaux, il te fabrique des modules.' },
+  jardin:    { name: 'Le jardin des spores',  line: 'Ramasse les spores qui flottent, combine-les à la table : elles poussent en matériaux pour le mécano.' },
+  stele:     { name: 'La stèle',              line: 'Celle-ci aussi a de la mémoire. Va voir ce que l\'océan était avant.' },
+  directeur: { name: 'Le Directeur de course', line: 'Encore lui. Nouveau circuit, sous l\'eau cette fois.' },
+  dock:      { name: 'Le dock',               line: 'Musique et paysage du coin, comme dans la forêt.' },
+};
+
 // ── MONOLOGUES — voix off (triggerMonologue)
 export const MONOLOGUES = {
   l4_arrival: 'Suite du processus de collecte. Sonar actif. Capteurs ok',

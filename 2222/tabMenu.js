@@ -6,10 +6,12 @@ import { installedModules, toggleModule, usesOf } from './mecano.js';
 import { upgrades, getData, setShopOpen } from './idle.js';
 import { INVENTORY as T, LOOKS as L, WALKMAN as W } from './dialogues.js';
 import { LOOKS as LOOK_LIST, LOOK_KINDS, wornLooks, startLookPreview } from './cosmetics.js';
-import { AVATARS, getAvatar, setAvatar, makeScaphandre } from './scaphandre.js';
+import { getSonde, makeAvatar } from './avatar/index.js';
+import { openCreator } from './creator.js';
 import { ownsLook, setLook } from './inventory.js';
 import { walkmanTracks, walkmanHere, playWalkman } from './walkman.js';
-import { getWalkman } from './levelManager.js';
+import { getWalkman, currentLevel } from './levelManager.js';
+import { hasTour, queueTour } from './cinematics/tour.js';
 import { observatoryTabLine } from './observatory.js';
 import { startIntroVortex } from './introVortex.js';
 import { isLite } from './quality.js';
@@ -100,9 +102,10 @@ function _build() {
   document.body.appendChild(_el);
   _el.addEventListener('click', e => {
     const cell = e.target.closest('.tm-cell'), tab = e.target.closest('.tm-tab'), tog = e.target.closest('[data-toggle]');
-    const cyc = e.target.closest('[data-cycle]'), track = e.target.closest('[data-track]'), av = e.target.closest('[data-avatar]');
+    const cyc = e.target.closest('[data-cycle]'), track = e.target.closest('[data-track]'), av = e.target.closest('[data-atelier]');
     if (cell) _sel = cell.dataset.mat;
-    else if (av) setAvatar(AVATARS[(AVATARS.indexOf(getAvatar()) + 1) % AVATARS.length]);
+    else if (av) { playValidateClick(); closeTabMenu(); openCreator({ mode: 'edit' }); return; }
+    else if (e.target.closest('[data-tour]')) { playValidateClick(); closeTabMenu(); queueTour(currentLevel, true); return; }
     else if (tab) _tab = tab.dataset.tab;
     else if (cyc) _cycle(cyc.dataset.cycle, Number(cyc.dataset.d));
     else if (track) playWalkman(track.dataset.track || null);
@@ -128,11 +131,8 @@ function _cycle(kind, d) {
 }
 
 function _looks() {
-  const avatar = `
-    <div class="tm-row"><span>${T.avatar}</span><span class="tm-cycle">
-      <button data-avatar aria-label="${T.avatar} -">&lt;</button>
-      <span>${T.avatars[getAvatar()]}</span>
-      <button data-avatar aria-label="${T.avatar} +">&gt;</button></span></div>`;
+  const avatar = `<div class="tm-row"><span>${T.atelier}</span><button class="tm-pill" data-atelier>${T.atelierOpen}</button></div>`
+    + (hasTour(currentLevel) ? `<div class="tm-row"><span>${T.tour}</span><button class="tm-pill" data-tour>${T.tourOpen}</button></div>` : '');
   return `<div class="tm-h">${T.sondeLooks}</div><div class="tm-rows">${avatar}${LOOK_KINDS.map(k => `
     <div class="tm-row"><span>${L.kinds[k]}</span><span class="tm-cycle">
       <button data-cycle="${k}" data-d="-1" aria-label="${L.kinds[k]} -">&lt;</button>
@@ -173,7 +173,7 @@ function _walkman() {
 function _syncPreview() {
   const on = isTabMenuOpen() && _tab === 'sonde';
   if (on && !_stopPreview) _stopPreview = startLookPreview(_el.querySelector('.tm-probe canvas'), () => _try,
-    { active: () => getAvatar() === 'scaph', make: () => makeScaphandre() });
+    { active: () => getSonde().style !== 'sonde', make: (scene, renderer, camera, core) => makeAvatar(getSonde(), { parent: scene, renderer, camera, core, lite: true }) });
   else if (!on && _stopPreview) { _stopPreview(); _stopPreview = null; }
 }
 

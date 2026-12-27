@@ -579,7 +579,7 @@ function _spawnFlocks() {
         scene.add(_crossSensor);
         const npc = {
           mesh: _crossSensor,
-          name: 'Mouton loucheur',
+          name: 'Mouton loucheur', who: 'moutonLoucheur',
           hitR: 0.6,
           lines: DIALOGUES.l3_mouton_loucheur,
           lineIndex: 0,
@@ -919,7 +919,7 @@ export function load(_scene) {
 
   _elderNPC = {
     mesh: elderGroup,
-    name: 'Vieillard',
+    name: 'Vieillard', who: 'vieillard',
     lines: DIALOGUES.l3_vieillard,
     lineIndex: 0,
     visible: true,

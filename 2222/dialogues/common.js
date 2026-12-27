@@ -138,6 +138,17 @@ export const RAIL = {
 // ── INVENTAIRE — menu Tab (tabMenu.js), matériaux d'inventory.js ──────────────
 // PLACEHOLDER — noms choisis par l'utilisateur sur la board du mécano ; provenances
 // à réécrire. Plan complet : ECONOMIE.md.
+// Visites guidées (cinematics/tour.js) : le cadre en bas d'écran. PLACEHOLDER.
+export const VISITE_UI = {
+  kicker: 'Visite',
+  glance: 'Nouveau',   // un seul arrêt, montré quand il devient utile (fil de la forêt)
+  // mode : 'next' (arrêt suivant), 'end' (dernier arrêt), 'go' (arrêt seul)
+  keys:   (pad, mode) => {
+    const k = pad ? 'Rond' : 'E';
+    return mode === 'next' ? `${k} : suivant` + (pad ? '' : ' · Échap : passer') : mode === 'end' ? `${k} : terminer` : `${k} : continuer`;
+  },
+};
+
 export const INVENTORY = {
   title:    'Menu',
   tabs:     { sonde: 'Sonde', inventaire: 'Inventaire', walkman: 'Walkman' },
@@ -173,9 +184,12 @@ export const INVENTORY = {
   watchHint:    'touche T',
   // Apparence : les flèches font défiler tout, même ce qui n'est pas encore fabriqué (essayage).
   sondeLooks:   'Apparence',
-  // Silhouette : le Scaphandre, ou la boule d'origine (scaphandre.js).
-  avatar:       'Silhouette',
-  avatars:      { scaph: 'Scaphandre', sonde: 'Sonde v1' },
+  // L'atelier de la sonde (creator.js) : rouvert depuis l'onglet Sonde pour la retoucher.
+  atelier:      'Atelier',
+  atelierOpen:  'RETOUCHER',
+  // Visite guidée du lieu (cinematics/tour.js), rejouée depuis l'onglet Sonde.
+  tour:         'Visite du lieu',
+  tourOpen:     'REVOIR',
   tryOn:        'aperçu · à fabriquer',
   sphereGift:   list => `La Sphère rouge te glisse : ${list}`,
   data:     n => `${n} DATA`,
@@ -200,6 +214,68 @@ export const LOOKS = {
   },
 };
 
+// ── ATELIER DE LA SONDE — après « nouvelle partie », et depuis le menu Tab (creator.js) ──
+// Planche validée le 23/12 (https://claude.ai/artifact/8Qaq3vVg34LeQR9s4qo1s6). Tout est disponible dès le départ.
+export const CREATOR = {
+  eyebrow: 'Sonde',
+  title:   'Atelier de la sonde',
+  lede:    'Avant de partir, fais-la tienne : tête, style, couleur, accessoires, attitude.',
+  tabs:    { head: 'Tête', style: 'Style', light: 'Couleur', acc: 'Accessoires', att: 'Attitude' },
+  sec:     { head: 'Tête', style: 'Style', light: 'Couleur', acc: 'Accessoires', jump: 'Double saut', glide: 'Vol plané', walk: 'Démarche' },
+  opts: {
+    head: {
+      casque:   ['Casque', 'Visière, écouteurs, antenne'],
+      visiere:  ['Visière', 'Un bandeau lumineux, une crête'],
+      capuche:  ['Capuche', 'Sans visage, une fente'],
+      ecran:    ['Écran', 'Un égaliseur pour visage'],
+      tele:     ['Télé', 'Un vieux poste, deux antennes'],
+      enceinte: ['Enceinte', 'Le woofer pousse sur le kick'],
+      bocal:    ['Bocal', 'De l\'eau et une pousse'],
+      lanterne: ['Lanterne', 'Cloche de méduse'],
+      cristal:  ['Cristal', 'Facettes, cœur au centre'],
+      planete:  ['Planète', 'Un anneau, une petite lune'],
+    },
+    style: {
+      scaph:      ['Scaphandre', 'Combinaison, bras, bottes'],
+      cire:       ['Ciré', 'Imperméable, capuche baissée'],
+      doudoune:   ['Doudoune', 'Trois boudins, moufles'],
+      trait:      ['Un seul trait', 'La silhouette, rien dedans'],
+      facettes:   ['Facettes', 'Solides mats, flotte sur une pointe'],
+      boite:      ['Boîte', 'Robot carré, pinces'],
+      silhouette: ['Silhouette', 'Une cape, sans bras'],
+      instrument: ['Instrument', 'Pile de disques, vinyle'],
+      flotteur:   ['Flotteur', 'Sans jambes, coussin d\'air'],
+      sonde:      ['Sonde v1', 'La boule d\'origine'],
+    },
+    light: { orange: 'Orange', menthe: 'Menthe', bleu: 'Bleu', citron: 'Citron' },
+    acc: {
+      audio:     ['Casque audio', 'Les écouteurs s\'allument sur le kick'],
+      compagnon: ['Compagnon', 'Une Sonde v1 miniature qui suit'],
+      ballon:    ['Ballon', 'Attaché à la ceinture'],
+      fleur:     ['Fleur', 'Piquée sur la tête'],
+      nuage:     ['Nuage', 'Il te pleut dessus'],
+      orbite:    ['Orbite', 'Trois satellites autour de la tête'],
+    },
+    jump:  { bond: ['Bond', 'Ramassé, sans tourner'], salto: ['Salto', 'Celui de la v1'], pirouette: ['Pirouette', 'Un tour sur soi'] },
+    glide: { jetpack: ['Jetpack', 'Flammes et fumée'], helice: ['Hélice', 'Elle sort du crâne'], planeur: ['Planeur', 'Bras en croix'] },
+    walk:  { normale: ['Normale', ''], chaloupee: ['Chaloupée', 'Le bassin roule'], lunaire: ['Lunaire', 'Grandes foulées'], robot: ['Robot', 'Par à-coups'] },
+  },
+  badgeGame: 'celui du jeu',
+  none:      'aucun',
+  headNote:  'C\'est la tête qui part au combat dans le mode de tir, si c\'est le Casque.',
+  headOwn:   'Ce style vient avec sa tête.',
+  headBall:  'La Sonde v1 est sa propre tête.',
+  lightNote: 'Le liseré (ceinture, gants, bagues, cape…) prend la couleur foncée, le cœur et les voyants la claire. D\'autres cœurs se fabriquent chez le mécano.',
+  accNote:   'Ils se cumulent.',
+  accBall:   'La Sonde v1 ne porte pas d\'accessoires.',
+  room:      { blanc: 'Blanc', noir: 'Noir' },
+  help:      'Glisser : faire tourner · [Espace] sauter, deux fois, maintenu pour planer',
+  id:        'Matricule',
+  go:        'Lancer la sonde',
+  save:      'Valider',
+  cancel:    'Annuler',
+};
+
 // ── WALKMAN — onglet du menu Tab (walkman.js) ─────────────────────────────────
 // PLACEHOLDER. Les circuits gardent leur nom du lobby des courses (circuits.js).
 export const WALKMAN = {
@@ -218,12 +294,62 @@ export const WALKMAN = {
 // PLACEHOLDER. Les mondes gardent les noms du Walkman.
 export const TRAVEL = {
   title:    'Voyage',
-  places:   { ...WALKMAN.places, antenna: 'Antenne', testbed: 'Banc d\'essai' },
+  places:   { ...WALKMAN.places, antenna: 'Antenne', testbed: 'Banc d\'essai', plateau: 'Le plateau' },
   here:     'ici',
   fresh:    'nouveau',
   home:     'Accueil',
   keys:     pad => pad ? 'Croix : partir · Rond : fermer' : 'Clic : partir · M : fermer',
   unlocked: (name, pad) => `${name} · ${pad ? 'Select' : 'touche M'}`, // bulle : un monde s'ouvre
+  transmit: pad => `Jauge pleine · transmettre à l'antenne · ${pad ? 'Select' : 'touche M'}`, // PLACEHOLDER — bulle à chaque jauge pleine
+  gaugeFull: pad => `TRANSMETTRE · ${pad ? 'SELECT' : 'M'}`, // PLACEHOLDER — sous la jauge du HUD tant qu'elle est pleine
+  // Fiche du lieu, à droite du globe (planche du 25/12). PLACEHOLDER — listes rédigées d'après le code des niveaux.
+  onPlanet: 'Sur la planète',
+  inOrbit:  'En orbite',
+  goals:     'Objectifs',
+  chars:     'Personnages',
+  mats:      'Ressources',
+  // goals : [icône (worldVignettes.js), texte, vérification] — barré une fois fait. Vérifications (worldMap.js) :
+  //   sonar, stele, course, releve, pluie, seance, traque, sortie, 'mission:<n>' (programme du mode de tir gagné) ;
+  //   une rubrique vide n'est pas affichée.
+  // chars : [personnage (clé `who` du PNJ), nom affiché] — seuls ceux à qui l'on a parlé dans ce lieu s'affichent.
+  // mats : ids des matériaux (inventory.js).
+  fiche: {
+    forest:    { goals: [['sonar', 'Sonar', 'sonar'], ['course', 'Circuit Forêt', 'course']],
+                 chars: [['deesse', 'La Déesse'], ['sphere', 'La Sphère rouge'], ['directeur', 'Le Directeur'], ['creature', 'Une créature']],
+                 mats: ['carbone'] },
+    ocean:     { goals: [['sonar', 'Sonar', 'sonar'], ['course', 'Circuit Océan', 'course']],
+                 chars: [['creatureMarine', 'Un grand fada'], ['essaim', 'L\'essaim'], ['rabatteur', 'Un droïde du plateau télé'],
+                         ['sphere', 'La Sphère rouge'], ['directeur', 'Le Directeur'], ['creature', 'Une créature']],
+                 mats: ['macrospore', 'bacterie', 'bacterieComplexe', 'megabacterie', 'carbone'] },
+    mountains: { goals: [['photo', 'Relevé photo', 'releve'], ['combat', 'Pluie infinie', 'pluie'], ['course', 'Course', 'course']],
+                 chars: [['vieillard', 'Le vieillard'], ['moutonLoucheur', 'Le mouton loucheur'], ['sphere', 'La Sphère rouge'],
+                         ['directeur', 'Le Directeur'], ['creature', 'Une créature']],
+                 mats: ['carbone'] },
+    space:     { goals: [['seance', 'La séance', 'seance'], ['photo', 'Traque', 'traque'], ['sonar', 'Sonar', 'sonar'],
+                         ['course', 'Circuit Espace', 'course']],
+                 chars: [['aria', 'ARIA'], ['entite', 'L\'Entité'], ['creatures', 'Les créatures'], ['moutonLoucheur', 'Le mouton loucheur'],
+                         ['sphere', 'La Sphère rouge'], ['directeur', 'Le Directeur']],
+                 mats: ['carbone'] },
+    island:    { goals: [['combat', 'Marée haute', 'mission:1'], ['photo', 'Relevé', 'releve'], ['course', 'Circuit Lagon', 'course']],
+                 chars: [['mollusque', 'Un mollusque'], ['sphere', 'La Sphère rouge'], ['directeur', 'Le Directeur'], ['creature', 'Une créature']],
+                 mats: ['ferraille', 'carbone'] },
+    desert:    { goals: [['sonar', 'Sonar dans le vent', 'sonar'], ['course', 'Circuit Désert', 'course']],
+                 chars: [['sphere', 'La Sphère rouge'], ['directeur', 'Le Directeur'], ['creature', 'Une créature']],
+                 mats: ['carbone'] },
+    city:      { goals: [['sonar', 'Sonar', 'sonar'], ['combat', 'Sortie du resto', 'sortie'], ['course', 'Circuit Neon', 'course']],
+                 chars: [['frereDroide1', 'Frère droïde 1'], ['frereDroide2', 'Frère droïde 2'], ['sphere', 'La Sphère rouge'],
+                         ['directeur', 'Le Directeur'], ['creature', 'Une créature']],
+                 mats: ['carbone'] },
+    antenna:   { goals: [],
+                 chars: [], mats: ['neutrinos', 'matiereNoire', 'antimatiere'] },
+    plateau:   { goals: [['combat', 'Le donjon', 'mission:2'], ['combat', 'Les totems', 'mission:3'], ['combat', 'Le grand show', 'mission:4'],
+                         ['combat', 'L\'ère glaciaire', 'mission:5'], ['combat', 'Le grand large', 'mission:6']],
+                 chars: [['presentateur', 'Le présentateur']],
+                 mats: ['pixel', 'circuit', 'ivoire', 'nacre'] },
+    testbed:   { goals: [], chars: [], mats: [] },
+  },
+  // Inscriptions des vignettes de la fiche (worldVignettes.js).
+  signs: { horizons: 'HORIZONS', prime: 'PRIME ARENA', neon: ['星愛', '龍東', '夜空'], sushi: '鮨' },
 };
 
 // ── MÉCANO — le même PNJ dans chaque niveau à partir de l'océan (mecano.js) ───

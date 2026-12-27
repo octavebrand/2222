@@ -5,9 +5,9 @@
 // calmes, coupés de rafales fortes et courtes qui tournent dans tous les sens
 // — pas une brise constante. Le nuage de sable (Points) a aussi été retiré,
 // jugé pas convaincant en jeu ; il ne reste que les traits camera-space + la
-// gîte caméra. Inactif tant que initDesertWind() n'a pas été appelé (cf
-// pattern getSonarSpeedMult() : sans ça, du code importé par player.js —
-// partagé par tous les niveaux — s'appliquerait hors du désert).
+// gîte caméra. Inactif tant que initDesertWind() n'a pas été appelé : sans
+// ça, du code importé par player.js — partagé par tous les niveaux —
+// s'appliquerait hors du désert.
 import * as THREE from 'three';
 import { scene } from '../world.js';
 
@@ -87,7 +87,7 @@ export function disposeDesertWind() {
 
 // Poussée courante, en u/s monde (x,z). {0,0} tant que le niveau désert n'a
 // pas appelé initDesertWind() — sûr à importer/appeler depuis player.js quel
-// que soit le niveau courant, même pattern que getSonarSpeedMult().
+// que soit le niveau courant.
 export function getDesertWindPush() { return _active ? _push : _ZERO; }
 
 // Appelé depuis animateDesert() (desert.js), via main.js.

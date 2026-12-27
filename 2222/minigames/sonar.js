@@ -158,6 +158,7 @@ let _rings     = [];
 let _pings     = [];
 let _heightFn  = null;
 let _color     = 0x44FFCC;
+const BEAM_H = 40, BEAM_T = 1.6;
 let _total     = 0;
 let _collected = 0;
 
@@ -168,40 +169,10 @@ const PING_SPD = 10;
 const PING_MAX = 9;
 const RING_N   = 80;
 
-// ── BUFF STATE ────────────────────────────────────────────────────────────────
-let _buffType       = null; // 'speed' | 'jump' | 'fog'
-let _buffTimer      = 0;
-
 // ── NODE DE COMPLÉTION — le 9e node, apparaît une fois les 8 autres trouvés ────
 let _completion        = null; // { text, reward } | null
 let _onComplete        = null;
 let _completionSpawned = false;
-let _savedFogNear   = null;
-let _savedFogFar    = null;
-let _fogGlowTex     = null;
-let _pendingTrigger = null; // { text, reward, buffType } — restauré si le buff expire sans succès
-
-export function getSonarSpeedMult() { return _buffType === 'speed' ? 3 : 1; }
-export function getSonarJumpMult()  { return _buffType === 'jump'  ? 3 : 1; }
-
-function _makeFogGlowTexture() {
-  const size = 128;
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = size;
-  const ctx  = canvas.getContext('2d');
-  const grad = ctx.createRadialGradient(size/2, size/2, 0, size/2, size/2, size/2);
-  grad.addColorStop(0,   'rgba(160,210,255,1)');
-  grad.addColorStop(0.2, 'rgba(60,140,255,0.8)');
-  grad.addColorStop(0.6, 'rgba(20,80,255,0.3)');
-  grad.addColorStop(1,   'rgba(0,20,200,0)');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, size, size);
-  return new THREE.CanvasTexture(canvas);
-}
-
-// Type cycle for auto-assignment in addSonarTextNodes
-const TYPE_CYCLE = ['speed', 'jump', 'fog', 'simple', 'simple'];
-const TRIGGER_REWARD = 60;
 // Multiplicateur global des gains de jauge du sonar (rewards par niveau inchangés)
 const SONAR_GAIN = 1.3;
 
@@ -226,7 +197,6 @@ function _randomFreePos(minDist = 5, maxTries = 60) {
 // ── HUD ───────────────────────────────────────────────────────────────────────
 let _hudEl    = null;
 let _dotEl    = null;
-let _buffLineEl = null;
 let _wasReady = true;
 
 function _injectHud() {
@@ -267,14 +237,6 @@ function _injectHud() {
       background: rgba(80, 255, 180, 0.18);
       box-shadow: none;
     }
-    #sonar-buff-line {
-      font-size: 10px;
-      letter-spacing: 0.12em;
-      display: none;
-    }
-    #sonar-buff-line.speed { color: rgba(255, 180, 40, 0.9);  text-shadow: 0 0 8px rgba(255,150,0,0.5); }
-    #sonar-buff-line.jump  { color: rgba(80,  180, 255, 0.9); text-shadow: 0 0 8px rgba(60,140,255,0.5); }
-    #sonar-buff-line.fog   { color: rgba(220, 220, 255, 0.9); text-shadow: 0 0 8px rgba(180,180,255,0.5); }
   `;
   document.head.appendChild(style);
   _hudEl = document.createElement('div');
@@ -290,10 +252,6 @@ function _injectHud() {
   row.appendChild(label);
   _hudEl.appendChild(row);
 
-  _buffLineEl = document.createElement('div');
-  _buffLineEl.id = 'sonar-buff-line';
-  _hudEl.appendChild(_buffLineEl);
-
   document.body.appendChild(_hudEl);
   _refreshHud(true);
 }
@@ -308,25 +266,10 @@ function _refreshHud(force) {
   document.getElementById('sonar-label').textContent = `⬡ ${_collected}/${_total}`;
 }
 
-function _refreshBuffHud() {
-  if (!_buffLineEl) return;
-  if (!_buffType) {
-    _buffLineEl.style.display = 'none';
-    _buffLineEl.className = 'sonar-buff-line';
-    return;
-  }
-  const icons = { speed: '⚡', jump: '↑', fog: '◈' };
-  const names = { speed: 'VITESSE ×3', jump: 'SAUT ×8', fog: 'BROUILLARD' };
-  _buffLineEl.textContent = `${icons[_buffType]} ${names[_buffType]}  ${Math.ceil(_buffTimer)}s`;
-  _buffLineEl.className = 'sonar-buff-line ' + _buffType; // triggers CSS color
-  _buffLineEl.style.display = 'block';
-}
-
 function _removeHud() {
   _hudEl?.remove();
   _hudEl = null;
   _dotEl = null;
-  _buffLineEl = null;
   _wasReady = true;
 }
 
@@ -360,17 +303,26 @@ function _buildNode(x, z, y) {
   glow.position.y = 0.9;
   g.add(glow);
 
+  // Rai vers le ciel, un instant à chaque passage de l'onde : se voit par-dessus la canopée
+  // (fog: false) sans rester allumé, pour qu'on ne soit jamais bloqué sans rendre la recherche nulle.
+  const beamMat = new THREE.MeshBasicMaterial({
+    color: _color, transparent: true, opacity: 0, side: THREE.DoubleSide,
+    depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
+  });
+  const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.45, BEAM_H, 10, 1, true), beamMat);
+  beam.position.y = BEAM_H / 2;
+  beam.visible = false;
+  g.add(beam);
+
   g.position.set(x, y, z);
   scene.add(g);
 
-  return { group: g, core, coreMat, torus, torusMat, glow };
+  return { group: g, core, coreMat, torus, torusMat, glow, beam, beamMat, beamT: 0 };
 }
 
 // ── TARGET NODE (plus grand, couleur distincte) ───────────────────────────────
-const TARGET_COLORS = { speed: 0xFFAA22, jump: 0x44AAFF, fog: 0x4499FF, completion: 0xFFD700 };
-
-function _buildTargetNode(x, z, y, buffType) {
-  const color = TARGET_COLORS[buffType] ?? 0xFFFFCC;
+function _buildTargetNode(x, z, y) {
+  const color = 0xFFD700;
   const g = new THREE.Group();
 
   const coreMat = new THREE.MeshBasicMaterial({ color: 0xFFFFEE, transparent: true, opacity: 0, depthWrite: false });
@@ -384,33 +336,14 @@ function _buildTargetNode(x, z, y, buffType) {
   torus.position.y = 0.18;
   g.add(torus);
 
-  const glowDist = buffType === 'fog' ? 45 : 10;
-  const glow = new THREE.PointLight(color, 0, glowDist);
+  const glow = new THREE.PointLight(color, 0, 10);
   glow.position.y = 0.9;
   g.add(glow);
-
-  // Pour le brouillard : sprite visible même dans le fog dense (fog:false)
-  let fogSprite = null;
-  if (buffType === 'fog') {
-    _fogGlowTex = _fogGlowTex ?? _makeFogGlowTexture();
-    const spriteMat = new THREE.SpriteMaterial({
-      map:         _fogGlowTex,
-      blending:    THREE.AdditiveBlending,
-      transparent: true,
-      opacity:     0,
-      fog:         false,
-      depthWrite:  false,
-    });
-    fogSprite = new THREE.Sprite(spriteMat);
-    fogSprite.scale.setScalar(18);
-    fogSprite.position.y = 5;
-    g.add(fogSprite);
-  }
 
   g.position.set(x, y, z);
   scene.add(g);
 
-  return { group: g, core, coreMat, torus, torusMat, glow, fogSprite };
+  return { group: g, core, coreMat, torus, torusMat, glow };
 }
 
 // ── RINGS — LineLoop terrain-following ───────────────────────────────────────
@@ -452,80 +385,6 @@ function _emitPing(x, y, z) {
   _pings.push({ mesh, mat, radius: 0.45 });
 }
 
-// ── BUFF ─────────────────────────────────────────────────────────────────────
-function _activateBuff(buffType, text, reward) {
-  if (_buffType) return;
-  _pendingTrigger = { text, reward, buffType };
-  _buffType  = buffType;
-  _buffTimer = 30;
-
-  if (buffType === 'fog' && scene.fog) {
-    _savedFogNear  = scene.fog.near;
-    _savedFogFar   = scene.fog.far;
-    scene.fog.near = 1.5;
-    scene.fog.far  = 10;
-  }
-
-  // Spawn du node cible
-  const angle = Math.random() * Math.PI * 2;
-  const r     = 20 + Math.random() * 25;
-  const x     = Math.cos(angle) * r;
-  const z     = Math.sin(angle) * r;
-  const groundY = _heightFn ? _heightFn(x, z) : 0;
-  const y = buffType === 'jump' ? groundY + 8 : groundY;
-
-  const built = _buildTargetNode(x, z, y, buffType);
-  _nodes.push({
-    ...built, x, z, y,
-    text, reward,
-    collected: false, pingCooldown: 0,
-    revealed: true, revealTimer: 999,
-    isTarget: true,
-  });
-
-  _refreshBuffHud();
-}
-
-function _clearBuff(removeTarget = true) {
-  if (_buffType === 'fog' && scene.fog && _savedFogNear !== null) {
-    scene.fog.near = _savedFogNear;
-    scene.fog.far  = _savedFogFar;
-    _savedFogNear = null;
-  }
-  _buffType  = null;
-  _buffTimer = 0;
-
-  if (removeTarget) {
-    _nodes = _nodes.filter(n => {
-      if (n.isTarget && !n.collected) {
-        scene.remove(n.group);
-        n.group.traverse(c => {
-          if (c.geometry) c.geometry.dispose();
-          if (c.material) c.material.dispose();
-        });
-        if (n.fogSprite) n.fogSprite.material.dispose();
-        return false;
-      }
-      return true;
-    });
-    // Buff expiré sans succès : recréer le trigger node pour qu'il reste trouvable
-    if (_pendingTrigger && _heightFn) {
-      const pt = _pendingTrigger;
-      const { x, z } = _randomFreePos();
-      const y = _heightFn(x, z);
-      const built = _buildNode(x, z, y);
-      _nodes.push({
-        ...built, x, z, y,
-        text: pt.text, reward: pt.reward,
-        collected: false, pingCooldown: 0, revealed: false, revealTimer: 0,
-        buffType: pt.buffType, isTarget: false,
-      });
-    }
-  }
-  _pendingTrigger = null;
-  _refreshBuffHud();
-}
-
 // ── COMPLÉTION — spawn le 9e node une fois les 8 autres (fixes+collectables) trouvés
 function _spawnCompletion() {
   _completionSpawned = true;
@@ -539,7 +398,7 @@ function _spawnCompletion() {
     if (isFreeSpot(x, z, 4)) break;
   }
   const y     = _heightFn ? _heightFn(x, z) : 0;
-  const built = _buildTargetNode(x, z, y, 'completion');
+  const built = _buildTargetNode(x, z, y);
   _nodes.push({
     ...built, x, z, y,
     text: _completion.text, reward: _completion.reward,
@@ -564,8 +423,6 @@ function _collect(node, text, reward, isTarget, silent = false) {
     _refreshHud(true);
     if (text) { markSonarCollected(text); if (!silent) triggerMonologue(text); }
     addData(reward * SONAR_GAIN);
-    _pendingTrigger = null;
-    _clearBuff(false);
   } else {
     markSonarCollected(node.text);
     if (!silent) triggerMonologue(node.text);
@@ -585,41 +442,12 @@ function _collect(node, text, reward, isTarget, silent = false) {
     node.group.rotation.y += 0.14;
     const s = Math.max(0, 1 - t);
     node.group.scale.setScalar(s);
-    node.coreMat.opacity  = Math.max(0, (isTarget ? 0.80 : 0.60) * (1 - t));
-    node.torusMat.opacity = Math.max(0, (isTarget ? 0.55 : 0.28) * (1 - t));
+    node.coreMat.opacity  = Math.max(0, (isTarget ? 0.80 : 0.90) * (1 - t));
+    node.torusMat.opacity = Math.max(0, (isTarget ? 0.55 : 0.50) * (1 - t));
     node.glow.intensity   = Math.max(0, (isTarget ? 5.5 : 3.5) * (1 - t));
     if (t < 1) {
       requestAnimationFrame(tick);
     } else {
-      scene.remove(node.group);
-      node.group.traverse(c => {
-        if (c.geometry) c.geometry.dispose();
-        if (c.material) c.material.dispose();
-      });
-    }
-  }
-  requestAnimationFrame(tick);
-}
-
-function _collectTrigger(node) {
-  node.collected = true;
-  addData(TRIGGER_REWARD * SONAR_GAIN);
-  _activateBuff(node.buffType, node.text, node.reward);
-
-  // Animation légère (même fondu mais sans incrémenter _collected)
-  let t = 0;
-  const gl = node.glow.intensity = 2.5;
-  function tick() {
-    t += 0.04;
-    node.group.position.y += 0.04;
-    node.group.rotation.y += 0.12;
-    const s = Math.max(0, 1 - t);
-    node.group.scale.setScalar(s);
-    node.coreMat.opacity  = Math.max(0, 0.60 * (1 - t));
-    node.torusMat.opacity = Math.max(0, 0.28 * (1 - t));
-    node.glow.intensity   = Math.max(0, 2.5 * (1 - t));
-    if (t < 1) { requestAnimationFrame(tick); }
-    else {
       scene.remove(node.group);
       node.group.traverse(c => {
         if (c.geometry) c.geometry.dispose();
@@ -648,9 +476,8 @@ export function initSonar({ nodes, heightFn, color = 0x44FFCC, completion = null
     if (isSonarCollected(n.text)) { _collected++; continue; }
     const { x, z } = _randomFreePos();
     const y = heightFn(x, z);
-    const { group, core, coreMat, torus, torusMat, glow } = _buildNode(x, z, y);
     _nodes.push({
-      group, core, coreMat, torus, torusMat, glow,
+      ..._buildNode(x, z, y),
       x, z, y,
       text: n.text,
       reward: n.reward ?? 600,
@@ -658,7 +485,6 @@ export function initSonar({ nodes, heightFn, color = 0x44FFCC, completion = null
       pingCooldown: 0,
       revealed: false,
       revealTimer: 0,
-      buffType: 'simple',
       isTarget: false,
     });
   }
@@ -716,13 +542,6 @@ export function updateSonar(dt, px, pz, py = 0) {
   if (_hardcoreOn && performance.now() / 1000 - _pressTimes[_pressTimes.length - 1] > HARDCORE_RELEASE) _stopHardcore(true);
   if (isMonologueShowing() === _wasReady) _refreshHud(true);
 
-  // Buff timer
-  if (_buffTimer > 0) {
-    _buffTimer -= dt;
-    _refreshBuffHud();
-    if (_buffTimer <= 0) _clearBuff(true);
-  }
-
   // Rings
   for (let i = _rings.length - 1; i >= 0; i--) {
     const r = _rings[i];
@@ -744,9 +563,8 @@ export function updateSonar(dt, px, pz, py = 0) {
     }
 
     for (const node of _nodes) {
-      // Les targets sont toujours visibles ; pendant un buff les autres nodes sont gelés
+      // La cible (complétion) est toujours visible
       if (node.collected || node.pingCooldown > 0 || node.isTarget) continue;
-      if (_buffType) continue;
       const dx   = node.x - r.px;
       const dz   = node.z - r.pz;
       const dist = Math.sqrt(dx * dx + dz * dz);
@@ -754,7 +572,8 @@ export function updateSonar(dt, px, pz, py = 0) {
         node.pingCooldown  = 1.8;
         node.revealed      = true;
         node.revealTimer   = 3.0;
-        node.glow.intensity = 2.4;
+        node.glow.intensity = 3.5;
+        node.beamT          = BEAM_T;
         _emitPing(node.x, node.y, node.z);
       }
     }
@@ -785,16 +604,6 @@ export function updateSonar(dt, px, pz, py = 0) {
     if (node.collected) continue;
     node.pingCooldown = Math.max(0, node.pingCooldown - dt);
 
-    // Pendant un buff : cacher et geler tous les nodes non-cible
-    if (_buffType && !node.isTarget) {
-      node.revealed    = false;
-      node.revealTimer = 0;
-      node.coreMat.opacity  = Math.max(0, node.coreMat.opacity  - 3.5 * dt);
-      node.torusMat.opacity = Math.max(0, node.torusMat.opacity - 3.5 * dt);
-      node.glow.intensity   = Math.max(0, node.glow.intensity   - 3.5 * dt);
-      continue;
-    }
-
     if (node.isTarget) {
       // Target toujours visible — animation urgente
       node.coreMat.opacity  = Math.min(0.80, node.coreMat.opacity  + 5 * dt);
@@ -805,17 +614,20 @@ export function updateSonar(dt, px, pz, py = 0) {
       node.core.rotation.x  += 0.7 * dt;
       node.torus.rotation.z += 3.0 * dt;
       node.group.position.y  = node.y + Math.sin(now * 2.2) * 0.18;
-      // Sprite beacon brouillard (fog:false → visible dans le fog dense)
-      if (node.fogSprite) {
-        node.fogSprite.material.opacity = pulse * 0.5;
-        node.fogSprite.scale.setScalar(12 + pulse * 6);
-      }
       // Collecte en 3D (nécessaire pour le node saut en hauteur)
       const dx = px - node.x, dz = pz - node.z, dy = py - node.y;
       if (dx * dx + dz * dz + dy * dy < COLL_R * COLL_R) {
         _collect(node, node.text, node.reward, true);
       }
       continue;
+    }
+
+    if (node.beamT > 0) {
+      node.beamT = Math.max(0, node.beamT - dt);
+      const k = node.beamT / BEAM_T;
+      node.beamMat.opacity = 0.75 * k * k;
+      node.beam.scale.set(0.6 + 0.4 * k, 1, 0.6 + 0.4 * k);
+      node.beam.visible = node.beamT > 0;
     }
 
     if (!node.revealed) {
@@ -833,11 +645,11 @@ export function updateSonar(dt, px, pz, py = 0) {
       continue;
     }
 
-    node.coreMat.opacity  = Math.min(0.60, node.coreMat.opacity  + 5 * dt);
-    node.torusMat.opacity = Math.min(0.28, node.torusMat.opacity + 5 * dt);
+    node.coreMat.opacity  = Math.min(0.90, node.coreMat.opacity  + 5 * dt);
+    node.torusMat.opacity = Math.min(0.50, node.torusMat.opacity + 5 * dt);
 
-    if (node.glow.intensity > 0.55) node.glow.intensity -= 5 * dt;
-    else node.glow.intensity = Math.min(0.55, node.glow.intensity + 5 * dt);
+    if (node.glow.intensity > 1.2) node.glow.intensity -= 5 * dt;
+    else node.glow.intensity = Math.min(1.2, node.glow.intensity + 5 * dt);
 
     const urgency = 1 - node.revealTimer / 3.0;
     node.core.rotation.y  += 0.55 * dt;
@@ -847,24 +659,19 @@ export function updateSonar(dt, px, pz, py = 0) {
 
     const dx = px - node.x, dz = pz - node.z;
     if (dx * dx + dz * dz < COLL_R * COLL_R) {
-      if (node.buffType && node.buffType !== 'simple') {
-        _collectTrigger(node);
-      } else {
-        _collect(node, node.text, node.reward, false);
-      }
+      _collect(node, node.text, node.reward, false);
     }
   }
 }
 
-// addSonarTextNodes — accepte des strings (type auto-assigné) ou des objets { text, reward, type }
+// addSonarTextNodes — accepte des strings ou des objets { text, reward }
 export function addSonarTextNodes(textsOrEntries, defaultReward = 300) {
   if (!_heightFn || !textsOrEntries.length) return;
 
-  textsOrEntries.forEach((entry, i) => {
+  textsOrEntries.forEach(entry => {
     const isStr  = typeof entry === 'string';
     const text   = isStr ? entry : entry.text;
     const reward = isStr ? defaultReward : (entry.reward ?? defaultReward);
-    const type   = isStr ? TYPE_CYCLE[i % TYPE_CYCLE.length] : (entry.type ?? 'simple');
 
     _total++;
     if (isSonarCollected(text)) { _collected++; return; }
@@ -876,7 +683,6 @@ export function addSonarTextNodes(textsOrEntries, defaultReward = 300) {
     _nodes.push({
       ...built, x, z, y, text, reward,
       collected: false, pingCooldown: 0, revealed: false, revealTimer: 0,
-      buffType: type,
       isTarget: false,
     });
   });
@@ -887,11 +693,9 @@ export function addSonarTextNodes(textsOrEntries, defaultReward = 300) {
 // alors ce qu'il branche sur onComplete (monde suivant, cinématiques…). Sans voix off : neuf
 // lignes d'affilée empileraient la file des monologues.
 export function hasSonar() { return _heightFn !== null; }
+export const getSonarCollected = () => _collected; // fil de la forêt : la Sphère rouge vient à mi-collecte
 export function devCompleteSonar() {
   if (!_heightFn) return;
-  // Un défi en cours : son node est recréé, puis ramassé comme les autres. Pas hors défi : ça
-  // supprimerait la complétion déjà apparue (un node cible non ramassé).
-  if (_buffType) _clearBuff(true);
   for (const n of [..._nodes]) if (!n.collected && !n.isCompletion) _collect(n, n.text, n.reward, false, true);
   _maybeSpawnCompletion();
   const c = _nodes.find(n => n.isCompletion && !n.collected);
@@ -903,7 +707,6 @@ export function getSonarRings() {
 }
 
 export function disposeSonar() {
-  _clearBuff(true);
   _stopHardcore(false); // le levelManager gère déjà le fondu de la musique au changement de niveau
   _onHardcore = null;
   for (const r of _rings) {
@@ -933,6 +736,5 @@ export function disposeSonar() {
   _onComplete        = null;
   _completionSpawned = false;
   _spots             = [];
-  if (_fogGlowTex) { _fogGlowTex.dispose(); _fogGlowTex = null; }
   _removeHud();
 }

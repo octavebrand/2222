@@ -116,11 +116,11 @@ function _spawn(pos, spore = null) {
   if (spore != null) {
     _meshes[0].setColorAt(it.slot, new THREE.Color(col)); _meshes[0].instanceColor.needsUpdate = true;
     it.onKill = () => {
-      const n = G.lootMul ?? 1;   // Filet de pêche
+      const n = 1;
       for (let k = 0; k < n; k++) grantSpore(spore);
       _picked += n; _spores[spore] = (_spores[spore] ?? 0) + n; G.lootPicked?.(SPORE_TYPES[spore].name, css);
     };
-  } else it.onKill = () => { const n = G.lootMul ?? 1; addMaterial(_mat, n); _picked += n; G.lootPicked?.(INVENTORY.materials[_mat].name, '#F0A14E'); };
+  } else it.onKill = () => { const n = 1; addMaterial(_mat, n); _picked += n; G.lootPicked?.(INVENTORY.materials[_mat].name, '#F0A14E'); };
   _loot.push(it);
 }
 

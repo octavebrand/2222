@@ -15,9 +15,11 @@ import { makeMecano } from '../mecano.js';
 import { scatterRocks, scatterGrass,
          scatterAmphoras, scatterFilaments,
          scatterSeaweed, scatterBubbles, scatterPlankton } from '../vegetation.js';
-import { MONOLOGUES, VESTIGES, SONAR_NODES, SONAR_FIXED, SONAR_COMPLETION } from '../dialogues.js';
+import { MONOLOGUES, VESTIGES, SONAR_NODES, SONAR_FIXED, SONAR_COMPLETION, VISITE } from '../dialogues.js';
 import { unlockLevel, isPrologueOver, endPrologue } from '../idle.js';
 import { queueOceanDive } from '../cinematics/oceanDive.js';
+import { queueTour } from '../cinematics/tour.js';
+import { placeBarker, disposeBarker } from '../rabatteur.js';
 import { queueOceanMonolith } from '../cinematics/monolithOcean.js';
 import { isCinematicQueued } from '../cinematics/index.js';
 import { setPlayerFrozen } from '../player.js';
@@ -420,6 +422,27 @@ export function load(_scene) {
     scene.add(pl);
     _ambientLights.push(pl);
   }
+  // Le rabatteur, près de l'arrivée, devant la vue de la sonde (elle regarde vers -Z).
+  for (let i = 0; i < 60; i++) {
+    const a = rr(-0.75, -0.25) * Math.PI, r = rr(9, 14), x = Math.cos(a) * r, z = Math.sin(a) * r;
+    if (!isFreeSpot(x, z, 3) && i < 59) continue;
+    occupiedPositions.push({ x, z });
+    placeBarker(H4, x, z);
+    break;
+  }
+  queueTour(LV.OCEAN); // après la plongée, mise en file avant elle
+}
+
+// Visite guidée (cinematics/tour.js). Le jardin vu de haut et de loin : le champ fait 14 u de rayon.
+export function tour() {
+  const V = VISITE.ocean;
+  return [
+    _mecano      && { obj: _mecano.npc.mesh, h: 1.4, ...V.mecano },
+    { at: new THREE.Vector3(FIELD_CX, H4(FIELD_CX, FIELD_CZ), FIELD_CZ), h: 0.5, d: 20, elev: 0.75, ...V.jardin },
+    _monolithNPC && { obj: _monolithNPC.mesh, h: 1.8, ...V.stele },
+    _director    && { obj: _director.npc.mesh, h: 1.4, ...V.directeur },
+    _jukebox     && { obj: _jukebox.npc.mesh, h: 1.2, ...V.dock },
+  ].filter(Boolean);
 }
 
 // ── DISPOSE HELPERS ───────────────────────────────────────────────────────────
@@ -517,6 +540,7 @@ export function unload(_scene) {
   if (_director) { _director.dispose(); _director = null; }
   if (_jukebox)  { _jukebox.dispose();  _jukebox  = null; }
   if (_mecano)   { _mecano.dispose();   _mecano   = null; }
+  disposeBarker();
   occupiedPositions.length = 0;
 }
 

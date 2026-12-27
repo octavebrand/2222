@@ -4,7 +4,9 @@ import { updateDayNight, clouds, ambLight }      from './sky.js';
 import { movePlayer, applyCamera, updateProbeLook,
          animatePlayerBob, animateAvatar, getPlayer,
          setGameStarted, setVelocityY, gameStarted, getCamTheta,
-         updateGamepadMenuNav, isAnyMenuOpen }   from './player.js';
+         updateGamepadMenuNav, isAnyMenuOpen, getTraitAvatar } from './player.js';
+import { openCreator }                            from './creator.js';
+import { makeTraitPass }                          from './avatar/trait.js';
 import { triggerMonologue, updateMonologue, initSeenMonologues } from './monologue.js';
 import { updateNPCProximity, updateNPCs,
          danceMode,
@@ -12,7 +14,7 @@ import { updateNPCProximity, updateNPCs,
 import { updateStreaks }                          from './streaks.js';
 import { loadLevel, nextLevel, prevLevel, currentLevel, getLastMainLevel, isLevelLoading, getLevelSeed, setLevelSeed,
          getMusicChoice, clearMusicChoices } from './levelManager.js';
-import { openWorldMap, closeWorldMap, isWorldMapOpen, canTravelFrom, announceTravel, updateTravelHint,
+import { openWorldMap, closeWorldMap, isWorldMapOpen, canTravelFrom, announceTransmit, updateTravelHint,
          makeConstellation, startStarSky } from './worldMap.js';
 
 import { LV, STORY_ORDER }                               from './levelIds.js';
@@ -26,7 +28,7 @@ import { updateSporeRain }                               from './minigames/spore
 import { animateCity, animatePetals, updateRestaurantDoor } from './levels/city.js';
 import { animateDesert, updateDesertQuest }              from './levels/desert.js';
 import { updateDesertWind }                              from './minigames/desertWind.js';
-import { animateIsland, isUnderwater }                   from './levels/island.js';
+import { animateIsland, isUnderwater, updateIslandProgram } from './levels/island.js';
 import { updateIslandShooter, isIslandShooterActive, islandShooterTab, afterCameraIslandShooter, afterRenderIslandShooter } from './minigames/islandShooter/index.js';
 import { cartridgeBeforeRender } from './minigames/islandShooter/cartridge.js';
 import { updateRadio }                                    from './minigames/islandShooter/radio.js';
@@ -35,6 +37,7 @@ import { updateGlacier }                                  from './levels/glacier
 import { updateDungeon }                                  from './levels/dungeon.js';
 import { updateStation }                                  from './levels/station.js';
 import { updateTestbed }                                  from './levels/testbed.js';
+import { updatePlateau }                                  from './levels/plateau.js';
 import { animateRunner, isRaceOver, applyRaceAtmosphere } from './minigames/runner/index.js';
 import { animateRail, isRailOver, applyRailAtmosphere, renderRail } from './minigames/rail/index.js';
 import { animateCave8 }                                  from './levels/cave.js';
@@ -48,6 +51,8 @@ import { animate as animateRestaurant }                  from './levels/levelRes
 import { triggerPulse, updateSonar, getHardcorePhase, hasSonar, devCompleteSonar } from './minigames/sonar.js';
 import { updateBeat, beatSin }                   from './beat.js';
 import { updateScenery } from './levels/forestScenery.js';
+import { updateForest } from './levels/forest.js';
+import { updateBarker } from './rabatteur.js';
 import { cueManager }                            from './audio/CueManager.js';
 import { playHoverClick, playValidateClick, playConfirmClick } from './audio/sfx.js';
 import { animateVegetation }                     from './vegetation.js';
@@ -65,7 +70,7 @@ import { addMaterial, MATERIALS }                    from './inventory.js';
 import { updateGardenFx, applyGardenAtmosphere }   from './gardenFx.js';
 import { hasSave, loadSave, applyLoad, save, deleteSave,
          setExplorationMode, isExplorationMode }       from './saveManager.js';
-import { MONOLOGUES, GARDEN } from './dialogues.js';
+import { MONOLOGUES, GARDEN, TRAVEL } from './dialogues.js';
 import { tickWorldClock, resetWorldTime, setWatchActive } from './worldClock.js';
 import { startIntroVortex } from './introVortex.js';
 import { startTutorial, updateTutorial } from './tutorial.js';
@@ -114,11 +119,12 @@ let _pendingMode = 'continue'; // 'continue' | 'exploration' (nouvelle partie : 
 // Choix du monde : la constellation de la carte du voyage (worldMap.js). En « continuer », les mondes
 // déjà visités ; en exploration, tous.
 const _homeOpen = lv => _pendingMode === 'exploration'
-  || lv === LV.FOREST || lv === LV.TESTBED || (_saved?.visitedLevels ?? _saved?.unlockedLevels ?? [0]).includes(lv);
+  || lv === LV.FOREST || lv === LV.TESTBED || lv === LV.PLATEAU || (_saved?.visitedLevels ?? _saved?.unlockedLevels ?? [0]).includes(lv);
 let _picked = false;
 const _homeMap = makeConstellation(document.getElementById('level-select'), {
   reachable: _homeOpen,
   onPick: _pickLevel,
+  clock: false,
 });
 
 const _levelSky = document.getElementById('level-sky');
@@ -264,17 +270,20 @@ function _pickLevel(index) {
   }, 350);
 }
 
+// L'atelier de la sonde d'abord (creator.js), puis l'arrivée en forêt.
 function _startNewGame() {
-  deleteSave();
-  clearAlbum();
-  resetGame();
-  resetWorldTime();
-  initSeenMonologues([]);
-  // Avant le chargement : forest.load() voit l'arrivée en file et lui laisse le monologue.
-  queueArrival();
-  _startGame(LV.FOREST);
-  startPrologue();
-  startTutorial();
+  openCreator({ mode: 'new', onDone: () => {
+    deleteSave();
+    clearAlbum();
+    resetGame();
+    resetWorldTime();
+    initSeenMonologues([]);
+    // Avant le chargement : forest.load() voit l'arrivée en file et lui laisse le monologue.
+    queueArrival();
+    _startGame(LV.FOREST);
+    startPrologue();
+    startTutorial();
+  } });
 }
 
 // ── SHOP ──────────────────────────────────────────────────────────────────────
@@ -347,11 +356,14 @@ function _canOpenWorldMap() {
 
 const _fmtI = n => String(Math.floor(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
 
+// Style « Un seul trait » de la sonde (avatar/trait.js) : sa silhouette, tracée après la scène.
+const _traitPass = makeTraitPass();
 let prevT         = 0;
 let prevDanceMode = false;
 let _prevLevel    = -1;
 let _gpSelectWas  = false;
 const MUSIC_RAIN_EDGE = 20; // s de bruine au début et à la fin du morceau de pluie
+let _gaugeAnnounced = false;
 let _gaugeFullSince = null; // horloge (s) à laquelle la jauge est passée à 100% — délai avant le hint pour laisser le monologue du node en cours se terminer
 
 // gameStarted : sans ce garde, une session laissée sur le menu d'accueil
@@ -515,20 +527,22 @@ function loop(t) {
   updateTravelHint(dt);
   if (currentLevel === LV.OCEAN) { animateMedusas(now); animateFilaments(); animateOceanFloor(now); updateSpores(dt, playerPos); updateSonar(dt, playerPos.x, playerPos.z, playerPos.y); }
   updateCreature(dt);
+  updateBarker(dt, playerPos);
   if (currentLevel === LV.SPACE) { updateLevel2(dt, playerPos); updateSonar(dt, playerPos.x, playerPos.z, playerPos.y); }
   if (currentLevel === LV.MOUNTAINS) { animateBirds(dt); animateMoutons(dt, now); animateStation(dt, now); }
   if (currentLevel === LV.DESERT) { animateDesert(dt); updateDesertQuest(playerPos); updateSporeRain(dt, playerPos); updateSonar(dt, playerPos.x, playerPos.z, playerPos.y); updateDesertWind(dt); }
-  if (currentLevel === LV.ISLAND) { updateIslandShooter(dt); updateRadio(dt, playerPos); }
+  if (currentLevel === LV.ISLAND) { updateIslandShooter(dt); updateRadio(dt, playerPos); updateIslandProgram(); }
   if (currentLevel === LV.ARENA) { updateArena(dt); updateIslandShooter(dt); }
   if (currentLevel === LV.GLACIER) { updateGlacier(dt); updateIslandShooter(dt); }
   if (currentLevel === LV.DUNGEON) { updateDungeon(dt); updateIslandShooter(dt); }
   if (currentLevel === LV.STATION) { updateStation(dt); updateIslandShooter(dt); }
   if (currentLevel === LV.TESTBED) { updateTestbed(dt); updateIslandShooter(dt); }
+  if (currentLevel === LV.PLATEAU) updatePlateau(dt);
   if (currentLevel === LV.CITY) { animateCity(dt, now); animatePetals(dt, now); updateSonar(dt, playerPos.x, playerPos.z, playerPos.y); updateRestaurantDoor(dt, playerPos); }
   updateNPCs(dt, now, playerPos);
   updateNPCProximity();
 
-  if (currentLevel === LV.FOREST) { updateSonar(dt, playerPos.x, playerPos.z, playerPos.y); updateScenery(dt, playerPos); }
+  if (currentLevel === LV.FOREST) { updateSonar(dt, playerPos.x, playerPos.z, playerPos.y); updateScenery(dt, playerPos); updateForest(dt, playerPos); }
   // Pas pendant le chargement : le décompte se jouait sous l'écran noir, avant la musique.
   if (currentLevel === LV.RUNNER && !isLevelLoading()) {
     if (isRail(window._runnerCircuit ?? 0)) { animateRail(dt); if (isRailOver) loadLevel(getLastMainLevel()); }
@@ -538,7 +552,7 @@ function loop(t) {
   if (currentLevel === LV.ANTENNA) animateAntenna(dt);
   if (currentLevel === LV.RESTAURANT) animateRestaurant(dt, now);
 
-  if (currentLevel !== LV.CAVE && currentLevel !== LV.ANTENNA && currentLevel !== LV.RESTAURANT && currentLevel !== LV.ARENA && currentLevel !== LV.GLACIER && currentLevel !== LV.DUNGEON && currentLevel !== LV.STATION && currentLevel !== LV.TESTBED) {
+  if (currentLevel !== LV.CAVE && currentLevel !== LV.ANTENNA && currentLevel !== LV.RESTAURANT && currentLevel !== LV.ARENA && currentLevel !== LV.GLACIER && currentLevel !== LV.DUNGEON && currentLevel !== LV.STATION && currentLevel !== LV.TESTBED && currentLevel !== LV.PLATEAU) {
     updateDayNight(timeDt);
     ambLight.intensity *= 0.65;
   }
@@ -562,16 +576,19 @@ function loop(t) {
   const _gm = getGaugeMax();
   const _tc = getTransmissionCount();
   document.getElementById('gauge-fill-bar').style.width = `${Math.min(100, (_g / _gm) * 100).toFixed(1)}%`;
-  document.getElementById('gauge-label').textContent    = _tc >= 10 ? '✓' : '';
+  const _full = _g >= _gm && _tc < 10 && currentLevel !== LV.ANTENNA;
+  document.getElementById('hud').classList.toggle('gauge-full', _full);
+  document.getElementById('gauge-label').textContent = _tc >= 10 ? '✓' : _full ? TRAVEL.gaugeFull(!!navigator.getGamepads?.().some(Boolean)) : '';
   if (_g >= _gm) {
     if (_gaugeFullSince === null) _gaugeFullSince = now;
     if (now - _gaugeFullSince >= 3 && currentLevel !== LV.ANTENNA) {
       triggerMonologue(MONOLOGUES.gauge_full, 'gauge_full');
-      // Première jauge pleine : la bulle indique le voyage vers l'antenne (une seule fois).
-      if (STORY_ORDER.includes(currentLevel)) announceTravel(LV.ANTENNA);
+      // À chaque remplissage, une fois par séjour plein : la bulle dit où aller et comment.
+      if (!_gaugeAnnounced && STORY_ORDER.includes(currentLevel)) { _gaugeAnnounced = true; announceTransmit(); }
     }
   } else {
     _gaugeFullSince = null;
+    _gaugeAnnounced = false;
   }
   const _fmtBuff = s => s >= 3600 ? `${Math.floor(s/3600)}h${Math.floor((s%3600)/60)}m`
                       : s >= 60   ? `${Math.floor(s/60)}m${Math.ceil(s%60)}s`
@@ -591,6 +608,8 @@ function loop(t) {
   if (currentLevel === LV.ISLAND || currentLevel === LV.ARENA || currentLevel === LV.GLACIER || currentLevel === LV.DUNGEON || currentLevel === LV.STATION || currentLevel === LV.TESTBED) afterCameraIslandShooter(dt);
   cartridgeBeforeRender();
   if (!(currentLevel === LV.RUNNER && renderRail())) renderer.render(scene, camera);
+  const _trait = getTraitAvatar();
+  if (_trait) _traitPass.render(renderer, scene, camera, _trait.hex, _trait.speedN, now);
   if (currentLevel === LV.ISLAND || currentLevel === LV.ARENA || currentLevel === LV.GLACIER || currentLevel === LV.DUNGEON || currentLevel === LV.STATION || currentLevel === LV.TESTBED) afterRenderIslandShooter(renderer);
   afterRenderPhoto();
 }

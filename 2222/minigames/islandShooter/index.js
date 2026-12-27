@@ -19,7 +19,7 @@
 import * as THREE from 'three';
 import { camera, renderer, scene } from '../../world.js';
 import { getPlayer, setShooterView, setPlayerFrozen, addCameraShake, setCamPhi, resetCamPhi, isGamepadMenuActive,
-         setPhiRangeOverride, setCamDistOverride, setCamYawLocked, setAvatarHidden, getCamTheta, setJumpBlocked } from '../../player.js';
+         setPhiRangeOverride, setCamDistOverride, setCamYawLocked, setAvatarHidden, getCamTheta, setJumpBlocked, isSprinting, setSprintBlocked } from '../../player.js';
 import { audioManager } from '../../audio/AudioManager.js';
 import { cueManager } from '../../audio/CueManager.js';
 import { playTone, playNoise, playSfx, setToneGain } from '../../audio/sfx.js';
@@ -41,7 +41,7 @@ import { ISLAND_SHOOTER as T } from '../../dialogues.js';
 import { buildUnits, disposeUnits, drawMerc, hideMerc, drawBoat, hideBoat, drawItem, hideItem, colorItem,
          drawRing, hideRing, drawAura, hideAura, drawLane, hideLane, RING_N, AURA_N, LANE_N, flushUnits, TORSO_Y, TIKI_HEAD_Y,
          setBrightGround as brightUnits } from './units.js';
-import { MISSIONS, MISSION_IDS, RADIO_IDS } from './missions.js';
+import { MISSIONS, RADIO_IDS, PLATEAU_IDS } from './missions.js';
 import { initLoot, dropLoot, lootTargets, updateLoot, disposeLoot, lootPicked, lootSummary } from './loot.js';
 import { initHazards, disposeHazards, clearHazards, updateHazards, lob, zap, addFog, inFog } from './hazards.js';
 import { G, rr, landSpot, seaSpot, tally, sayOnce } from './state.js';
@@ -110,7 +110,7 @@ const LOCK_RANGE    = [0, Infinity];
 // mourir), une salve est pleine dès qu'elle les a tous, et RELOAD_BASE s de rechargement entre deux salves, sans
 // verrouiller pendant (contre le « spam » ; combat.js : setReload). Avant : 4 verrous, 2 par ennemi, pleine à 4.
 const LOCK_BASE     = { max: 2, step: 0.2, radius: 0.12, perTarget: Infinity, waitImpact: true };
-const RELOAD_BASE   = 4;
+const RELOAD_BASE   = 3.5;    // 4 s jusqu’au 27/12
 // Écart gardé entre deux ennemis au sol (× leurs tailles) : 0,9 jusqu'au 23/12, les paquets se balayaient d'un geste.
 const SEP           = 2;
 const SHIELD_EVERY  = 30;     // abattus pour un cœur bleu (20 avant le 21/10)
@@ -255,11 +255,12 @@ const AIM_FAR = 150;
 // Banc d'essai (missions.js : test, 23/12) : variantes de la visée à basculer en jouant (touches 1 à 4), pour la
 // session ; hors du banc, rien ne change. hp : PV sous les ennemis · cap : plafond de verrous par cible (sans lui, rester
 // sur une cible y ajoute des verrous ; oui par défaut depuis le 23/12)
-// (lockon.js) · slow : réticule ralenti (SLOW_AIM) tant qu'on verrouille · dmg : dégâts à l'impact · reload : rechargement
+// (lockon.js) · dmg : dégâts à l'impact · reload : rechargement (le réticule ralenti en verrouillant, touche 3, est retiré
+// le 23/12)
 // entre deux salves (combat.js : setReload), _reloadS s, réglé sur 6 / 7 par pas de RELOAD_STEP. Verrous par salve : _locksS,
 // réglés sur 8 / 9 (2 au départ, 23/12 ; LOCK_BASE.max ailleurs) ; au banc, une salve est pleine dès qu'elle les a tous.
 // hp : touche 1, l'affichage des PV (le même réglage que celui du lobby, _hpMode).
-const TEST_OPTS = { hp: true, cap: true, slow: true, dmg: false, reload: true };
+const TEST_OPTS = { hp: true, cap: true, dmg: false, reload: true };
 // PV sous les ennemis, partout depuis le 23/12 : 'bar' (une barre longue comme les PV de départ), 'num' (le nombre) ou
 // false ; au choix dans les réglages du lobby (getHpDisplay), sauvegardé. Les missiles restants (une pastille par
 // missile) ont été essayés et écartés : les PV se lisent mieux. Affichés ×10 hors du banc (_hpK) : 10 = un missile.
@@ -283,20 +284,15 @@ const _heavy = K => K.hull >= 4 * (_test ? TEST_DMG : 1);
 // jauge pleine (23/12) ; 30 abattus, c'était trop.
 const ACTIVES = { cloche: { charge: 20, dur: 6, col: 0x88DDFF } };   // 3 s : trop court (23/12)
 let _active = 'cloche', _actFrom = 0, _actUses = 0, _bellT = 0, _bell = null;
-const TEST_KEYS = { Digit1: 'hp', Digit2: 'cap', Digit3: 'slow', Digit4: 'dmg', Digit5: 'reload' };
+const TEST_KEYS = { Digit1: 'hp', Digit2: 'cap', Digit4: 'dmg', Digit5: 'reload' };
 const RELOAD_STEP = 0.2, RELOAD_MAX = 8, LOCKS_MAX = 8;
-let _reloadS = 4, _locksS = 2;   // 1,2 s puis 2,5 s : « il faut plus » (23/12)
-const SLOW_AIM = 0.5, AIM_BACK = 8;
+let _reloadS = 3.5, _locksS = 2;   // 1,2 s puis 2,5 s : « il faut plus » (23/12)
 let _test = false, _testEl = null, _hpEl = null;
 const _hpTags = [];
 const _opt = k => _test && TEST_OPTS[k];
-// Réticule lent à la souris : elle garde sa vitesse, l'écart avec le réticule s'accumule pendant l'appui, puis se
-// résorbe après le relâché (AIM_BACK /s) — le curseur système est caché, on ne le voit pas filer devant.
-const _aimOff = { x: 0, y: 0 };
 function _onTopMouseMove(e) {
-  const x = e.clientX / innerWidth * 2 - 1, y = 1 - e.clientY / innerHeight * 2;
-  if (_mouseHeld && _opt('slow')) { _aimOff.x -= (x - _mouseNdc.x) * (1 - SLOW_AIM); _aimOff.y -= (y - _mouseNdc.y) * (1 - SLOW_AIM); }
-  _mouseNdc.x = x; _mouseNdc.y = y;
+  _mouseNdc.x = e.clientX / innerWidth * 2 - 1;
+  _mouseNdc.y = 1 - e.clientY / innerHeight * 2;
   _aimMouse = true;
 }
 
@@ -306,6 +302,7 @@ export function isIslandShooterActive() { return _on; }
 let _pendingMission = null, _away = false;
 export function setPendingMission(mission) { _pendingMission = mission; }
 export function takePendingMission() { const m = _pendingMission; _pendingMission = null; return m; }
+export function hasPendingMission() { return _pendingMission != null; }
 // Après la caméra (main.js) : ce qui suit le regard sans retard d'une frame.
 export function afterCameraIslandShooter(dt) {
   if (!_on || _phase === 'end') return;
@@ -315,9 +312,14 @@ export function afterCameraIslandShooter(dt) {
 export function afterRenderIslandShooter(renderer) { if (_on && _phase !== 'end') renderOrb(renderer); }
 export function hasPlayedIslandShooter() { return _played; }
 export function getIslandShooterRecord(id) { return _records[id] ?? null; }
-// Une mission s'ouvre en gagnant la précédente ; toutes ouvertes en exploration (comme les mondes).
-// Une mission déjà jouée reste ouverte : le donjon inséré en 2e ne doit pas refermer les suivantes.
-export function isMissionOpen(id) { return id === MISSION_IDS[0] || !!_records[id - 1]?.won || !!_records[id] || isExplorationMode(); }
+// Un programme du plateau s'ouvre en gagnant le précédent de la grille (PLATEAU_IDS) ; le premier, le banc
+// d'essai et la mission de la radio sont ouverts d'office ; tout est ouvert en exploration (comme les mondes).
+// Une mission déjà jouée reste ouverte : un programme inséré dans la grille ne doit pas refermer les suivants.
+export function isMissionOpen(id) {
+  if (isExplorationMode() || _records[id] || MISSIONS[id]?.test) return true;
+  const grid = PLATEAU_IDS.filter(i => !MISSIONS[i].test), k = grid.indexOf(id);
+  return k <= 0 || !!_records[grid[k - 1]]?.won;
+}
 // order 2 : L'ère glaciaire a pris la 4e fréquence le 17/10, Le grand large est passé 5e.
 // order 3 : le donjon a pris la 2e fréquence le 24/10, les suivantes ont pris +1.
 export function getIslandShooterSave() { return { played: _played, records: _records, order: 3 }; }
@@ -354,7 +356,7 @@ export function startIslandShooter({ heightFn, waterY, mission = 1, onClose, hid
   setPlayerFrozen(false);   // l'enlèvement gèle le joueur jusqu'à l'arène
   _M = MISSIONS[mission]; _K = _M.kinds; _TM = T.missions[mission]; _total = _M.waves.length + 1;
   // Jauge pleine au départ, sans l'annoncer (_superWas) : la radio parle déjà du départ de la mission.
-  _test = !!_M.test; _aimOff.x = _aimOff.y = 0; _actFrom = -ACTIVES[_active].charge; _actUses = 0; _bellT = 0; _superWas = true;
+  _test = !!_M.test; _actFrom = -ACTIVES[_active].charge; _actUses = 0; _bellT = 0; _superWas = true;
   _onClose = onClose ?? null;
   _t = 0; _hp = _hpMax = HP_MAX; _inv = 0; _stopT = 0; _hintT = HINT_T; _offerIn = 0; _regenK = 0;
   _evo = 0; _evoK = 0;
@@ -375,6 +377,7 @@ export function startIslandShooter({ heightFn, waterY, mission = 1, onClose, hid
     // Carte choisie (dans le geste du joueur) : on rend la main, et la souris en première personne.
     afterOffer: () => { _waveT = OFFER_NEXT; },
     hp: () => ({ hp: _hp, max: _hpMax }),
+    hitstop: sec => { _stopT = Math.max(_stopT, sec); },
     heal: n => { _hp = Math.min(_hpMax, _hp + n); }, invuln: sec => { _inv = Math.max(_inv, sec); },
     addMaxHp: n => { _hpMax += n; _hp += n; }, setMaxHp: n => { _hpMax = n; _hp = Math.min(_hp, n); } });
 
@@ -590,6 +593,40 @@ function _bellHit() {
   _bellHitK = 1;
   playTone(1200, { dur: 0.12, vol: 0.1, type: 'triangle', to: 600 });
 }
+// Endurance (25/12 : « trop facile de courir tout le temps, trop dur sans courir ») : courir vide la jauge en
+// STAM_RUN s, elle remonte en STAM_REFILL s dès qu'on ne court plus (deux fois plus lentement, choix de l'utilisateur).
+// À sec, on marche jusqu'à STAM_RESUME, même Maj tenue (sans ce seuil, la course hoquetait à chaque goutte).
+// La jauge, un arc à côté de la sonde, ne se montre que quand elle n'est pas pleine.
+// 5 s et 10 s jusqu’au 27/12 : trop de réserve au départ.
+const STAM_RUN = 3.5, STAM_REFILL = 7, STAM_RESUME = 0.3, STAM_C = 2 * Math.PI * 13;
+let _stam = 1, _winded = false, _stamEl = null, _stamArc = null;
+function _updateStamina(dt, p) {
+  const running = _phase === 'play' && isSprinting() && Math.hypot(_vel.x, _vel.z) > 1;
+  _stam = running ? Math.max(0, _stam - dt / STAM_RUN) : Math.min(1, _stam + dt / STAM_REFILL);
+  if (_stam <= 0) _winded = true;
+  else if (_winded && _stam >= STAM_RESUME) _winded = false;
+  setSprintBlocked(_winded);
+  if (!_stamEl) {
+    _stamEl = document.createElement('div');
+    Object.assign(_stamEl.style, { position: 'fixed', zIndex: '57', pointerEvents: 'none', width: '32px', height: '32px',
+      margin: '-16px 0 0 -16px', transition: 'opacity .3s' });
+    _stamEl.innerHTML = `<svg width="32" height="32" viewBox="0 0 32 32"><circle cx="16" cy="16" r="13" fill="rgba(10,8,20,.45)"
+      stroke="rgba(255,255,255,.15)" stroke-width="4"/><circle id="is-stam" cx="16" cy="16" r="13" fill="none" stroke-width="4"
+      stroke-linecap="round" stroke-dasharray="${STAM_C}" transform="rotate(-90 16 16)"/></svg>`;
+    document.body.appendChild(_stamEl);
+    _stamArc = _stamEl.querySelector('#is-stam');
+  }
+  // Vue de haut : à droite de la sonde ; première personne : sous le réticule.
+  if (_top) {
+    _v.set(p.x, p.y + 1.2, p.z).project(camera);
+    _stamEl.style.left = `${(_v.x + 1) / 2 * innerWidth + 46}px`; _stamEl.style.top = `${(1 - _v.y) / 2 * innerHeight}px`;
+  } else { _stamEl.style.left = '50%'; _stamEl.style.top = '64%'; }
+  const low = _winded || (_stam < 0.25 && Math.floor(_t * 6) % 2 === 0);
+  _stamEl.style.opacity = _stam < 1 && _phase === 'play' ? '1' : '0';
+  _stamArc.setAttribute('stroke', low ? '#FF5566' : '#7CFFB0');
+  _stamArc.setAttribute('stroke-dashoffset', `${STAM_C * (1 - _stam)}`);
+}
+
 // En première personne, on est dans la bulle : la sphère ne se voit pas de l'intérieur, un liseré cyan borde l'écran.
 let _bellEl = null;
 function _updateBell(dt, p) {
@@ -687,7 +724,7 @@ function _pollPad(dt = 0) {
   if (!gp) return;
   const fire = !isGamepadMenuActive() && !!(gp.buttons[7]?.pressed || gp.buttons[5]?.pressed);
   if (fire || Math.abs(gp.axes[2] ?? 0) > 0.3 || Math.abs(gp.axes[3] ?? 0) > 0.3) _padSeen = true;
-  if (_top && !_paused && padMoveReticle(_reticle, gp.axes[2] ?? 0, gp.axes[3] ?? 0, dt, _gpFireWas && _opt('slow') ? SLOW_AIM : 1)) _aimMouse = false;
+  if (_top && !_paused && padMoveReticle(_reticle, gp.axes[2] ?? 0, gp.axes[3] ?? 0, dt)) _aimMouse = false;
   if (fire && !_gpFireWas && _phase === 'play') pressFire();
   if (!fire && _gpFireWas) _release();
   _gpFireWas = fire;
@@ -1571,12 +1608,7 @@ export function updateIslandShooter(dt) {
 
   let yaw;
   if (_top) {
-    // Souris : sa position réelle, plus l'écart du réticule lent (banc d'essai).
-    if (!_mouseHeld) { const k = Math.exp(-AIM_BACK * dt); _aimOff.x *= k; _aimOff.y *= k; }
-    if (_aimMouse) {
-      _reticle.x = Math.max(-0.97, Math.min(0.97, _mouseNdc.x + _aimOff.x));
-      _reticle.y = Math.max(-0.95, Math.min(0.95, _mouseNdc.y + _aimOff.y));
-    }
+    if (_aimMouse) { _reticle.x = _mouseNdc.x; _reticle.y = _mouseNdc.y; }
     _ray.setFromCamera(_reticle, camera);
     yaw = 0;
     if (_ray.ray.intersectPlane(_plane, _aim)) {
@@ -1696,6 +1728,7 @@ export function updateIslandShooter(dt) {
   _sayT -= dt;
   if (_aimEl) _aimEl.style.display = !_aimReady() && _phase === 'play' && !_paused ? 'block' : 'none';
   _updateSuperGauge(dt);
+  _updateStamina(dt, p);
   _updateBell(dt, p);
   _updateThreats(p);
   _drawHp();
@@ -1887,7 +1920,6 @@ function _toggleTest(k) {
   if (k === 'hp') cycleHpDisplay(); else TEST_OPTS[k] = !TEST_OPTS[k];
   if (k === 'cap') setLockUncapped(!TEST_OPTS[k]);
   if (k === 'reload') _applyReload();
-  if (k === 'slow') _aimOff.x = _aimOff.y = 0;
   _renderTest();
   playTone(TEST_OPTS[k] ? 990 : 660, { dur: 0.08, vol: 0.08, type: 'square', cutoff: 2500 });
 }
@@ -1993,8 +2025,7 @@ function _finish(outcome) {
   let gain = 0;
   if (outcome !== 'quit' && !_test) {
     const perf = Math.min(PERF_CAP, (pts - _loopPts0) / PAR);
-    gain = Math.round(perf * BASE_DATA_RATE * (outcome === 'won' ? WIN_BONUS : 1) * _loopK(LOOP_PAY)
-      * (ownedItems().includes('piggy') ? ITEMS.piggy.dataMul : 1));   // Tirelire
+    gain = Math.round(perf * BASE_DATA_RATE * (outcome === 'won' ? WIN_BONUS : 1) * _loopK(LOOP_PAY));
     _runGain += gain;
   }
   disposeHud();
@@ -2166,6 +2197,8 @@ function _teardown() {
   setLockUncapped(false); _test = false;
   if (_bell) { scene.remove(_bell); for (const c of _bell.children) { c.geometry.dispose(); c.material.dispose(); } _bell = null; }
   _bellEl?.remove(); _bellEl = null;
+  _stamEl?.remove(); _stamEl = _stamArc = null; _stam = 1; _winded = false;
+  setSprintBlocked(false);
   _threatArcs.length = 0;
   _mercs.length = 0; _boats.length = 0; _items.length = 0; _rings.length = 0; _targets.length = 0; _queue.length = 0;
   _mouseHeld = false; _gpFireWas = _gpSuperWas = _superWas = false; _superIdle = 0; _paused = false; _ownMusic = false;

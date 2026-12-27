@@ -12,6 +12,7 @@ import { getDirectorSave, setDirectorSave } from './raceLobby.js';
 import { STORY_ORDER } from './levelIds.js';
 import { getLevelSeeds, restoreLevelSeeds } from './levelManager.js';
 import { getInventorySave } from './inventory.js';
+import { getSondeSave, restoreSondeSave } from './avatar/index.js';
 
 const KEY     = 'softbody_save';
 // v4 (28/10) : refonte de l'économie (ECONOMIE.md). Les saves d'avant sont effacées,
@@ -37,6 +38,7 @@ export function save(currentLevel) {
     visitedLevels:  getVisitedLevels(),
     upgrades: { ...upgrades },
     inventory: getInventorySave(),
+    sonde: getSondeSave(),
     runnerRecords: getAllRecords(),
     discoveredInedits: getDiscoveredInedits(),
     veilleeRank:   getVeilleeRank(),
@@ -90,6 +92,7 @@ export function applyLoad(data) {
   if (data.islandShooter) setIslandShooterSave(data.islandShooter);
   setDirectorSave(data.railTuto);
   if (data.runnerRecords) setAllRecords(data.runnerRecords);
+  restoreSondeSave(data.sonde);
 }
 
 export function deleteSave() {

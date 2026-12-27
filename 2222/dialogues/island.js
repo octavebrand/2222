@@ -99,9 +99,8 @@ export const ISLAND_SHOOTER = {
   // PLACEHOLDER — noms et phrases des objets (offrandes) et des fioles (lâchées par les ennemis, effet de 20 s).
   items: {
     lava:      { name: 'Masque de lave',   desc: 'tes missiles frappent deux fois plus fort' },
-    // Faucon, chouette, requin-marteau, Regard de prédateur : effet retiré le 23/12, nouveau à trouver (plus offerts d'ici là).
-    hawk:      { name: 'Œil de faucon',    desc: 'effet à venir' },
-    owl:       { name: 'Œil de chouette',  desc: 'effet à venir' },
+    hawk:      { name: 'Œil de faucon',    desc: 'rechargement −25 % · réticule plus large' },
+    owl:       { name: 'Œil de chouette',  desc: 'rechargement −15 %' },
     teeth:     { name: 'Collier de dents', desc: '+2 verrous par salve' },
     splash:    { name: 'Gerbe de sable',   desc: 'chaque impact éclabousse autour' },
     chain:     { name: 'Ricochet',         desc: 'un ennemi abattu relance souvent un missile' },
@@ -163,7 +162,7 @@ export const ISLAND_SHOOTER = {
     hermit:      { name: 'Bernard-l’ermite',     desc: '+1 verrou par vague finie sans coup reçu (jusqu’à +3) ; un coup les fait perdre' },
     bigfish:     { name: 'Gros poisson',         desc: 'à chaque vague, l\'ennemi le plus solide (hors boss) tombe à 10 PV' },
     trident:     { name: 'Trident',              desc: '+2 verrous par salve · rechargement −25 %' },
-    hammerhead:  { name: 'Requin-marteau',       desc: 'effet à venir' },
+    hammerhead:  { name: 'Requin-marteau',       desc: 'chaque ennemi abattu raccourcit le rechargement en cours de 0,5 s' },
     albatross:   { name: 'Plume d’albatros',     desc: 'rechargement −15 % · tu cours 15 % plus vite' },
     spyglass:    { name: 'Lunette de pirate',    desc: 'rechargement −25 %, mais dégâts −10 %' },
     hummingbird: { name: 'Colibri',              desc: '+1 verrou par salve · tu cours 10 % plus vite · +1 cœur bleu' },
@@ -175,10 +174,10 @@ export const ISLAND_SHOOTER = {
     tortoise:    { name: 'Carapace de tortue',   desc: '+1 cœur · +1 cœur bleu' },
     buoy:        { name: 'Bouée',                desc: 'au dernier cœur, 3 cœurs bleus d’un coup (une fois par mission)' },
     compass:     { name: 'Boussole',             desc: 'le réticule glisse vers l’ennemi le plus proche' },
-    piggy:       { name: 'Tirelire',             desc: 'data de fin de mission +25 %' },
+    piggy:       { name: 'Tir de couverture',    desc: 'pendant le rechargement, un petit missile par seconde (5 dégâts) sur l\'ennemi le plus proche' },
     jelly:       { name: 'Méduse',               desc: 'un ennemi verrouillé avance deux fois moins vite jusqu’à l’impact' },
     turtleEgg:   { name: 'Œuf de tortue',        desc: 'éclot au bout de 3 vagues : un objet rare, parfois légendaire' },
-    net:         { name: 'Filet de pêche',       desc: 'butin en double' },
+    net:         { name: 'Filet de pêche',       desc: 'chaque verrou laissé vide dans une salve raccourcit le rechargement de 25 %' },
     fireflies:   { name: 'Lucioles',             desc: 'à chaque salve, deux lucioles tirent chacune sur l’ennemi le plus proche' },
     sonar:       { name: 'Sonar',                desc: 'chaque coup reçu lance une onde qui tire sur tout ce qu’elle touche' },
     crabCrown:   { name: 'Couronne du roi crabe', desc: '+3 verrous par salve · rechargement −25 %' },
@@ -216,13 +215,13 @@ export const ISLAND_SHOOTER = {
   sets: {
     eclipse2: { name: 'Éclipse',     desc: '+2 verrous ; une salve pleine plonge l’arène dans le noir 2 s : missiles ×3, les ennemis ne tirent plus' },
     dragon2:  { name: 'Dragon · 2/3', desc: 'tes missiles enflamment : 1 dégât par seconde pendant 3 s' },
-    dragon3:  { name: 'Dragon',      desc: 'transformation : chaque salve pleine crache un souffle de feu devant toi' },
+    dragon3:  { name: 'Dragon',      desc: 'transformation : chaque salve crache un souffle de feu devant toi' },
   },
   // Synergies : deux objets précis ensemble (SYNERGIES, items.js) ; bandeau à la découverte.
   synergyKicker: 'SYNERGIE',
   synergies: {
     sandChain:  { name: 'Ricochet de sable', desc: 'éclaboussures plus fortes, ricochets bien plus fréquents' },
-    predator:   { name: 'Regard de prédateur', desc: 'effet à venir' },
+    predator:   { name: 'Regard de prédateur', desc: 'rechargement encore −20 %' },
     twinMasks:  { name: 'Masques jumeaux',   desc: 'dégâts ×3' },
     hungry:     { name: 'Totem affamé',      desc: 'le petit totem tire deux fois plus' },
     resonance:  { name: 'Résonance',         desc: 'l\'objet actif se recharge encore plus vite' },
@@ -256,7 +255,7 @@ export const ISLAND_SHOOTER = {
   // Banc d'essai : le panneau des variantes de la visée (touches 1 à 4) et la vague sans total.
   test: {
     title:    'banc d\'essai',
-    opts:     { hp: 'PV', cap: 'plafond de verrous', slow: 'réticule lent en verrouillant', dmg: 'dégâts à l\'impact',
+    opts:     { hp: 'PV', cap: 'plafond de verrous', dmg: 'dégâts à l\'impact',
                 reload: 'rechargement entre deux salves' },
     on:       'oui',
     off:      'non',

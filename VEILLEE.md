@@ -28,7 +28,7 @@ La plaza est un réseau : 10 rayons × 5 anneaux. Les ennemis suivent les lignes
 
 | Anneau | Rayon | Rôle |
 |---|---|---|
-| extérieur | 27,75 | portes de spawn (stèles) |
+| extérieur | 27,75 | portes de spawn (petites paraboles depuis le 27/12) |
 | pose extérieure | 21,75 | nœuds de pose (ajouté le 2026-09-27, ancien anneau des portes) |
 | pose médiane | 15,75 | nœuds de pose |
 | pose intérieure | 10,75 | nœuds de pose |

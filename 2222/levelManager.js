@@ -26,6 +26,7 @@ import * as testbed         from './levels/testbed.js';
 import * as glacier         from './levels/glacier.js';
 import * as dungeon         from './levels/dungeon.js';
 import * as station         from './levels/station.js';
+import * as plateau         from './levels/plateau.js';
 
 // Glob plutôt qu'un import() à chemin variable : Vite n'embarque pas un import
 // marqué @vite-ignore, les cues manquaient donc en prod (404 → HTML → plus de musique).
@@ -53,7 +54,7 @@ export let activeBoundShape = 'square';
 // Restaurant des droids : accès via porte dans city.js, hors du voyage (worldMap.js). Le "minijeu" vue de haut n'est pas un niveau
 // à part : l'Hôte du restaurant recharge juste city.js avec la caméra basculée
 // en mode GTA (cf city.js/enterGtaView).
-const LEVELS = [forest, ocean, mountains, space, desert, city, island, runner, cave, levelAntenna, levelRestaurant, arena, glacier, dungeon, station, testbed];
+const LEVELS = [forest, ocean, mountains, space, desert, city, island, runner, cave, levelAntenna, levelRestaurant, arena, glacier, dungeon, station, testbed, plateau];
 
 setLevelCallbacks(
   () => loadLevel((currentLevel + 1) % LEVELS.length),
@@ -81,6 +82,7 @@ export function getAudioSlug(index) {
     null,            // DUNGEON (idem)
     null,            // STATION (idem)
     null,            // TESTBED (idem)
+    null,            // PLATEAU (pas encore de morceau)
   ];
   return AUDIO_SLUG[index];
 }
@@ -156,6 +158,7 @@ const AUDIO_LOAD_TIMEOUT = 20_000;
 let _levelSeeds = {};
 export function getLevelSeed(index)       { return _levelSeeds[index] ?? LEVELS[index].defaultSeed ?? null; }
 export function getDefaultLevelSeed(index) { return LEVELS[index].defaultSeed ?? null; }
+export function getLevelTour(index)       { return LEVELS[index]?.tour ?? null; } // visite guidée (cinematics/tour.js)
 export function setLevelSeed(index, seed) { if (seed === null) delete _levelSeeds[index]; else _levelSeeds[index] = seed; }
 export function getLevelSeeds()           { return { ..._levelSeeds }; }
 export function restoreLevelSeeds(s)      { _levelSeeds = { ...(s ?? {}) }; }

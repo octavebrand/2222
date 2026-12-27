@@ -237,7 +237,7 @@ function makeGhosts(count = 8) {
 
   _creaturesNPC = {
     mesh: anchor,
-    name: 'Créatures',
+    name: 'Créatures', who: 'creatures',
     lines: DIALOGUES.l2_fantomes,
     lineIndex: 0,
     visible: true,
@@ -366,7 +366,7 @@ function makeWireMind() {
   _objects.push(g);
 
   _wireMindNPC = {
-    mesh: g, name: NAMES.entite,
+    mesh: g, name: NAMES.entite, who: 'entite',
     lines: DIALOGUES.l2_entite,
     lineIndex: 0, type: 'immobile', visible: true, hitR: 1.2,
     gameModule: null, raceState: null, fogState: null, pacteState: null,
@@ -422,7 +422,7 @@ function _buildTerminal() {
 
   const prompt = _terminalWon ? ARIA_PROMPT_POSTGAIN : ARIA_PROMPT;
   const termNPC = {
-    mesh: _terminalSensor, name: 'Terminal',
+    mesh: _terminalSensor, name: 'Terminal', who: 'aria',
     lines: [], lineIndex: 0, visible: true, hitBox: [2.3, 1.7],
     customOpen: () => {
       if (isTerminusOpen()) return;
@@ -483,7 +483,7 @@ function _buildTerminal() {
   _sheepSensor.position.set(sx, sy + 1.0, sz);
   scene.add(_sheepSensor);
   const sheepNPC = {
-    mesh: _sheepSensor, name: 'Mouton loucheur',
+    mesh: _sheepSensor, name: 'Mouton loucheur', who: 'moutonLoucheur',
     lines: DIALOGUES.l2_mouton_loucheur,
     lineIndex: 0, visible: true, hitR: 0.6,
   };

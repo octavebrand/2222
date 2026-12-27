@@ -10,14 +10,14 @@ import { TUTORIAL } from './dialogues.js';
 import { makeWorldHint } from './worldHint.js';
 import { isCinematicPlaying } from './cinematics/index.js';
 
-const STEPS       = ['move', 'jump', 'multi', 'glide', 'sprint', 'sonar', 'talk'];
+// Le déplacement seulement : la stèle (« E pour lire ») et le sonar viennent avec le fil de la forêt (forest.js).
+const STEPS       = ['move', 'jump', 'multi', 'glide', 'sprint'];
 const FIRST_DELAY = 7;    // après le monologue d'arrivée, pour ne pas le chevaucher
 const MIN_SHOW    = 1.2;  // une consigne déjà "faite" ne doit pas juste clignoter
 const GAP         = 0.9;  // pause entre deux consignes (fondu compris)
-const TALK_SHOW   = 7;    // dernière consigne : aucun PNJ garanti à portée, juste affichée
 
 let _hint = null;
-let _active = false, _step = 0, _wait = 0, _shownT = -1, _holdT = 0, _dist = 0, _lastX = 0, _lastZ = 0, _sonar = false;
+let _active = false, _step = 0, _wait = 0, _shownT = -1, _holdT = 0, _dist = 0, _lastX = 0, _lastZ = 0;
 
 // e.code désigne la position physique (KeyW = Z en AZERTY) : on lit le vrai
 // caractère quand le navigateur le permet (Chrome), sinon on devine par la langue.
@@ -43,8 +43,7 @@ function _build() {
   if (!_hint) _hint = makeWorldHint();
 }
 
-// KeyQ = sonar (main.js) ; Triangle à la manette dispatche aussi KeyQ (player.js).
-window.addEventListener('keydown', e => { if (e.code === 'KeyQ') _sonar = true; });
+export const isTutorialActive = () => _active;
 
 export function startTutorial() {
   _build();
@@ -66,8 +65,6 @@ function _done(id, dt) {
   if (id === 'multi')  return above > 4;   // un seul saut plafonne vers 1.5u
   if (id === 'glide')  { _holdT = isGliding()   ? _holdT + dt : 0; return _holdT > 0.5; }
   if (id === 'sprint') { _holdT = isSprinting() ? _holdT + dt : 0; return _holdT > 0.5; }
-  if (id === 'sonar')  return _sonar;
-  if (id === 'talk')   return _shownT > TALK_SHOW;
   return true;
 }
 
@@ -82,7 +79,7 @@ export function updateTutorial(dt) {
   const id = STEPS[_step];
   if (_shownT < 0) {
     const p = getPlayer().position;
-    _shownT = 0; _holdT = 0; _dist = 0; _lastX = p.x; _lastZ = p.z; _sonar = false;
+    _shownT = 0; _holdT = 0; _dist = 0; _lastX = p.x; _lastZ = p.z;
     _hint.setText(TUTORIAL[id](_labels(), 1 + upgrades.extraJumps));
   }
   _hint.show();

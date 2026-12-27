@@ -37,7 +37,7 @@ export const SHIELD_KILLS = 20;   // kills pour un bouclier (10 était trop gén
 const SCALE        = [0, 3, 5, 7, 10, 12, 15, 17];   // demi-tons, pentatonique mineure : une note par impact (son classique)
 const FREE_STEP    = 0.09;   // écart entre impacts quand le morceau n'a pas de grille (tempo changeant)
 const CHAIN_R      = 18;     // ricochet : portée du missile relancé depuis un ennemi abattu
-const MODS0 = { dmg: 1, mul: 1, splash: 0, splashP: 1, splashMul: 0, chainP: 0, step: 1, radius: 1, extra: 0, reload: 1,
+const MODS0 = { dmg: 1, mul: 1, splash: 0, splashP: 1, splashMul: 0, chainP: 0, step: 1, radius: 1, extra: 0, reload: 1, emptyCut: 0,
                 perTarget: 0, solo: false, charge: false, pair: false, laser: false, lob: false,
                 superMul: 1, shieldMax: 1, chainMax: CHAIN_MAX, keepChain: false, mSpeed: 1, mSize: 1, tint: 0xFFFFFF };
 
@@ -53,6 +53,7 @@ let _origin = null, _yaw = 0, _camera = null, _targets = [], _now = 0, _reticle 
 //   lob      — missiles en cloche (Noix de coco) ; tint — couleur des missiles
 //   chainP   — chance qu'un ennemi abattu relance un missile vers le plus proche
 //   step / radius / reload — multiplicateurs du temps de verrouillage, du cercle du réticule, du rechargement
+//   emptyCut — chaque verrou laissé vide dans une salve raccourcit son rechargement d'autant (Filet de pêche ; 25 % au plus restent)
 //   extra    — verrous en plus (salve plus grande, multiplicateur compris)
 //   superMul — la surcharge se remplit d'autant plus vite
 //   shieldMax — boucliers gagnés en stock (1 = pas de stock)
@@ -122,6 +123,9 @@ export function combatStats() { return _s; }
 // 0 : pas de rechargement (les circuits, les missions de l'île pour l'instant). La surcharge n'est pas concernée.
 let _reload = 0, _reloadT = 0, _reloadDur = 1, _held = false;   // _reloadDur : celle de la salve, objets compris
 export function setReload(sec) { _reload = sec; _reloadT = Math.min(_reloadT, sec); }
+// Raccourcit le rechargement en cours de sec s (Requin-marteau : un abattu pendant le rechargement).
+export const reloadLeft = () => _reloadT;
+export function cutReload(sec) { if (_reloadT > 0) _reloadT = Math.max(0.001, _reloadT - sec); }
 
 export function pressFire() { if (_s) { _held = true; if (_reloadT <= 0) startLock(); } }
 
@@ -161,7 +165,7 @@ function _super(now) {
 
 function _fire(locks, now, superShot, full) {
   _s.bestChain = Math.max(_s.bestChain, _s.chain);
-  if (!superShot && locks.length) _reloadT = _reloadDur = _reload * _mods.reload;
+  if (!superShot && locks.length) _reloadT = _reloadDur = _reload * _mods.reload * Math.max(0.25, 1 - _mods.emptyCut * Math.max(0, lockMax() - locks.length));
   // Sans grille calibrée, le 120 BPM de repli tomberait à côté de la musique : impacts à intervalle fixe.
   const grid = cueManager.isBeatCalibrated();
   if (locks.length) fireVolley(locks, now, grid ? 15 / cueManager.getBPM() : FREE_STEP, grid ? cueManager.getBeatOrigin() : null,

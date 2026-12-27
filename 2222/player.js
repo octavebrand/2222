@@ -3,25 +3,36 @@ import { scene, camera, renderer, lerp, stairHeightAt } from './world.js';
 import { activeHeightFn, activeBoundCX, activeBoundCZ, activeBoundR, activeBoundShape } from './levelManager.js';
 import { beatImpulse } from './beat.js';
 import { upgrades, isShopOpen, getSpeedBuff as _speedBuff, getJumpBuff as _jumpBuff, hasGardenFx } from './idle.js';
-import { getSonarSpeedMult, getSonarJumpMult } from './minigames/sonar.js';
 import { getDesertWindPush, updateDesertWindCamera } from './minigames/desertWind.js';
 import { resolvePosition, resolveCircles } from './collision.js';
 import { resolveNPCs } from './npc.js';
 import { playHoverClick } from './audio/sfx.js';
 import { wornLooks, applyLook, animLook, lookOf, makeTrail, makeCoreSpiral } from './cosmetics.js';
-import { makeScaphandre, getAvatar } from './scaphandre.js';
+import { makeAvatar, getSonde } from './avatar/index.js';
+import { isLite } from './quality.js';
 
 export let gameStarted = false;
 export function setGameStarted() { gameStarted = true; }
 
 // ── PLAYER MESH ───────────────────────────────────────────────────────────────
-// Deux avatars dans le même groupe : le Scaphandre (scaphandre.js, par défaut) et la sonde v1,
-// deux formes emboîtées ivoire chaud (« vanilla », au choix dans le menu Tab).
+// Deux avatars dans le même groupe : la sonde composée dans l'atelier (avatar/, creator.js ; le Scaphandre
+// par défaut) et la sonde v1, deux formes emboîtées ivoire chaud (« vanilla », le style Sonde v1 de l'atelier).
+// La sonde est refaite quand on la retouche, ou qu'un cœur rare du mécano change sa couleur.
 const player = new THREE.Group();
 const ballAvatar = new THREE.Group();
 player.add(ballAvatar);
-const scaph = makeScaphandre(scene);
-player.add(scaph.group);
+let scaph = null, _sondeKey = '', _dim = 0;
+function _sondeSync(look) {
+  const cfg = getSonde(), key = JSON.stringify(cfg) + '|' + look.core;
+  if (key === _sondeKey) return false;
+  _sondeKey = key;
+  scaph?.dispose();
+  scaph = makeAvatar(cfg, { parent: scene, renderer, camera, core: look.core, lite: isLite() });
+  scaph.setDim(_dim);
+  player.add(scaph.group);
+  return true;
+}
+_sondeSync(wornLooks());
 
 // Forme extérieure — icosaèdre plus grand, wireframe-like flatShading
 const outerMat = new THREE.MeshPhongMaterial({
@@ -131,7 +142,7 @@ export function setProbeDim(k, boost = 0) {
   outerMat.emissiveIntensity = _outerI = 0.55 * (1 - k);
   playerLight.intensity = _lightI = 1.2 * (1 - k) + boost;
   playerLight.distance  = _lightD = boost > 0 ? 14 : 6;
-  scaph.setDim(k);
+  scaph.setDim(_dim = k);
 }
 
 // Sonde incandescente après sa chute (cinématique d'arrivée) : k = 1 blanc brûlant → orange →
@@ -146,6 +157,7 @@ const _LIGHT_BASE = new THREE.Color(0xFFEECC);
 let _lookKey = '';
 export function updateProbeLook(dt) {
   const look = wornLooks(), t = performance.now() / 1000;
+  if (_sondeSync(look)) _lookKey = '';
   const key = look.paint + '|' + look.core;
   if (key !== _lookKey) {
     _lookKey = key;
@@ -187,10 +199,11 @@ const _avatarShown = () => !isFPSView() && !_avatarHidden;
 // La lumière sort du cœur : à 0,9 dans la boule, dans le casque pour le Scaphandre.
 let _lightY = .9;
 function _syncAvatar() {
-  const shown = _avatarShown(), isScaph = getAvatar() === 'scaph';
+  const shown = _avatarShown(), isScaph = !scaph.ball;
   ballAvatar.visible = shown && !isScaph;
   scaph.group.visible = shown && isScaph;
-  _lightY = isScaph ? 1.24 : .9;
+  if (scaph.world) scaph.world.visible = scaph.group.visible;
+  _lightY = isScaph ? scaph.lightY : .9;
   playerLight.position.y = _lightY;
 }
 
@@ -489,6 +502,9 @@ let _gliding     = false;
 const GLIDE_LIFT_T = 2;
 let _glideLift   = GLIDE_LIFT_T;
 export function isSprinting() { return _sprintT > 0.8; }
+// Course retenue (mode de tir de l'île : endurance à sec) : Maj / L1 ne font plus courir.
+let _sprintBlocked = false;
+export function setSprintBlocked(v) { _sprintBlocked = v; }
 
 export function isGliding()   { return _gliding; }
 
@@ -590,7 +606,7 @@ export function movePlayer(dt) {
     if (jumpBlocked) {
       if (_onJumpBlocked) _onJumpBlocked();
     } else if (jumpsLeft > 0) {
-      velocityY  = 8 * getSonarJumpMult();
+      velocityY  = 8;
       _jumpEvt   = isOnGround ? 1 : 2;
       isOnGround = false;
       jumpsLeft--;
@@ -605,7 +621,7 @@ export function movePlayer(dt) {
   const shiftDown = !!(keys['ShiftLeft'] || keys['ShiftRight']);
 
   if (HOLD_SPRINT) {
-    const sprinting = shiftDown || (gpX && !_gpMenuActive);
+    const sprinting = !_sprintBlocked && (shiftDown || (gpX && !_gpMenuActive));
     _sprintT = sprinting
       ? Math.min(1, _sprintT + dt / 0.35)
       : Math.max(0, _sprintT - dt / 0.20);
@@ -629,8 +645,8 @@ export function movePlayer(dt) {
   } else if (HOLD_SPRINT && !isDashing) {
     if (rawLen > 0.02) {
       const sprintMult = 1 + (SPRINT_BASE - 1 + upgrades.dashCooldownLevel * SPRINT_PER_LVL) * _sprintT;
-      const nx = player.position.x + tX * SPEED * _moveMul * getSpeedBuff() * getSonarSpeedMult() * sprintMult * dt;
-      const nz = player.position.z + tZ * SPEED * _moveMul * getSpeedBuff() * getSonarSpeedMult() * sprintMult * dt;
+      const nx = player.position.x + tX * SPEED * _moveMul * getSpeedBuff() * sprintMult * dt;
+      const nz = player.position.z + tZ * SPEED * _moveMul * getSpeedBuff() * sprintMult * dt;
       ({ x: player.position.x, z: player.position.z } = clampXZ(nx, nz));
     }
   } else if (isDashing) {
@@ -645,8 +661,8 @@ export function movePlayer(dt) {
       ({ x: player.position.x, z: player.position.z } = clampXZ(nx, nz));
     }
   } else if (rawLen > 0.02) {
-    const nx = player.position.x + tX * SPEED * getSpeedBuff() * getSonarSpeedMult() * dt;
-    const nz = player.position.z + tZ * SPEED * getSpeedBuff() * getSonarSpeedMult() * dt;
+    const nx = player.position.x + tX * SPEED * getSpeedBuff() * dt;
+    const nz = player.position.z + tZ * SPEED * getSpeedBuff() * dt;
     ({ x: player.position.x, z: player.position.z } = clampXZ(nx, nz));
   }
 
@@ -754,8 +770,10 @@ export function movePlayer(dt) {
 
 // Getter pour que npc.js puisse lire la position sans import circulaire
 export function getPlayer() { return player; }
-// Le Scaphandre (scaphandre.js), pour le décrochage du casque (islandShooter/helmetLaunch.js).
+// La sonde de l'atelier (avatar/), pour le décrochage du casque (islandShooter/helmetLaunch.js).
 export function getScaph() { return scaph; }
+// Style « Un seul trait » (avatar/trait.js) : main.js trace la silhouette après le rendu de la scène.
+export function getTraitAvatar() { return scaph.trait && scaph.group.visible ? { hex: scaph.trimHex, speedN: _avSpeed / 9 } : null; }
 export function setVelocityY(v) { velocityY = v; }
 // Propulsé en l'air (trampolines de l'arène) : sans isOnGround à false, la vitesse serait
 // ignorée et le joueur recollé au sol à la frame suivante.

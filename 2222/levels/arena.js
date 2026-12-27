@@ -1,6 +1,6 @@
 // L'arène du « grand show » (mission 3 du mode de tir) : on y est enlevé par une
-// soucoupe depuis la radio de l'île (minigames/islandShooter/abduction.js), et on
-// y retourne sur la plage une fois le bilan refermé. Pas d'accès par portail.
+// soucoupe depuis le plateau télé (minigames/islandShooter/abduction.js), et on
+// y retourne une fois le bilan refermé. Pas d'accès par portail.
 //
 // Mélange de deux styles (choix du 17/10) : stade rétro-futuriste blanc des années
 // 70 (gradins, mur, pylônes) et néon filaire façon circuit Espace (grille au sol,
@@ -20,7 +20,7 @@ import { playTone, playNoise } from '../audio/sfx.js';
 import { LV } from '../levelIds.js';
 import { isLite } from '../quality.js';
 import { startIslandShooter, isIslandShooterActive, takePendingMission, disposeIslandShooter } from '../minigames/islandShooter/index.js';
-import { returnToRadio } from '../minigames/islandShooter/radio.js';
+import { returnToPlateau } from './plateau.js';
 
 const R          = 40;          // rayon du terrain
 export const bound       = R - 1.5;
@@ -488,9 +488,9 @@ export function updateArena(dt) {
     startIslandShooter({ heightFn, waterY: -50, mission, away: true, bound: bound - 1, gates: _gates, pads: getTeleports(),
       // Caméra un peu plus haute que dans le donjon (28 u) : « difficile », on voyait trop peu autour (25/10).
       floor: setFloorMode, drift: floorDrift, topDown: true, topDist: 32,
-      react: arenaReact, onClose: () => returnToRadio() });
+      react: arenaReact, onClose: () => returnToPlateau() });
   } else if (!isIslandShooterActive()) {
-    // Arrivé ici sans mission (sauvegarde, touches de debug) : retour sur l'île.
-    window._loadLevel(LV.ISLAND);
+    // Arrivé ici sans mission (sauvegarde, touches de debug) : retour au plateau.
+    window._loadLevel(LV.PLATEAU);
   }
 }

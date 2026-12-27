@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import { scene, rr, enableShadows, occupiedPositions } from './world.js';
-import { activeHeightFn } from './levelManager.js';
+import { activeHeightFn, currentLevel } from './levelManager.js';
 import { getPlayer } from './player.js';
 import * as race  from './minigames/race.js';
 import * as pacte from './minigames/pacte.js';
-import { isShopOpen, markSphereLoreSeen, isSphereLoreSeen, showFlash } from './idle.js';
+import { isShopOpen, markSphereLoreSeen, isSphereLoreSeen, showFlash, markSonarCollected } from './idle.js';
 import { SPHERE_GIFT } from './mecano.js';
 import { giveGift } from './inventory.js';
 import { closeShop }  from './shop.js';
@@ -118,6 +118,8 @@ window.addEventListener('keydown', e => {
       return;
     }
     if (nearbyNPC && !isCinematicPlaying()) {
+      // Rencontre notée par lieu : la fiche de la carte du voyage liste les personnages croisés (`who`).
+      if (nearbyNPC.who) markSonarCollected(`met:${currentLevel}:${nearbyNPC.who}`);
       if (nearbyNPC.customOpen) nearbyNPC.customOpen();
       else openDialogue(nearbyNPC);
     }
@@ -203,7 +205,7 @@ export function makeRedBall(x, z, levelIndex) {
 
   const npc = {
     mesh: g, ballMat, ballLight,
-    name: 'Sphère Rouge',
+    name: 'Sphère Rouge', who: 'sphere',
     lines: SPHERE_ROUGE_LINES[levelIndex] ?? ['...'],
     lineIndex: 0,
     type: 'wanderer', hitR: 0.7,
@@ -324,7 +326,7 @@ export function makeGoddess(x, z, portalNpcRef) {
 
   const npc = {
     mesh: g, orbData, mainLight, crownLight,
-    name: 'La Déesse',
+    name: 'La Déesse', who: 'deesse',
     lines: DIALOGUES.deesse,
     lineIndex: 0,
     type: 'immobile', hitR: 0.9,
@@ -415,7 +417,7 @@ export function makeSeaCreature(x, z) {
 
   const npc = {
     mesh: g, lureLight,
-    name: '???',
+    name: '???', who: 'creatureMarine',
     lines: [],
     lineIndex: 0,
     type: 'immobile',
@@ -491,7 +493,7 @@ export function makeMollusk(x, z, wanderBandFn = null) {
 
   const npc = {
     mesh: g,
-    name: 'Mollusque',
+    name: 'Mollusque', who: 'mollusque',
     lines: DIALOGUES.mollusque,
     lineIndex: 0,
     type: 'wanderer', hitR: 1.5,
@@ -565,7 +567,7 @@ export function makeSporeWisp(x, z) {
 
   const npc = {
     mesh: g,
-    name: 'Essaim',
+    name: 'Essaim', who: 'essaim',
     lines: DIALOGUES.essaim,
     lineIndex: 0,
     type: 'wanderer', hitR: 0.45,
@@ -615,8 +617,8 @@ export function updateNPCs(dt, now, playerPos) {
     }
 
     if (npc.type === 'wanderer') {
-      // Immobile le temps qu'on lui parle (sinon la Sphère rouge repartait en plein dialogue).
-      const talking = dialogueOpen && nearbyNPC === npc;
+      // Immobile le temps qu'on lui parle (sinon la Sphère rouge repartait en plein dialogue), ou qu'une visite la montre.
+      const talking = (dialogueOpen && nearbyNPC === npc) || npc.paused;
       if (!talking) npc.nextDirChange -= dt;
       const dx   = npc.targetX - npc.mesh.position.x;
       const dz   = npc.targetZ - npc.mesh.position.z;

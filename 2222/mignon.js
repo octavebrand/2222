@@ -104,7 +104,7 @@ export function placeCreature(level, heightFn, spawn, minY = -Infinity) {
     group.position.set(x, baseY, z);
     group.rotation.y = Math.atan2(spawn.x - x, spawn.z - z);
     scene.add(group);
-    const npc = { mesh: group, name: NAMES.creature, lines: DIALOGUES[key], lineIndex: 0, visible: true, hitR: 0.6 };
+    const npc = { mesh: group, name: NAMES.creature, who: 'creature', lines: DIALOGUES[key], lineIndex: 0, visible: true, hitR: 0.6 };
     npcs.push(npc);
     _c = { group, tail, baseY, phase: Math.random() * Math.PI * 2, npc };
     return;

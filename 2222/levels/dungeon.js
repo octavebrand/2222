@@ -1,6 +1,6 @@
 // Le donjon (mission 2 du mode de tir, 24/10) : vu de haut, salle par salle. Une vague par
-// salle, le dragon dans la dernière. On y est aspiré par la radio (cartridge.js) et on retourne
-// sur la plage au bilan. Pas d'accès par portail.
+// salle, le dragon dans la dernière. On y est aspiré depuis le plateau télé (cartridge.js) et on y
+// retourne au bilan. Pas d'accès par portail.
 //
 // Direction validée sur la board du donjon (claude.ai/artifact/DYK8xFzPEa12Skj1LitNAd) :
 // HD-2D — textures en pixel art générées (dalles, briques, bois, lave), filtrage au plus proche,
@@ -22,7 +22,7 @@ import { cueManager } from '../audio/CueManager.js';
 import { playTone, playNoise } from '../audio/sfx.js';
 import { burst, setBoltWalls } from '../minigames/railshooter/shots.js';
 import { startIslandShooter, isIslandShooterActive, takePendingMission, disposeIslandShooter } from '../minigames/islandShooter/index.js';
-import { returnToRadio } from '../minigames/islandShooter/radio.js';
+import { returnToPlateau } from './plateau.js';
 import { playCartridge } from '../minigames/islandShooter/cartridge.js';
 import { G } from '../minigames/islandShooter/state.js';
 import { MISSIONS } from '../minigames/islandShooter/missions.js';
@@ -447,10 +447,10 @@ export function updateDungeon(dt) {
           _setDoors(true);
           if (!_tipSaid && T.missions[MISSION].roomTip) { _tipSaid = true; G.say(T.missions[MISSION].roomTip, 4); }
         },
-        onClose: () => playCartridge(() => returnToRadio(), { back: true }) });
+        onClose: () => playCartridge(() => returnToPlateau(), { back: true }) });
     } else if (!isIslandShooterActive()) {
-      // Arrivé ici sans mission (sauvegarde, touches de debug) : retour sur l'île.
-      window._loadLevel(LV.ISLAND);
+      // Arrivé ici sans mission (sauvegarde, touches de debug) : retour au plateau.
+      window._loadLevel(LV.PLATEAU);
     }
     return;
   }

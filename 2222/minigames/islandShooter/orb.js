@@ -9,13 +9,12 @@
 // décor, mais les pièces d'un costume s'y dessinaient dans le désordre.
 import * as THREE from 'three';
 import { camera } from '../../world.js';
-import { getPlayer } from '../../player.js';
+import { getPlayer, getScaph } from '../../player.js';
 import { cueManager } from '../../audio/CueManager.js';
 import { lockCount, lockMax } from '../railshooter/lockon.js';
 import { wornItems } from './items.js';
 import { dress, disposeTree } from './costumes.js';
 import { wornLooks, lookOf, paintTex, animLook, makeCoreSpiral } from '../../cosmetics.js';
-import { getAvatar } from '../../scaphandre.js';
 
 // Centrée et plus grande depuis le 23/10 (« étrange qu'elle soit décalée sur la
 // droite, et un peu petite » ; ×1,5 était trop). Dans le coin à droite, à 0,1 de rayon et 1,3 devant,
@@ -63,12 +62,12 @@ export function orbMuzzle() { return _g ? _muzzle.copy(_g.position) : null; }
 
 // Rhabille la sonde quand les objets possédés changent (ramassage, Glitch).
 function _redress() {
-  const owned = wornItems(), look = wornLooks(), helmet = getAvatar() === 'scaph';
+  const owned = wornItems(), look = wornLooks(), helmet = !!getScaph()?.canLaunch;
   const key = owned.join(',') + '|' + look.paint + '|' + look.core + '|' + helmet;
   if (key === _key) return;
   _key = key;
   if (_d) { _g.remove(_d.g); disposeTree(_d.g); }
-  // Avec le Scaphandre, la sonde est son casque, parti au combat (helmetLaunch.js).
+  // Avec le Casque sur un corps à bras, la sonde est ce casque, parti au combat (helmetLaunch.js).
   _d = dress(owned, helmet);
   _g.add(_d.g);
   const tex = paintTex(look.paint);

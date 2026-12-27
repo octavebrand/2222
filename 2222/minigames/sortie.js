@@ -17,7 +17,7 @@ import { initCombat, disposeCombat, combatStats, pressFire, releaseFire, updateC
 import { fireBolt, burst } from './railshooter/shots.js';
 import { flashJudge, padMoveReticle } from './railshooter/lockon.js';
 import { createHudSlot, updateHudSlot, removeHudSlot, fmtNumber } from './index.js';
-import { addDataFlat, showFlash } from '../idle.js';
+import { addDataFlat, showFlash, markSonarCollected } from '../idle.js';
 
 // n : taille du pool d'instances. r : rayon de contact et de séparation — vue
 // de haut à 28 u, un rayon sous 0,8 ne fait plus que quelques pixels.
@@ -357,6 +357,7 @@ function _renderHud() {
 // loadLevel (650 ms), il ne faut payer qu'une fois.
 export function finishSortie() {
   if (!_on || _hp <= 0) return 0;
+  markSonarCollected('sortie:reussie');
   const perf = Math.min(PERF_CAP, combatStats().points / PAR);
   const gain = Math.round(perf * BASE_DATA_RATE);
   if (gain > 0) { addDataFlat(gain); showFlash(`+${fmtNumber(gain)} data`, true); }

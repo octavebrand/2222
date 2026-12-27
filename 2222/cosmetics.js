@@ -5,6 +5,7 @@
 // État (possédés, portés) : inventory.js. Noms : LOOKS (dialogues/common.js).
 import * as THREE from 'three';
 import { getLook } from './inventory.js';
+import { makeTraitPass } from './avatar/trait.js';
 
 export const LOOK_KINDS = ['paint', 'trail', 'core'];
 export const LOOKS = {
@@ -109,7 +110,7 @@ export function makeCoreSpiral(size) {
   sp.scale.setScalar(size); sp.renderOrder = 2; sp.visible = false;
   return sp;
 }
-// Aussi peinte à plat sur le sac du Scaphandre (scaphandre.js).
+// Aussi peinte à plat sur le sac de la sonde (avatar/).
 export function coreSpiralTex() {
   return _spiralTex ??= canvasTex((x, s) => {
     x.translate(s / 2, s / 2); x.strokeStyle = '#F6EEFF'; x.lineWidth = s / 11; x.lineCap = 'round';
@@ -217,8 +218,8 @@ export function makeTrail(parent) {
 // ── ESSAYAGE (onglet Sonde du menu Tab) ───────────────────────────────────────
 // La sonde court en rond pour montrer sa traînée ; getLookFn() est relu à chaque image.
 // Son propre contexte WebGL, libéré par dispose() (le menu le crée à l'ouverture).
-// avatar : { active(), make() } — le Scaphandre (scaphandre.js) quand il est choisi, construit
-// à la première image où il l'est ; le menu le fournit pour éviter un import croisé.
+// avatar : { active(), make() } — la sonde de l'atelier (avatar/) quand ce n'est pas la Sonde v1, construite
+// à la première image où elle l'est ; le menu la fournit pour éviter un import croisé.
 export function startLookPreview(canvas, getLookFn, avatar = null) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
   renderer.setPixelRatio(1); renderer.setSize(canvas.width, canvas.height, false); renderer.setClearColor(0x000000, 0);
@@ -237,13 +238,14 @@ export function startLookPreview(canvas, getLookFn, avatar = null) {
   shadow.rotation.x = -Math.PI / 2;
   scene.add(body, shadow);
   const trail = makeTrail(scene);
-  let key = '', raf = 0, last = performance.now(), sc = null, dist = 0;
+  let key = '', raf = 0, last = performance.now(), sc = null, scCore = null, dist = 0, tracer = null;
   const frame = now => {
     raf = requestAnimationFrame(frame);
     const dt = Math.min(0.05, (now - last) / 1000), t = now / 1000, look = getLookFn();
     last = now;
     const scaphOn = !!avatar?.active();
-    if (scaphOn && !sc) { sc = avatar.make(); scene.add(sc.group); key = ''; }
+    // Le cœur essayé change la couleur de la sonde (un cœur rare remplace celle de l'atelier) : on la refait.
+    if (scaphOn && (!sc || scCore !== look.core)) { sc?.dispose(); sc = avatar.make(scene, renderer, camera, look.core); scCore = look.core; scene.add(sc.group); key = ''; }
     const k = look.paint + '|' + look.core;
     if (k !== key) { key = k; applyLook(outer, inner, look, spiral); sc?.applyLook(look); }
     animLook(outer, look.paint, t);
@@ -253,6 +255,7 @@ export function startLookPreview(canvas, getLookFn, avatar = null) {
     body.visible = !scaphOn;
     if (sc) {
       sc.group.visible = scaphOn;
+      if (sc.world) sc.world.visible = scaphOn;
       dist += 0.75 * 1.1 * dt;
       sc.group.position.set(body.position.x, 0, body.position.z);
       sc.group.rotation.y = -a;
@@ -263,10 +266,12 @@ export function startLookPreview(canvas, getLookFn, avatar = null) {
     shadow.position.set(body.position.x, 0.005, body.position.z);
     trail.update(dt, t, body.position, look.trail, true);
     renderer.render(scene, camera);
+    if (sc?.trait && scaphOn) (tracer ??= makeTraitPass()).render(renderer, scene, camera, sc.trimHex, .1, t);
   };
   raf = requestAnimationFrame(frame);
   return () => {
     cancelAnimationFrame(raf);
+    sc?.dispose(); tracer?.dispose();
     trail.dispose();
     spiral.material.dispose();
     scene.traverse(o => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } });

@@ -30,7 +30,7 @@ const TEAL     = '#7FE3E0';
 const CREAM    = 'rgba(255,244,230,.92)';
 const DIM      = 'rgba(255,244,230,.55)';
 
-let _el = null, _sel = 0, _onLaunch = null, _stopPortrait = null, _controls = false;
+let _el = null, _sel = 0, _onLaunch = null, _stopPortrait = null, _controls = false, _portraitFn = null;
 let _stopVortex = null, _vortex = null;   // spirale de fond : sa couleur suit l'accent de la mission choisie
 const VORTEX_ALPHA = 0.36;                // légère : elle se pose sur le fond de la mission, sans le couvrir
 let _padDir = 0, _padT = 0;
@@ -430,7 +430,7 @@ function _startPortrait(canvas) {
   sc.add(new THREE.AmbientLight(0xffffff, 1.3));
   const key = new THREE.DirectionalLight(0xffd9a0, 2.2); key.position.set(1.4, 3, 2.2); sc.add(key);
   const rim = new THREE.DirectionalLight(0x66ccff, 1.4); rim.position.set(-2, 2, -1.5); sc.add(rim);
-  const { g, tick } = _radioPortrait();
+  const { g, tick } = _portraitFn();
   sc.add(g);
   let raf = 0;
   const t0 = performance.now();
@@ -562,12 +562,14 @@ function _onKey(e) {
 }
 
 // onLaunch(id) : lance la mission (le clic ou la touche est le geste qui autorise la capture de la souris).
-// opts (la porte de la station) : ids (les missions proposées), isOpen (id → ouverte ?), portrait
-// (false : pas de radio), texts (remplacent ceux de la radio : titre, bandeau, bouton…).
+// opts (la porte de la station, le plateau télé) : ids (les missions proposées), isOpen (id → ouverte ?), portrait
+// (false : pas de radio ; une fonction () => { g, tick } : un autre portrait, le présentateur du plateau),
+// texts (remplacent ceux de la radio : titre, bandeau, bouton…).
 export function openRadioLobby(onLaunch, opts = {}) {
   if (_el) return;
   MISSIONS = opts.ids ?? RADIO_IDS; _isOpen = opts.isOpen ?? isMissionOpen;
   const portrait = opts.portrait !== false;
+  _portraitFn = typeof opts.portrait === 'function' ? opts.portrait : _radioPortrait;
   _T = opts.texts ? { ...T, ...opts.texts } : T;
   // Présélection : la dernière fréquence ouverte, celle qu'on a probablement envie de jouer.
   _onLaunch = onLaunch; _sel = Math.max(0, MISSIONS.findLastIndex(id => _isOpen(id))); _controls = false;

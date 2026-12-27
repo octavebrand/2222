@@ -512,7 +512,7 @@ function makeDroid(x, z) {
 
   const npc = {
     mesh: g, visorMesh,
-    name: "Frère droide 1",
+    name: "Frère droide 1", who: 'frereDroide1',
     lines: DIALOGUES.l5_frere_droide_1,
     lineIndex: 0, type: 'immobile', visible: true, hitR: 0.5, gameModule: null,
   };
@@ -530,7 +530,7 @@ function makeDroidBrother(x, y, z) {
 
   const npc = {
     mesh: g, visorMesh,
-    name: "Frère droide 2",
+    name: "Frère droide 2", who: 'frereDroide2',
     lines: DIALOGUES.l5_frere_droide_2,
     lineIndex: 0, type: 'immobile', visible: true, hitR: 0.5, gameModule: null,
   };

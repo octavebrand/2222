@@ -157,7 +157,7 @@ export function makeDirector(circuitId, opts = {}) {
 
   const openMain = _makeMenu(circuitId ?? -1);
   const npc = {
-    mesh: g, name: 'DIRECTEUR DE COURSE',
+    mesh: g, name: 'DIRECTEUR DE COURSE', who: 'directeur',
     lines: [], lineIndex: 0,
     type: 'immobile', visible: true, hitR: 0.5,
     gameModule: null, raceState: null, pacteState: null,

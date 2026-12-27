@@ -15,192 +15,86 @@ import { openObservatory, isObservatoryOpen, isObservatoryUnlocked, takeObservat
 import { OBSERVATOIRE } from './dialogues.js';
 
 // ── 3D ───────────────────────────────────────────────────────────────────────
-// Grand radiotélescope classique : socle en gradins, parabole inclinée, foyer
-// suspendu au-dessus par des câbles convergents (cf. photo de référence) plutôt
-// que le mât-treillis + petites paraboles relais de la version précédente.
-let _group          = null;
-let _npc            = null;
-let _pulse          = 0; // balancement lent de la parabole
-let _time           = 0; // horloge locale — balises
+// La station jouet (planche du 27/12) : pied rond, fourche, grande coupole en anneaux de couleur, foyer
+// lumineux sur trois jambes. Deux axes (_yaw autour du pied, _head autour de la fourche) : la coupole
+// suit un astre sans vriller. Le pied tient dans l'anneau de vie de la Veillée (board.js BASE_RING_R).
+let _group  = null;
+let _npc    = null;
+let _time   = 0;
+let _yaw    = null, _head = null, _bowl = null;
+let _waves  = []; // ondes qui quittent le foyer
 
-let _dishGroup      = null;
-let _beacons        = []; // [{ mat, phase, speed }]
-let _emissionPulses = []; // [{ mesh, from, to, t, speed }] — le signal qui monte vers le foyer
+const DISH_R = 9, DISH_F = 6.4, FOCAL_Y = 7.6, NECK_Y = 6.6, HEAD_Y = 10.5;
+const _dishY = r => r * r / (4 * DISH_F);
+const DISH_RINGS = [0xFFFFFF, 0xCDEEF4, 0xA7D8F2, 0xA4B8F4, 0xB7A0EE, 0xE2A6DC];
 
-const PEDESTAL_TOP_Y = 2.1;
-const DISH_MOUNT_Y   = 7.8;
-
+const _phong = (color, o = {}) => new THREE.MeshPhongMaterial({ color, shininess: 26, specular: 0x554466, ...o });
 const _mat = {
-  metal: new THREE.MeshPhongMaterial({ color: 0x9AACC0, flatShading: true, shininess: 60 }),
-  dark:  new THREE.MeshPhongMaterial({ color: 0x28324A, flatShading: true, shininess: 20 }),
-  dish:  new THREE.MeshPhongMaterial({ color: 0xCCDDEE, flatShading: true, shininess: 90, side: THREE.DoubleSide }),
-  rim:   new THREE.MeshPhongMaterial({ color: 0x99AACC, flatShading: true, shininess: 40 }),
-  glow:  new THREE.MeshBasicMaterial({ color: 0xAAEEFF }),
-  panel: new THREE.MeshBasicMaterial({ color: 0x66E0FF }),
-  beam:  new THREE.MeshBasicMaterial({ color: 0xAEF3FF, transparent: true, opacity: 0.8 }),
+  body: _phong(0xFFF2E4),
+  back: _phong(0xFFF2E4, { side: THREE.DoubleSide }),
+  trim: _phong(0xFF9A7A),
+  glow: new THREE.MeshBasicMaterial({ color: 0x9FF6FF }),
+  dish: _phong(0xFFFFFF, { vertexColors: true, side: THREE.DoubleSide, shininess: 50, emissive: 0x2A1C40 }),
 };
 
-// Segment orienté entre deux points (trépied, treillis du dos de la parabole…)
-function _strut(parent, p0, p1, r0, r1, material) {
-  const dir = new THREE.Vector3().subVectors(p1, p0);
-  const len = dir.length();
-  const m   = new THREE.Mesh(new THREE.CylinderGeometry(r0, r1, len, 5), material);
-  m.position.copy(p0).addScaledVector(dir, 0.5);
-  m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
+function _add(parent, geo, mat, x = 0, y = 0, z = 0) {
+  const m = new THREE.Mesh(geo, mat);
+  m.position.set(x, y, z);
+  m.castShadow = m.receiveShadow = mat !== _mat.glow;
   parent.add(m);
   return m;
 }
-
-function _addBeacon(parent, x, y, z, color, speed) {
-  const m    = new THREE.MeshPhongMaterial({ color: 0x1A0A0A, emissive: color, emissiveIntensity: 0.6, flatShading: true });
-  const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 6), m);
-  mesh.position.set(x, y, z);
-  parent.add(mesh);
-  _beacons.push({ mat: m, phase: _beacons.length * 1.7, speed });
+function _strut(parent, a, b, r, mat) {
+  const d = b.clone().sub(a), m = _add(parent, new THREE.CapsuleGeometry(r, d.length(), 4, 10), mat);
+  m.position.copy(a).addScaledVector(d, 0.5);
+  m.quaternion.setFromUnitVectors(_UP, d.normalize());
 }
 
-// ── SOCLE EN GRADINS ───────────────────────────────────────────────────────────
-function _makeBase(g) {
-  const TIERS = [
-    { r: 3.7,  h: 0.55 },
-    { r: 3.05, h: 0.5  },
-    { r: 2.45, h: 0.5  },
-    { r: 1.9,  h: 0.55 },
-  ];
-  let y = 0;
-  TIERS.forEach((t, i) => {
-    const tier = new THREE.Mesh(new THREE.CylinderGeometry(t.r, t.r, t.h, 16), i % 2 === 0 ? _mat.dark : _mat.metal);
-    tier.position.y = y + t.h / 2;
-    g.add(tier);
-    y += t.h;
-  });
+function _buildMast(g) {
+  const v = (x, y, z) => new THREE.Vector3(x, y, z);
+  const prof = [[3.9, 0], [3.85, 0.6], [3.2, 1.1], [2.5, 1.6], [1.9, 3.4], [1.65, 5.6], [2.2, 6.8], [0, 7.3]].map(p => new THREE.Vector2(...p));
+  _add(g, new THREE.LatheGeometry(new THREE.SplineCurve(prof).getPoints(48), 56), _mat.body);
+  _add(g, new THREE.TorusGeometry(3.6, 0.28, 12, 56), _mat.trim, 0, 0.8, 0).rotation.x = Math.PI / 2;
+  for (let i = -1; i < 2; i++) _add(g, new THREE.SphereGeometry(0.46, 18, 12), _mat.glow, Math.sin(i * 0.55) * 1.88, 3.3, Math.cos(i * 0.55) * 1.88).scale.z = 0.5;
 
-  const ringGlow = new THREE.Mesh(new THREE.TorusGeometry(TIERS[0].r + 0.05, 0.055, 6, 40), _mat.panel);
-  ringGlow.rotation.x = Math.PI / 2;
-  ringGlow.position.y = 0.03;
-  g.add(ringGlow);
+  _yaw = new THREE.Group(); _yaw.position.y = NECK_Y; g.add(_yaw);
+  for (const s of [-1, 1]) _strut(_yaw, v(s * 1.3, 0, 0), v(s * 2.5, HEAD_Y - NECK_Y, 0), 0.55, _mat.trim);
+  _head = new THREE.Group(); _head.position.y = HEAD_Y - NECK_Y; _yaw.add(_head);
+  _add(_head, new THREE.SphereGeometry(1.7, 28, 20), _mat.body);
+  _add(_head, new THREE.CapsuleGeometry(0.75, 4.6, 6, 16), _mat.trim).rotation.z = Math.PI / 2;
 
-  // Pods techniques autour du pied, hublot tourné vers l'extérieur
-  for (let i = 0; i < 4; i++) {
-    const a   = (i / 4) * Math.PI * 2 + Math.PI / 4;
-    const pod = new THREE.Group();
-    pod.position.set(Math.cos(a) * 2.4, 1.05, Math.sin(a) * 2.4);
-    pod.rotation.y = Math.PI / 2 - a;
-
-    pod.add(new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.7, 0.4), _mat.dark));
-    const win = new THREE.Mesh(new THREE.PlaneGeometry(0.32, 0.15), _mat.panel);
-    win.position.set(0, 0.06, 0.21);
-    pod.add(win);
-
-    g.add(pod);
+  _bowl = new THREE.Group(); _bowl.position.y = 1.3; _head.add(_bowl);
+  const pts = [], out = [];
+  for (let i = 0; i <= 42; i++) { const r = i / 42 * DISH_R; pts.push(new THREE.Vector2(r, _dishY(r))); out.push(new THREE.Vector2(r, _dishY(r) - 0.38)); }
+  const inner = new THREE.LatheGeometry(pts, 80), pos = inner.attributes.position, col = [], pal = DISH_RINGS.map(c => new THREE.Color(c));
+  for (let i = 0; i < pos.count; i++) { // par rang du profil (43 points) : au rayon, l'arrondi dentelait les bords
+    const c = pal[Math.min(pal.length - 1, Math.floor((i % 43) / 42 * pal.length + 0.01))];
+    col.push(c.r, c.g, c.b);
   }
-
-  const baseLight = new THREE.PointLight(0x66D4FF, 2.2, 20);
-  baseLight.position.y = 0.6;
-  g.add(baseLight);
-
-  _addBeacon(g, TIERS[0].r - 0.1, 0.5, 0, 0xFF2222, 2.2);
-}
-
-// ── TRÉPIED DE SOUTIEN ─────────────────────────────────────────────────────────
-function _makeSupport(g) {
+  inner.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  _add(_bowl, inner, _mat.dish).receiveShadow = false; // double face et mince : elle s'ombrait elle-même en moirage
+  _add(_bowl, new THREE.LatheGeometry(out, 80), _mat.back).receiveShadow = false;
+  _add(_bowl, new THREE.TorusGeometry(DISH_R, 0.36, 12, 96), _mat.trim, 0, _dishY(DISH_R) - 0.15, 0).rotation.x = Math.PI / 2;
   for (let i = 0; i < 3; i++) {
-    const a  = (i / 3) * Math.PI * 2;
-    const p0 = new THREE.Vector3(Math.cos(a) * 1.7, PEDESTAL_TOP_Y, Math.sin(a) * 1.7);
-    const p1 = new THREE.Vector3(0, DISH_MOUNT_Y, 0);
-    _strut(g, p0, p1, 0.17, 0.10, _mat.metal);
+    const a = i / 3 * Math.PI * 2 + 0.5;
+    _strut(_bowl, v(Math.cos(a) * 7.4, _dishY(7.4), Math.sin(a) * 7.4), v(Math.cos(a) * 0.5, FOCAL_Y, Math.sin(a) * 0.5), 0.16, _mat.body);
   }
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(1.7, 0.06, 6, 20), _mat.metal);
-  ring.position.y = PEDESTAL_TOP_Y;
-  ring.rotation.x = Math.PI / 2;
-  g.add(ring);
-
-  _addBeacon(g, -1.3, PEDESTAL_TOP_Y + 2.6, 0.9, 0x33CCFF, 1.6);
+  _add(_bowl, new THREE.SphereGeometry(0.95, 28, 20), _mat.glow, 0, FOCAL_Y, 0);
+  const pl = new THREE.PointLight(0x9FF6FF, 2.2, 26); pl.position.y = FOCAL_Y; _bowl.add(pl);
+  _waves = [0, 1, 2].map(() => {
+    const w = _add(_bowl, new THREE.TorusGeometry(1, 0.035, 8, 56), new THREE.MeshBasicMaterial({ color: 0x9FF6FF, transparent: true, depthWrite: false }));
+    w.castShadow = w.receiveShadow = false;
+    w.rotation.x = Math.PI / 2;
+    return w;
+  });
 }
 
-// ── PARABOLE + FOYER SUSPENDU ─────────────────────────────────────────────────
-function _makeDish(g) {
-  const dishGroup = new THREE.Group();
-  const R      = 6.5;
-  const APEX_H = 7.2; // hauteur du foyer au-dessus du centre de la parabole (repère local)
-
-  // Coupelle — calotte sphérique, large et peu profonde
-  const cup = new THREE.Mesh(
-    new THREE.SphereGeometry(R, 22, 12, 0, Math.PI * 2, 0, Math.PI * 0.42),
-    _mat.dish,
-  );
-  cup.rotation.x = Math.PI; // concave vers le ciel
-  dishGroup.add(cup);
-
-  const rim = new THREE.Mesh(new THREE.TorusGeometry(R, 0.11, 6, 32), _mat.rim);
-  dishGroup.add(rim);
-
-  // Treillis au dos de la parabole
-  for (let i = 0; i < 6; i++) {
-    const a     = (i / 6) * Math.PI * 2;
-    const rimPt = new THREE.Vector3(Math.cos(a) * R * 0.75, -0.65, Math.sin(a) * R * 0.75);
-    _strut(dishGroup, new THREE.Vector3(0, -1.05, 0), rimPt, 0.03, 0.05, _mat.metal);
-  }
-
-  _addBeacon(dishGroup, R * 0.92, 0.15, 0, 0xBB55FF, 2.8);
-
-  // Faisceaux convergents vers le foyer — de vrais volumes (pas des Line, jamais
-  // assez épaisses/visibles en WebGL), effilés du bord vers le point de foyer.
-  const N = 10;
-  const rimPoints = [];
-  const apexPoint = new THREE.Vector3(0, APEX_H, 0);
-  for (let i = 0; i < N; i++) {
-    const a  = (i / N) * Math.PI * 2;
-    const rp = new THREE.Vector3(Math.cos(a) * R * 0.9, 0.1, Math.sin(a) * R * 0.9);
-    rimPoints.push(rp);
-    _strut(dishGroup, rp, apexPoint, 0.09, 0.045, _mat.beam);
-  }
-
-  // Trace faible du signal qui continue au-delà du foyer, vers le ciel
-  const trailPos = [];
-  for (let i = 0; i < 4; i++) {
-    const a = (i / 4) * Math.PI * 2 + 0.4;
-    trailPos.push(0, APEX_H, 0, Math.cos(a) * 2.4, APEX_H + 9, Math.sin(a) * 2.4);
-  }
-  const trailGeo = new THREE.BufferGeometry();
-  trailGeo.setAttribute('position', new THREE.Float32BufferAttribute(trailPos, 3));
-  const trailMat = new THREE.LineBasicMaterial({ color: 0x88CCFF, transparent: true, opacity: 0.12 });
-  dishGroup.add(new THREE.LineSegments(trailGeo, trailMat));
-
-  // Foyer — petite sphère lumineuse suspendue au bout des câbles
-  const focal = new THREE.Mesh(new THREE.SphereGeometry(0.17, 8, 6), _mat.glow);
-  focal.position.set(0, APEX_H, 0);
-  dishGroup.add(focal);
-
-  const pl = new THREE.PointLight(0xAAEEFF, 2.2, 26);
-  pl.position.set(0, APEX_H, 0);
-  dishGroup.add(pl);
-
-  // Signal qui voyage de la parabole vers le foyer — l'animation qu'on garde
-  const PULSES = 4;
-  for (let i = 0; i < PULSES; i++) {
-    const from = rimPoints[Math.floor((i * N) / PULSES)];
-    const dot  = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 6), new THREE.MeshBasicMaterial({ color: 0xCFF6FF }));
-    dishGroup.add(dot);
-    _emissionPulses.push({ mesh: dot, from, to: new THREE.Vector3(0, APEX_H, 0), t: i / PULSES, speed: 0.3 + i * 0.04 });
-  }
-
-  dishGroup.rotation.x = Math.PI * 0.30; // inclinaison — face concave tournée vers le spawn (+Z)
-  dishGroup.position.y = DISH_MOUNT_Y;
-
-  g.add(dishGroup);
-  _dishGroup = dishGroup;
-}
-
+// Orientation de la grande coupole, suivie par les petites paraboles du bord (levelAntenna.js).
+export function getDishQuaternion(q) { return _head ? _head.getWorldQuaternion(q) : q.identity(); }
 
 export function makeAntenna(x, z) {
-  _group          = new THREE.Group();
-  _beacons        = [];
-  _emissionPulses = [];
-
-  _makeBase(_group);
-  _makeSupport(_group);
-  _makeDish(_group);
+  _group = new THREE.Group();
+  _buildMast(_group);
 
   _group.position.set(x, 0, z);
   scene.add(_group);
@@ -211,7 +105,7 @@ export function makeAntenna(x, z) {
     lines:      [''],
     lineIndex:  0,
     type:       'immobile',
-    hitR:       3.3,
+    hitR:       3.6,
     visible:    true,
     gameModule: null, raceState: null, fogState: null, pacteState: null,
   };
@@ -231,10 +125,8 @@ export function removeAntenna() {
     if (c.geometry) c.geometry.dispose();
     if (c.material && !shared.includes(c.material)) c.material.dispose();
   });
-  _group          = null;
-  _dishGroup      = null;
-  _beacons        = [];
-  _emissionPulses = [];
+  _group = _yaw = _head = _bowl = null;
+  _waves = [];
   if (_beam) {
     scene.remove(_beam, _ret);
     for (const m of [_beam, _ret]) { m.geometry.dispose(); m.material.dispose(); }
@@ -258,9 +150,9 @@ export function setAntennaWireframe(on, hex) {
 // Le faisceau : des points qui montent du foyer vers l'astre ; une impulsion dorée redescend
 // à chaque réponse (takeObservatoryArrival).
 const BEAM_N = 48;
-let _sweep = 0, _aimPos = null, _beam = null, _ret = null, _retT = 1, _beamT = 0;
+let _aimPos = null, _beam = null, _ret = null, _retT = 1, _beamT = 0;
 const _v = new THREE.Vector3(), _focal = new THREE.Vector3(), _UP = new THREE.Vector3(0, 1, 0);
-const _qAim = new THREE.Quaternion(), _eIdle = new THREE.Euler(), _bd = new THREE.Object3D();
+const _bd = new THREE.Object3D();
 export function setAntennaAim(pos) { _aimPos = pos; }
 
 function _updateBeam(dt) {
@@ -273,7 +165,7 @@ function _updateBeam(dt) {
     scene.add(_beam, _ret);
   }
   _beam.visible = true;
-  _dishGroup.localToWorld(_focal.set(0, 7.2, 0));
+  _bowl.localToWorld(_focal.set(0, FOCAL_Y + 1, 0));
   _beamT += dt;
   for (let i = 0; i < BEAM_N; i++) {
     const t = (i / BEAM_N + _beamT * 0.05) % 1;
@@ -292,35 +184,30 @@ function _updateBeam(dt) {
   }
 }
 
-// Rotation lente de la parabole, balises et signal montant vers le foyer — appelée depuis levelAntenna.js
+// Balayage lent du ciel, ou suivi de l'astre visé par l'Observatoire — appelée depuis levelAntenna.js.
 export function animateAntenna(dt) {
   if (!_group) return;
-  _pulse += dt * 0.18;
-  _time  += dt;
-
-  // Balayage continu plutôt qu'un simple va-et-vient — sinon on la voit toujours
-  // sous le même angle, quelle que soit la position du joueur autour d'elle.
-  // Observatoire : la parabole quitte le balayage et suit l'astre visé sur son orbite.
-  _sweep += dt * 0.045;
-  if (_dishGroup) {
-    let target;
-    if (_aimPos) {
-      _dishGroup.getWorldPosition(_v).subVectors(_aimPos, _v);
-      _v.y = Math.max(_v.y, _v.length() * 0.25); // jamais pointée vers la plateforme
-      target = _qAim.setFromUnitVectors(_UP, _v.normalize());
-    } else target = _qAim.setFromEuler(_eIdle.set(Math.PI * 0.30, _sweep, 0));
-    _dishGroup.quaternion.slerp(target, 1 - Math.exp(-dt * 1.2));
+  _time += dt;
+  if (_aimPos) {
+    _head.getWorldPosition(_v).subVectors(_aimPos, _v);
+    _v.y = Math.max(_v.y, _v.length() * 0.25); // jamais pointée vers la plateforme
+  } else {
+    // Au repos : face concave vers le point d'arrivée (+Z), balancée de part et d'autre.
+    const a = Math.sin(_time * 0.09) * 0.55 + 0.12;
+    _v.set(Math.sin(a) * 0.8, 0.72, Math.cos(a) * 0.8);
   }
+  _v.normalize();
+  const k = 1 - Math.exp(-dt * 1.2), d = Math.atan2(_v.x, _v.z) - _yaw.rotation.y;
+  _yaw.rotation.y  += Math.atan2(Math.sin(d), Math.cos(d)) * k;
+  _head.rotation.x += (Math.acos(_v.y) - _head.rotation.x) * k;
+  _group.updateMatrixWorld();
   _updateBeam(dt);
 
-  _beacons.forEach(b => {
-    b.mat.emissiveIntensity = Math.max(0, Math.sin(_time * b.speed + b.phase)) * 1.4;
-  });
-
-  _emissionPulses.forEach(p => {
-    p.t += dt * p.speed;
-    if (p.t > 1) p.t -= 1;
-    p.mesh.position.lerpVectors(p.from, p.to, p.t);
+  _waves.forEach((w, i) => {
+    const u = (_time * 0.22 + i / 3) % 1;
+    w.position.y = FOCAL_Y + u * 11;
+    w.scale.setScalar(1 + u * 4);
+    w.material.opacity = Math.sin(u * Math.PI) * 0.55;
   });
 }
 

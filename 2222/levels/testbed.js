@@ -1,13 +1,15 @@
 // Banc d'essai (23/12) : une planète plate, atteinte depuis la constellation (en dev seulement, worldMap.js), où le
 // mode de tir démarre tout de suite, vu de haut (missions.js : mission 8). Sert à régler la visée sur un bestiaire
 // simple avant d'y toucher ailleurs. Rien à récolter, aucun décor qui gêne la lecture : un disque, une grille,
-// six portes au sol par où entrent les droïdes. Bilan refermé : Entrée relance, M pour partir.
+// six portes au sol par où entrent les droïdes. Bilan refermé : Entrée relance, M pour partir ; lancé depuis le
+// plateau télé (première borne, en dev), on y retourne.
 import * as THREE from 'three';
 import { scene, renderer, terrainMesh_ } from '../world.js';
 import { sun, ambLight, hemiLight, sunDisc, sunHalo, clouds, skyMat, starsMat } from '../sky.js';
 import { playTone } from '../audio/sfx.js';
 import { makeWorldHint } from '../worldHint.js';
-import { startIslandShooter, isIslandShooterActive, disposeIslandShooter } from '../minigames/islandShooter/index.js';
+import { startIslandShooter, isIslandShooterActive, disposeIslandShooter, takePendingMission } from '../minigames/islandShooter/index.js';
+import { returnToPlateau } from './plateau.js';
 import { ISLAND_SHOOTER as T } from '../dialogues.js';
 
 const R = 34, GATE_N = 6, MISSION = 8;
@@ -19,7 +21,7 @@ export function heightFn() { return 0; }
 export function swapTrees() {}
 
 const CYAN = 0x33F0FF, PINK = 0xFF4FA0;
-let _decor = [], _gates = [], _origTerrainMat = null, _hint = null, _wait = 0;
+let _decor = [], _gates = [], _origTerrainMat = null, _hint = null, _wait = 0, _fromPlateau = false;
 const glow = (c, o = {}) => new THREE.MeshBasicMaterial({ color: c, ...o });
 function add(o) { scene.add(o); _decor.push(o); return o; }
 
@@ -51,7 +53,11 @@ function _buildGates() {
 function _start() {
   _hint?.hide();
   startIslandShooter({ heightFn, waterY: -50, mission: MISSION, away: true, bound: bound - 1, gates: _gates, topDown: true, topDist: 32,
-    onClose: () => { _wait = 0.6; _hint ??= makeWorldHint(); _hint.setText(T.test.restart); _hint.show(); } });
+    // Lancé depuis la borne du plateau : on y retourne au bilan. Depuis la planète (dev) : Entrée relance.
+    onClose: () => {
+      if (_fromPlateau) { returnToPlateau(); return; }
+      _wait = 0.6; _hint ??= makeWorldHint(); _hint.setText(T.test.restart); _hint.show();
+    } });
 }
 
 function _onKey(e) {
@@ -73,6 +79,7 @@ export function load() {
   clouds.forEach(c => { c.visible = false; });
   renderer.setClearColor(0x120A26, 1);
   _floor(); _buildGates();
+  _fromPlateau = takePendingMission() === MISSION;
   _wait = -1;   // -1 : la partie part à la première image, une fois le niveau chargé
   window.addEventListener('keydown', _onKey);
 }

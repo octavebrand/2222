@@ -5,21 +5,25 @@ import { makeTree, TREE_GREEN, makeColumn, makeTemple,
          makeSpiralPlant, makeMirror, makeStairway, makeScreen, makeColorBall } from '../objects.js';
 import { scatterGrass, scatterFerns, scatterFlowers, scatterGiantFlowers, scatterRocks, FLOWERS_MEADOW, FLOWERS_SUNFLOWER } from '../vegetation.js';
 import { makeGoddess, makeRedBall, closeDialogue, npcs, setDanceMode } from '../npc.js';
-import { setPlayerFrozen } from '../player.js';
+import { setPlayerFrozen, getPlayer } from '../player.js';
 import * as race from '../minigames/race.js';
 import { triggerMonologue, clearAmbientPool } from '../monologue.js';
-import { initSonar, disposeSonar, addSonarTextNodes } from '../minigames/sonar.js';
+import { initSonar, disposeSonar, addSonarTextNodes, getSonarCollected } from '../minigames/sonar.js';
 import { makeMonolith, removeVestige, readStele, setSteleHidden } from '../vestiges.js';
 import { makeDirector } from '../director.js';
 import { makeJukebox } from '../jukebox.js';
 import { buildScenery, disposeScenery, setSceneryVisible, inScenery } from './forestScenery.js';
-import { MONOLOGUES, VESTIGES, SONAR_NODES, SONAR_FIXED, SONAR_COMPLETION } from '../dialogues.js';
+import { MONOLOGUES, VESTIGES, SONAR_NODES, SONAR_FIXED, SONAR_COMPLETION, VISITE, TUTORIAL } from '../dialogues.js';
 import { queueSphereIntercept } from '../cinematics/sphereIntercept.js';
 import { queueMonolithFlashback } from '../cinematics/monolithFlashback.js';
-import { isCinematicQueued } from '../cinematics/index.js';
-import { unlockLevel } from '../idle.js';
+import { isCinematicQueued, isCinematicPlaying } from '../cinematics/index.js';
+import { unlockLevel, getVisitedLevels, isSonarCollected, markSonarCollected, isLevelUnlocked, isSphereLoreSeen } from '../idle.js';
+import { makeWorldHint } from '../worldHint.js';
+import { queueGlance } from '../cinematics/tour.js';
+import { isTutorialActive, keyLabels } from '../tutorial.js';
+import { isExplorationMode } from '../saveManager.js';
 import { announceTravel } from '../worldMap.js';
-import { currentLevel, getLevelSeed } from '../levelManager.js';
+import { currentLevel, getLevelSeed, isLevelLoading } from '../levelManager.js';
 import { save } from '../saveManager.js';
 import { LV, storyNext } from '../levelIds.js';
 
@@ -332,6 +336,70 @@ export function swapTrees(toMode) {
 }
 
 
+// ── Le fil de la forêt (PLATEAU.md, 27/12) : une nouveauté à la fois, chacune ouverte par la précédente.
+// Déplacement (tuto) → la sonde et son sonar, puis « Début du protocole de collecte » → au 2e indice, la Sphère
+// rouge vient à la sonde → au 6e, la stèle, si on ne l'a pas déjà lue → zone finie, le Directeur arrive.
+// Le dock n'apparaît qu'une fois l'océan visité. Chaque étape se déduit de la sauvegarde ; rien en exploration.
+// Le regard de la caméra (queueGlance) montre où le fil continue, la forêt bouchant souvent la vue.
+// 2 et pas plus : la jauge est pleine vers le 4e indice, et la transmission doit rester un moment à part.
+const SPHERE_AT = 2, STELE_AT = 6; // indices du sonar trouvés
+let _readHint = null, _sonarHint = null, _sonarPressed = false;
+const _hintPos = new THREE.Vector3();
+addEventListener('keydown', e => { if (e.code === 'KeyQ') _sonarPressed = true; }); // Triangle à la manette aussi (player.js)
+
+const _uiBusy = () => isCinematicPlaying() || isLevelLoading() || document.getElementById('dialogue')?.classList.contains('visible');
+const _steleRead = () => isSonarCollected(`stele:${VESTIGES.l1_monolith}`);
+const _zoneDone  = () => isLevelUnlocked(storyNext(LV.FOREST));
+const _show = (npc, on) => { npc.visible = on; npc.mesh.visible = on; };
+
+export function updateForest(dt, p) {
+  if (!_monolithNPC || isExplorationMode()) return;
+  if (_director && _director.npc.visible !== _zoneDone()) _show(_director.npc, _zoneDone());
+
+  let read = false, sonar = false;
+  if (_zoneDone()) {
+    if (!isSonarCollected('fil:directeur')) {
+      queueGlance('fil-directeur', () => _director && { obj: _director.npc.mesh, h: 1.4, ...VISITE.forest.directeur });
+      if (Math.hypot(p.x - _director.npc.mesh.position.x, p.z - _director.npc.mesh.position.z) < 5) markSonarCollected('fil:directeur');
+    }
+  } else if (!isTutorialActive() && !isCinematicQueued('monolithe-foret')) {
+    // La sonde et son sonar, puis le protocole et la consigne du sonar jusqu'au premier ping.
+    queueGlance('fil-sonar', () => ({ obj: getPlayer(), h: 0.8, d: 6, ...VISITE.forest.sonde }));
+    if (isSonarCollected('cine:fil-sonar') && !isCinematicQueued('fil-sonar')) {
+      triggerMonologue(MONOLOGUES.l1_protocole, 'l1_protocole');
+      if (!isSonarCollected('fil:sonar')) {
+        if (_sonarPressed) markSonarCollected('fil:sonar');
+        else sonar = true;
+      }
+    }
+    // Garde : une interception déjà vue se remet en file et s'annule à chaque image (et coupe la pluie au passage).
+    if (getSonarCollected() >= SPHERE_AT && !isSphereLoreSeen(LV.FOREST)) queueSphereIntercept('sphere-forest', _redBallNPC, LV.FOREST);
+    if (getSonarCollected() >= STELE_AT && !_steleRead()) queueGlance('fil-stele', () => ({ obj: _monolithNPC.mesh, h: 1.8, ...VISITE.forest.stele }));
+  }
+  if (!_steleRead() && !isTutorialActive()) {
+    const m = _monolithNPC.mesh.position;
+    read = Math.hypot(p.x - m.x, p.z - m.z) < 4.5; // TALK_DIST (npc.js) : E n'y fait rien de plus loin
+  }
+
+  _readHint ??= makeWorldHint(() => _hintPos.copy(_monolithNPC.mesh.position).setY(_monolithNPC.mesh.position.y + 4.2));
+  _sonarHint ??= makeWorldHint();
+  if (read && !_uiBusy()) { _readHint.setText(TUTORIAL.read(keyLabels())); _readHint.show(); } else _readHint.hide();
+  if (sonar && !_uiBusy()) { _sonarHint.setText(TUTORIAL.sonar(keyLabels())); _sonarHint.show(); } else _sonarHint.hide();
+}
+
+// Visite guidée (cinematics/tour.js) : plus lancée d'elle-même (le fil s'en charge), revue depuis le menu Tab.
+// Le Directeur et le dock n'y sont qu'une fois arrivés.
+export function tour() {
+  const V = VISITE.forest;
+  return [
+    _monolithNPC && { obj: _monolithNPC.mesh, h: 1.8, ...V.stele },
+    _director?.npc.visible && { obj: _director.npc.mesh, h: 1.4, ...V.directeur },
+    _jukebox?.npc.visible  && { obj: _jukebox.npc.mesh, h: 1.2, ...V.dock },
+    _redBallNPC  && { obj: _redBallNPC.mesh, npc: _redBallNPC, h: 0.3, d: 9, ...V.sphere },
+    { obj: getPlayer(), h: 0.8, d: 6, ...V.sonde },
+  ].filter(Boolean);
+}
+
 export function load(_scene) {
   // Nouvelle partie : le monologue suit la cinématique d'arrivée (cinematics/arrival.js).
   if (!isCinematicQueued('arrivee')) triggerMonologue(MONOLOGUES.l1_arrival, 'l1_arrival');
@@ -464,6 +532,12 @@ export function load(_scene) {
     queueMonolithFlashback({ monolith: _monolithNPC.mesh, setPast: _setPast, trees: _treeObjects });
     setTimeout(closeDialogue, VESTIGES.l1_monolith.length * 38 + 1200);
   };
+  // Fil de la forêt : le Directeur n'arrive qu'en fin de zone (updateForest), le dock une fois l'océan visité.
+  // Posés quand même au chargement, à leur place tirée de la graine.
+  if (!isExplorationMode()) {
+    _show(_director.npc, _zoneDone());
+    _show(_jukebox.npc, getVisitedLevels().includes(LV.OCEAN));
+  }
 }
 
 function disposeObject(obj) {
@@ -504,6 +578,7 @@ export function unload(_scene) {
     _goddessNPC = null;
   }
   removeVestige(_monolithNPC); _monolithNPC = null;
+  _readHint?.dispose(); _sonarHint?.dispose(); _readHint = _sonarHint = null;
 
   _treeObjects.length  = 0;
   _ballObjects.length  = 0;

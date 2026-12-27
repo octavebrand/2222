@@ -24,9 +24,10 @@ let _cur = null; // { def, t }
 
 export function isCinematicPlaying() { return !!_cur; }
 
-// def : { key, duration, start(rest), update(t, dt), end() } — rest = pose de
+// def : { key, duration, start(rest), update(t, dt), end(), done? } — rest = pose de
 // repos de la caméra (pos, look), pour y revenir en fin de script. start() qui
-// renvoie false = rien à montrer : abandon immédiat.
+// renvoie false = rien à montrer : abandon immédiat. done() qui renvoie true = fin, pour un script au
+// rythme du joueur (duration: Infinity ; Échap appelle alors update(Infinity)) : visites, tour.js.
 // def.level : niveau où la jouer (défaut : le niveau courant) — l'arrivée est mise
 // en file avant que la forêt ne soit chargée.
 export function queueCinematic(def) {
@@ -49,7 +50,7 @@ function _start(def) {
   setCameraDirector(dt => {
     _cur.t += dt;
     def.update(Math.min(_cur.t, def.duration), dt);
-    if (_cur.t >= def.duration) _stop();
+    if (_cur.t >= def.duration || def.done?.()) _stop();
   });
 }
 

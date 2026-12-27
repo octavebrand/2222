@@ -20,6 +20,7 @@ export const LV = {
   DUNGEON:    13, // levels/dungeon.js — donjon vu de haut du mode de tir (mission 2), accès par la cartouche
   STATION:    14, // levels/station.js — intérieur de la station météo de la montagne (mission 7), accès par la porte de la tour
   TESTBED:    15, // levels/testbed.js — banc d'essai du mode de tir (mission 8), planète de la constellation en dev
+  PLATEAU:    16, // levels/plateau.js — le plateau télé, satellite : on y lance les programmes du mode de tir
 };
 
 // Ordre de l'histoire — distinct des index ci-dessus, qui ne bougent jamais (saves,

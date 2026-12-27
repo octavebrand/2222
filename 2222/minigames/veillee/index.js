@@ -4,7 +4,7 @@ import { getPlayer, setCamPhi, getCamPhi, setPhiRangeOverride, setCamDistOverrid
 import { isShopOpen, addDataFlat } from '../../idle.js';
 import { playSfx, playSfxAt, playSfxAtDelayed, setListenerPosition } from '../../audio/sfx.js';
 import { isAntennaOverlayOpen, openObservatoryMenu } from '../../antenna.js';
-import { setPlazaSeamColor, setPlazaGroundColor, setPlazaVortex,
+import { PLAZA_GROUND_BASE, setPlazaSeamColor, setPlazaGroundColor, setPlazaVortex,
          setStarsColor, setSkyOverride, setPlanetsVisible, setPlanetsWireframe, setBlackHoleVisible,
          setAntennaWireframe } from '../../levels/levelAntenna.js';
 import { VEILLEE } from '../../dialogues.js';
@@ -55,7 +55,7 @@ const PAUSE_HOLD = 0.22; // secondes avant qu'un appui devienne une pause
 const OVERVIEW_KEY   = 'KeyC';
 const OVERVIEW_PHI   = 1.15;
 const OVERVIEW_RANGE = [1.05, 1.25];
-const OVERVIEW_DIST  = 38; // suit le rayon de la plaza (levelAntenna.js bound)
+const OVERVIEW_DIST  = 44; // suit le rayon de la plaza (levelAntenna.js bound)
 
 // Couleur des lignes de la plaza par tiers de partie : la tension se lit au sol,
 // sans rien ajouter au HUD. Jamais de rouge ni de rose — ce sont les teintes des
@@ -160,7 +160,8 @@ function _refreshActColor() {
 function _applyZone(rank) {
   const z = getZone(rank);
   setPlazaSeamColor(z.seam);
-  setPlazaGroundColor(z.ground);
+  // La station claire baisse ses lumières pendant une partie : lignes, nœuds et butin ressortent.
+  setPlazaGroundColor(_veilleeMode || z.antennaWire ? z.ground : PLAZA_GROUND_BASE);
   setPlazaVortex(z.vortex);
   board.setBoardColor(z.seam);
   hud.setHudTheme(z.rgb);
@@ -186,6 +187,7 @@ export function enterVeillee(rank = getVeilleeRank()) {
   _rank        = Math.max(1, Math.min(rank, getVeilleeRank()));
   _applyZone(_rank); // le décor reflète le rang qu'on s'apprête à jouer, pas la frontière
   _phase       = 'armed';
+  setCamPhi(Math.max(getCamPhi(), 0.28)); // le niveau s'ouvre en vue rasante ; ici c'est le sol qu'il faut lire
   _partyResult = null;
   // Les itinéraires sont tirés une fois par partie et ne changent plus : c'est
   // ce qui rend leur mémorisation possible. Ils ne sont jamais affichés.

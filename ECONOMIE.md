@@ -43,7 +43,7 @@ Ces mots s'emploient partout : textes, code, boards.
   - récolte hors ligne ;
   - PNJ voleur des montagnes.
 - **Pas de fouille du décor.** Les ressources viennent de lieux identifiés (jardin, Observatoire) ou d'activités (mini-jeux).
-- **Pas de quêtes classiques ni d'XP.** Accumuler pour fabriquer est déjà la quête. L'épinglage d'une recette a été essayé puis retiré (29/10, « ne me plaît pas tellement »).
+- **Quêtes et XP** : plus interdites depuis le 27/12 (« je n'aime pas les règles strictes »). Il n'y a pas d'XP pour l'instant ; les quêtes des PNJ sont prévues (PLATEAU.md). L'épinglage d'une recette a été essayé puis retiré (29/10, « ne me plaît pas tellement »).
 - **Un seul mécano**, le même PNJ dans chaque niveau **à partir de l'océan**, avec son comptoir.
 - **Butin ramassé à la main** (on l'abat, comme les fioles et les cœurs bleus), **gardé à la défaite**.
 - **Capsules : la machine se vide.** Une boule tirée quitte la machine, donc **ni doublons ni pity**.

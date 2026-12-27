@@ -9,14 +9,12 @@ import { getSfxContext } from '../../audio/sfx.js';
 import { ISLAND_SHOOTER as T } from '../../dialogues.js';
 import { isIslandShooterActive, hasPlayedIslandShooter } from './index.js';
 import { openRadioLobby, closeRadioLobby } from './lobby.js';
-import { getPlayer, snapCamera } from '../../player.js';
-import { LV } from '../../levelIds.js';
 
 const HEAR_R   = 28;     // au-delà, silence
 const VOL      = 0.22;
 const OLIVE    = 0x4F5634, DARK = 0x23261C, METAL = 0x9A9C96;
 
-let _npc = null, _g = null, _led = null, _dial = null, _antenna = null, _launch = null, _heightFn = null;
+let _npc = null, _g = null, _led = null, _dial = null, _antenna = null;
 let _audio = null;   // { master, noise, noiseGain, osc, voiceGain, filter }
 let _t = 0, _talkT = 0, _talking = false, _sylT = 0;
 
@@ -76,7 +74,6 @@ export function makeRadio(x, z, heightFn, onStart) {
 
   // Le bilan ramène au lobby, d'où l'on rejoue ou revient sur l'île.
   const launch = id => onStart(id, () => openRadioLobby(launch));
-  _launch = launch; _heightFn = heightFn;
   // La première fois, la radio parle et propose la mission ; ensuite, elle ouvre le lobby.
   const open = () => {
     if (hasPlayedIslandShooter()) { openRadioLobby(launch); return; }
@@ -158,15 +155,4 @@ export function disposeRadio() {
     _g = null;
   }
   if (_npc) { const i = npcs.indexOf(_npc); if (i >= 0) npcs.splice(i, 1); _npc = null; }
-}
-
-// Retour d'une mission jouée hors de l'île (arène, glacier) : on recharge l'île, on dépose
-// le joueur devant la radio et on rouvre son lobby, comme après une mission jouée sur l'île.
-export async function returnToRadio() {
-  await window._loadLevel(LV.ISLAND);
-  if (!_g || !_launch) return;
-  const x = _g.position.x, z = _g.position.z - 5;
-  getPlayer().position.set(x, _heightFn(x, z), z);
-  snapCamera(Math.PI);
-  openRadioLobby(_launch);
 }

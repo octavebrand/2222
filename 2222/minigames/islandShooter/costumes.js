@@ -921,9 +921,9 @@ function makeProbe() {
   const core = M(new T.SphereGeometry(.5, 18, 12), mat.b(0xFFFFFF));
   return { g: G(halo, shell, core), shell, core, halo };
 }
-// Avec le Scaphandre (scaphandre.js), la sonde est son casque, parti au combat (helmetLaunch.js) :
+// Avec le Casque de l'atelier (avatar/heads.js), la sonde est ce casque, parti au combat (helmetLaunch.js) :
 // la même sphère, plus les écouteurs, l'antenne, le liseré de la visière (vers la visée) et la tuyère
-// dessous. Proportions du casque de scaphandre.js ramenées au rayon 1.
+// dessous. Proportions du Casque (avatar/heads.js) ramenées au rayon 1.
 function helmetParts() {
   const orange = mat.l(0xFF7A3D), dark = mat.l(0x5B566A);
   const ears = G(...[-1, 1].map(s => { const m = at(M(new T.CylinderGeometry(.22, .22, .2, 18), orange), s * .98, 0, 0); m.rotation.z = Math.PI / 2; return m; }));

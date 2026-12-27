@@ -247,6 +247,7 @@ export const MISSIONS = {
   },
 };
 
-export const MISSION_IDS = Object.keys(MISSIONS).map(Number);
-// Les fréquences de la radio de l'île : les missions lancées ailleurs (door) n'y sont pas.
-export const RADIO_IDS = MISSION_IDS.filter(id => !MISSIONS[id].door);
+// La radio de l'île ne lance plus que Marée haute (PLATEAU.md) : les autres sont les programmes du plateau télé
+// (levels/plateau.js), dans l'ordre où ils s'ouvrent. Le banc d'essai y est la première borne, en dev seulement.
+export const RADIO_IDS = [1];
+export const PLATEAU_IDS = [...(import.meta.env.DEV ? [8] : []), 2, 3, 4, 5, 6];

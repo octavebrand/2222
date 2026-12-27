@@ -32,7 +32,6 @@ export const G = {
   spawnMerc: null,         // (type, x, z, y0) — un ennemi au sol ou volant, là où le boss le crache
   heal: null, invuln: null,         // fioles : soin (n cœurs), invulnérabilité (s)
   addMaxHp: null, setMaxHp: null,   // objets : cœurs max en plus / fixés
-  lootMul: 1,              // butin compté par morceau ramassé (Filet de pêche : 2)
 };
 
 export const rr = (a, b) => a + Math.random() * (b - a);

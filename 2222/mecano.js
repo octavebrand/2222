@@ -351,7 +351,7 @@ export function makeMecano(opts = {}) {
   const collider = addBoxCollider(x + ox, z + oz, hw, hd, g.position.y + 3);
 
   const npc = {
-    mesh: g, name: T.name,
+    mesh: g, name: T.name, who: 'mecano',
     lines: [], lineIndex: 0,
     type: 'immobile', visible: true,
     gameModule: null, raceState: null, pacteState: null,

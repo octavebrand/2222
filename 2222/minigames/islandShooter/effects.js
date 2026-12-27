@@ -22,12 +22,14 @@
 //   storm    — toutes les 3 s, un éclair tombe sur l'ennemi le plus proche du réticule ; trois sur une salve pleine
 //   eclipse  — (ensemble soleil + lune) une salve pleine : 2 s de noir, missiles ×3, ennemis muets
 //   burn     — (Dragon, 2 écailles) l'impact enflamme : 1 dégât par seconde pendant 3 s
-//   breath   — (Dragon, 3 écailles) une salve pleine crache un souffle de feu devant soi
+//   breath   — (Dragon, 3 écailles) chaque salve crache un souffle de feu devant soi
 //   stormFast — (Fiole d'orage) un éclair par seconde, comme le Nuage d'orage en plus serré
 //   mist     — (Fiole de brume) le brouillard tombe autour de la sonde
 //   hermit   — +1 verrou par vague finie sans coup reçu (jusqu'à +3), tout perdu au premier coup
 //   fireflies — à chaque salve, deux missiles de plus sur les deux ennemis les plus proches
 //   sonar    — chaque coup reçu : une onde, un missile sur chaque ennemi qu'elle touche
+//   cover    — (Tir de couverture, 23/12) pendant le rechargement, un petit missile (×COVER_MUL) par seconde sur l'ennemi le plus proche
+//   hammer   — (Requin-marteau, 23/12) chaque ennemi abattu raccourcit le rechargement en cours de HAMMER_CUT s
 //   fish     — (Gros poisson, 23/12) une fois par vague, en début de vague : l'ennemi le plus solide en jeu, hors boss,
 //              tombe à un missile de PV (10 au banc). En continu (le suivant à sa mort), c'était « ridiculement fort »
 //   hourglass — une salve pleine ralentit tout le reste 3 s (index.js lit foeTimeK)
@@ -38,7 +40,7 @@
 // Les dégâts dérivés passent par hitTarget (combat.js) : jamais sur une cible intouchable.
 import * as THREE from 'three';
 import { scene, camera } from '../../world.js';
-import { setCombatHooks, combatDamage, damageBase, combatState, hitTarget, fireMissiles, killTarget } from '../railshooter/combat.js';
+import { setCombatHooks, combatDamage, damageBase, combatState, hitTarget, fireMissiles, killTarget, cutReload, reloadLeft } from '../railshooter/combat.js';
 import { burst, holdFire, setBoltGraze } from '../railshooter/shots.js';
 import { flashJudge } from '../railshooter/lockon.js';
 import { playTone, playNoise } from '../../audio/sfx.js';
@@ -95,7 +97,8 @@ const _dm = new THREE.Object3D(), _pc = new THREE.Color();
 let _fullRun = 0, _frenzyT = 0;
 let _waveKills = 0, _stormT = STORM_EVERY, _bolts = null, _eclipseT = 0, _eclipseEl = null;
 let _depth = 0, _snow = 0;
-const FISH_WAIT = 1.2;
+const FISH_WAIT = 1.2, HAMMER_CUT = 0.5, COVER_EVERY = 1, COVER_MUL = 0.5;
+let _coverT = 0;
 let _fishArm = false, _fishWait = 0;
 let _hermit = 0, _waveHit = false, _slowT = 0, _slowEl = null, _sonarRing = null;
 let _whale = null, _whaleT = WHALE_EVERY;
@@ -305,6 +308,7 @@ function _boomerang(from, base) {
 function onKill(tgt) {
   if (tgt.kind === 'bolt' || tgt.kind === 'item' || tgt.kind === 'crack') return;
   _poison.delete(tgt);
+  if (F.hammer) cutReload(HAMMER_CUT);
   if (F.swarm) {
     const had = swarmLocks();
     _waveKills++;
@@ -366,10 +370,12 @@ function onFire(locks, full) {
       if (_shadow) burst(_shadow.position, 0xB67CFF, 8, 6);
     } });
   }
+  // Dragon (3 écailles) : à chaque salve depuis le 23/12 ; seulement sur une salve pleine, avec 8 ou 9 verrous, il ne
+  // crachait presque jamais.
+  if (F.breath && origin && locks.length) _breath(origin);
   if (!full || !origin) return;
   if (F.storm) _storm(STORM_N);
   if (F.eclipse) _eclipse();
-  if (F.breath) _breath(origin);
   if (F.drum) {
     let n = 0;
     for (const t of _foes()) if (_dist2(t.pos, origin) < DRUM_R) { t.vuln = 1; burst(t.pos, 0xFFB347, 6, 6); n++; }
@@ -602,6 +608,12 @@ export function updateEffects(dt, p) {
   const base = combatDamage();
   for (let i = _later.length - 1; i >= 0; i--) if ((_later[i].t -= dt) <= 0) { const { fn } = _later[i]; _later.splice(i, 1); fn(); }
   if (G.phase !== 'play') return;
+
+  if (F.cover && reloadLeft() > 0 && (_coverT -= dt) <= 0) {
+    _coverT = COVER_EVERY;
+    const near = _foes().filter(t => !t.immune).sort((a, b) => _dist2(a.pos, p) - _dist2(b.pos, p))[0];
+    if (near) fireMissiles([near], COVER_MUL);
+  } else if (!(reloadLeft() > 0)) _coverT = 0;
 
   // Ennemis étourdis par le tambour.
   for (const t of combatState().targets) if (t.vuln > 0) t.vuln -= dt;

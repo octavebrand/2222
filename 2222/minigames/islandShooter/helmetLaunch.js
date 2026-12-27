@@ -2,13 +2,12 @@
 // 16/12 (https://claude.ai/artifact/N4FieiE8bZWFZrJcwjF2y1). Au clic de la radio, le Scaphandre
 // dévisse son casque, qui part au combat : c'est lui, la sonde du mode de tir (orb.js). Le corps
 // disparaît pendant la mission (on ne garde que sa place) ; au bilan, il y réapparaît affaissé, le casque
-// revient se visser et le corps se rallume. Seulement avec la silhouette Scaphandre. Échap passe.
+// revient se visser et le corps se rallume. Seulement avec le Casque sur un corps à bras (avatar/styles.js). Échap passe.
 // La radio est masquée pendant les deux séquences : on lui fait face, elle cachait le Scaphandre.
 // La séquence finit à la place et à la taille de l'orbe sous le réticule : le mode de tir prend le relais sans coupe.
 import * as THREE from 'three';
 import { camera, renderer } from '../../world.js';
 import { getPlayer, getScaph, setPlayerFrozen, setCameraDirector, getCamTheta, snapCamera } from '../../player.js';
-import { getAvatar } from '../../scaphandre.js';
 import { playTone, playNoise } from '../../audio/sfx.js';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -152,7 +151,7 @@ function _finish() {
 // awayFrom : la radio. On lui fait face en lançant la mission ; le casque part dans l'autre sens,
 // vers le large, au lieu de foncer dedans. hide : masqués le temps de la séquence.
 export function playDecrochage(onDone, awayFrom = null, hide = []) {
-  if (_run || getAvatar() !== 'scaph' || !getScaph()) { onDone(); return; }
+  if (_run || !getScaph()?.canLaunch) { onDone(); return; }
   // Le clic est le seul geste où le navigateur accepte de capturer la souris : on la prend maintenant,
   // pour la vue de tir qui suit (comme la soucoupe, abduction.js).
   if (![...(navigator.getGamepads?.() ?? [])].some(g => g?.connected)) {
@@ -180,7 +179,7 @@ export function playRetour(onDone, hide = []) {
   const sb = _standby;
   _standby = null;
   const pl = getPlayer(), sc = getScaph();
-  if (_run || getAvatar() !== 'scaph' || !sc) { pl.position.copy(sb.pos); onDone(); return; }
+  if (_run || !sc?.canLaunch) { pl.position.copy(sb.pos); onDone(); return; }
   const dir = camera.getWorldDirection(new THREE.Vector3()); dir.y = 0;
   if (dir.lengthSq() < 1e-6) dir.set(0, 0, -1);
   dir.normalize();
