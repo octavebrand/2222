@@ -72,7 +72,8 @@ player.add(playerLight);
 // Ombre au sol
 const shadow = new THREE.Mesh(
   new THREE.CircleGeometry(.32, 8),
-  new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: .13 })
+  // depthWrite: false — sinon un sol transparent (planétarium) ne se dessine pas dessous et le ciel se voit à travers.
+  new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: .13, depthWrite: false })
 );
 shadow.rotation.x = -Math.PI / 2;
 scene.add(shadow);

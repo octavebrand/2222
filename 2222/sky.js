@@ -133,6 +133,11 @@ export const clouds = [];
 export const CYCLE = 300;
 export let   dayTime = 70;
 
+// Fin du crépuscule → début de l'aube : le temps y passe deux fois moins vite (63 s → 126 s). Les phases, sur
+// lesquelles tout est calé (images clés, lunes, filaments, calendrier), ne changent pas.
+const NIGHT_START = 0.79, NIGHT_SLOW = 2;
+export function cycleDt(time, dt) { return (time % CYCLE) / CYCLE >= NIGHT_START ? dt / NIGHT_SLOW : dt; }
+
 let _lockedTime = null;
 export function lockDayTime(t)  { _lockedTime = t; }
 export function unlockDayTime() { _lockedTime = null; }
@@ -173,7 +178,7 @@ export function updateDayNight(dt) {
   skyMesh.position.copy(camera.position);
   starsMesh.position.copy(camera.position);
 
-  dayTime = _lockedTime !== null ? _lockedTime : (dayTime + dt) % CYCLE;
+  dayTime = _lockedTime !== null ? _lockedTime : (dayTime + cycleDt(dayTime, dt)) % CYCLE;
   const phase = dayTime / CYCLE;
 
   let i = 0;

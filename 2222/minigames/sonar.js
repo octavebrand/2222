@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { scene, isFreeSpot, occupiedPositions, BOUND } from '../world.js';
+import { scene, camera, isFreeSpot, occupiedPositions, BOUND } from '../world.js';
 import { triggerMonologue, isMonologueShowing } from '../monologue.js';
 import { MONOLOGUES } from '../dialogues.js';
 import { addData, getGauge, getGaugeMax, markSonarCollected, isSonarCollected } from '../idle.js';
@@ -176,6 +176,45 @@ let _completionSpawned = false;
 // Multiplicateur global des gains de jauge du sonar (rewards par niveau inchangés)
 const SONAR_GAIN = 1.3;
 
+// ── LUEUR DES NODES ───────────────────────────────────────────────────────────
+// Une PointLight coûte sur chaque pixel du niveau même à intensité 0 : trois lampes en tout,
+// prêtées à chaque image aux nodes allumés les plus proches, ceux à l'écran d'abord. Leur nombre
+// ne change pas en cours de niveau (sinon tous les shaders se recompilent).
+const LAMPS_MAX = 3;
+const _lamps = [];
+const _frustum = new THREE.Frustum(), _pv = new THREE.Matrix4(), _ball = new THREE.Sphere();
+
+function _makeGlow(color, distance) {
+  if (_lamps.length < LAMPS_MAX) {
+    const lamp = new THREE.PointLight(color, 0, distance);
+    scene.add(lamp);
+    _lamps.push(lamp);
+  }
+  return { color, distance, intensity: 0 };
+}
+
+function _syncLamps() {
+  const lit = _nodes.filter(n => n.glow.intensity > 0);
+  if (lit.length > _lamps.length) {
+    _frustum.setFromProjectionMatrix(_pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    for (const n of lit) {
+      _ball.center.copy(n.group.position);
+      _ball.radius = n.glow.distance + 2; // marge : la caméra bouge encore dans l'image
+      n.glow.rank = n.group.position.distanceTo(camera.position) + (_frustum.intersectsSphere(_ball) ? 0 : 1e4);
+    }
+    lit.sort((a, b) => a.glow.rank - b.glow.rank);
+  }
+  _lamps.forEach((lamp, i) => {
+    const n = lit[i];
+    lamp.intensity = n ? n.glow.intensity : 0;
+    if (!n) return;
+    lamp.color.setHex(n.glow.color);
+    lamp.distance = n.glow.distance;
+    lamp.position.copy(n.group.position);
+    lamp.position.y += 0.9 * n.group.scale.y;
+  });
+}
+
 // Emplacements imposés par le niveau (initSonar({ spots })) — consommés avant
 // tout tirage aléatoire. Pas de push dans occupiedPositions : le niveau les a
 // déjà réservés en zone d'exclusion (ex. clairières de la forêt).
@@ -299,9 +338,7 @@ function _buildNode(x, z, y) {
   torus.position.y = 0.18;
   g.add(torus);
 
-  const glow = new THREE.PointLight(0x44FFCC, 0, 5.5);
-  glow.position.y = 0.9;
-  g.add(glow);
+  const glow = _makeGlow(0x44FFCC, 5.5);
 
   // Rai vers le ciel, un instant à chaque passage de l'onde : se voit par-dessus la canopée
   // (fog: false) sans rester allumé, pour qu'on ne soit jamais bloqué sans rendre la recherche nulle.
@@ -336,9 +373,7 @@ function _buildTargetNode(x, z, y) {
   torus.position.y = 0.18;
   g.add(torus);
 
-  const glow = new THREE.PointLight(color, 0, 10);
-  glow.position.y = 0.9;
-  g.add(glow);
+  const glow = _makeGlow(color, 10);
 
   g.position.set(x, y, z);
   scene.add(g);
@@ -445,6 +480,7 @@ function _collect(node, text, reward, isTarget, silent = false) {
     node.coreMat.opacity  = Math.max(0, (isTarget ? 0.80 : 0.90) * (1 - t));
     node.torusMat.opacity = Math.max(0, (isTarget ? 0.55 : 0.50) * (1 - t));
     node.glow.intensity   = Math.max(0, (isTarget ? 5.5 : 3.5) * (1 - t));
+    _syncLamps();
     if (t < 1) {
       requestAnimationFrame(tick);
     } else {
@@ -662,6 +698,7 @@ export function updateSonar(dt, px, pz, py = 0) {
       _collect(node, node.text, node.reward, false);
     }
   }
+  _syncLamps();
 }
 
 // addSonarTextNodes — accepte des strings ou des objets { text, reward }
@@ -726,6 +763,8 @@ export function disposeSonar() {
       });
     }
   }
+  for (const lamp of _lamps) scene.remove(lamp);
+  _lamps.length = 0;
   _rings.length = 0;
   _pings.length = 0;
   _nodes.length = 0;

@@ -8,6 +8,7 @@ import { skipCinematic } from './cinematics/index.js';
 import { queueArrival } from './cinematics/arrival.js';
 import { queueOceanDive } from './cinematics/oceanDive.js';
 import { queueSphereIntercept } from './cinematics/sphereIntercept.js';
+import { forceSeance } from './levels/space.js';
 import { LV } from './levelIds.js';
 import { playReel } from './cinematics/stationReel.js';
 import { playOpticModule } from './minigames/opticModule.js';
@@ -29,7 +30,7 @@ const ENTRIES = [
   // Hors du socle et sans marque cine: — en jeu, elle ne part que sans appareil (isPhotoUnlocked) ; ici on la rejoue seule.
   { key: 'objectif',        label: 'Éveil de l\'objectif (montagne)', level: LV.MOUNTAINS, after: () => playOpticModule(() => {}) },
   // Mise en file par le load() du planétarium, qui fournit le décor (planètes, plancher, repère).
-  { key: 'seance',          label: 'La séance (planétarium)',      level: LV.SPACE, reload: true },
+  { key: 'seance',          label: 'La séance (planétarium)',      level: LV.SPACE, reload: true, before: forceSeance },
   // Joue par-dessus n'importe quel niveau : la bobine a sa propre scène.
   { key: 'bobine-1',        label: 'Bobine 1 (station)',           after: () => playReel(0) },
   { key: 'bobine-2',        label: 'Bobine 2 (station)',           after: () => playReel(1) },

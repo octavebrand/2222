@@ -22,8 +22,8 @@ function _phase() { return (dayTime % CYCLE) / CYCLE; }
 // événements — leurs coïncidences resteront rares, donc remarquables.
 //
 // from / to : fenêtre dans la journée, en phase 0..1 (0 = aube, 0.5 = plein
-// jour, 0.75+ = nuit — cf. les keyframes de sky.js). CYCLE vaut 300 s, donc
-// une journée dure 5 min : une fenêtre de 0.22 dure environ 65 s.
+// jour, 0.75+ = nuit — cf. les keyframes de sky.js). CYCLE vaut 300 s :
+// une fenêtre de 0.22 dure environ 65 s, le double la nuit (cycleDt, sky.js).
 // Une fenêtre à cheval sur minuit (from > to) n'est pas gérée — aucun
 // événement n'en a besoin pour l'instant.
 // Jours pluvieux partagés entre weatherRain et weatherRainDusk : les deux

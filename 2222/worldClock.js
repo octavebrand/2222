@@ -3,9 +3,9 @@
 // (setDayTime) pour des besoins de mise en scène ; worldTime, lui, avance en
 // permanence quel que soit le niveau, et sert de base déterministe aux futurs
 // événements calendaires (jour N → tel événement).
-import { CYCLE } from './sky.js';
+import { CYCLE, cycleDt } from './sky.js';
 
-let worldTime = 0; // secondes de temps de jeu écoulées, jamais figées ni réinitialisées par un niveau
+let worldTime = 0; // temps de jeu écoulé (CYCLE = 1 jour ; la nuit compte moitié moins vite), jamais figées ni réinitialisées par un niveau
 
 // 1h d'absence réelle = 1 jour de jeu (CYCLE secondes) — assez lent pour que
 // la position lunaire reste à peu près prévisible d'une session à l'autre.
@@ -32,7 +32,7 @@ export function isWatchActive()   { return _watchActive; }
 // invisible qui défile.
 export function tickWorldClock(dt) {
   const applied = _watchActive ? dt * WATCH_MULTIPLIER : dt;
-  worldTime += applied;
+  worldTime += cycleDt(worldTime, applied); // même nuit allongée que le ciel
   return applied;
 }
 

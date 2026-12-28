@@ -174,9 +174,6 @@ export function queueSeance(rig) {
       order = rig.planets.map((p, i) => ({ p, id: byBody[i] })).sort((a, b) => a.p.orbitRadius - b.p.orbitRadius);
       order.forEach((o, i) => {
         o.reveal = VOISINE(i); o.pos = new THREE.Vector3(); o.p.group.visible = false;
-        const m = o.p.sphere.material;  // éclairées « au projecteur » : le soleil est éteint avec la salle
-        o.em0 = m.emissive.clone(); o.ei0 = m.emissiveIntensity;
-        m.emissive.copy(o.p.group.children[1].material.color);
       });
 
       ad = makeSeanceAd({ ...T.ad, names: OBSERVATOIRE.sources }, order.map(o => o.id));
@@ -268,13 +265,13 @@ export function queueSeance(rig) {
       order.forEach((o, i) => {
         const pop = easeInOut(phase(t, o.reveal, o.reveal + 0.9));
         o.p.group.visible = pop > 0;
-        const small = FRIEZE_R / o.p.sphere.geometry.parameters.radius;
+        const small = FRIEZE_R / o.p.radius;
         o.p.group.scale.setScalar(Math.max(0.001, pop * THREE.MathUtils.lerp(small, 1, lights)));
         const az = th + (i - 3.5) * 0.2 + Math.max(0, t - o.reveal) * 0.006, el = 0.87 + 0.03 * (i % 2), r = FRIEZE_D;
         o.pos.set(P.x + Math.sin(az) * Math.cos(el) * r, P.y + Math.sin(el) * r, P.z + Math.cos(az) * Math.cos(el) * r);
         rig.orbitPos(now * o.p.orbitSpeed + o.p.orbitPhase, o.p.orbitRadius, o.p.orbitTilt, o.p.axisAngle, _orb);
         o.p.group.position.copy(o.pos).lerp(_orb, lights);
-        o.p.sphere.material.emissiveIntensity = THREE.MathUtils.lerp(0.55 * pop, o.ei0, lights);
+        o.p.pop = 0.55 * pop * (1 - lights); // éclairées « au projecteur » : le soleil est éteint avec la salle
         if (crossed(o.reveal)) playTone(660 + i * 70, { dur: 0.7, vol: 0.06, type: 'sine', to: 330 + i * 35 });
       });
 
@@ -282,6 +279,7 @@ export function queueSeance(rig) {
       rig.starMat.opacity = 0.9 * w(LOOK_UP[0] - 0.2, LOOK_UP[1] + 0.5);
       if (crossed(LOOK_UP[0] - 0.2)) rig.marker.visible = true;
       rig.marker.userData.lock = 1 - w(LOOK_UP[0] - 0.2, LOOK_UP[1] + 0.3);
+      rig.dim(k, lights); // le reste de la salle, dans les shaders (levels/spaceLook.js)
       if (crossed(FREEZE + 0.6)) { triggerMonologue(T.fissure); playTone(73, { dur: 2.5, vol: 0.14, type: 'sine', to: 49 }); }
       if (crossed(LOOK_UP[1] + 0.3)) { playTone(880, { dur: 0.25, vol: 0.07, type: 'sine' }); playTone(1320, { dur: 0.5, vol: 0.05, type: 'sine' }); }
 
@@ -331,8 +329,7 @@ export function queueSeance(rig) {
       for (const o of order) {
         o.p.group.visible = true;
         o.p.group.scale.setScalar(1);
-        o.p.sphere.material.emissive.copy(o.em0);
-        o.p.sphere.material.emissiveIntensity = o.ei0;
+        o.p.pop = 0;
       }
       ui.remove();
       try { speaking?.stop(); } catch (_) {}
