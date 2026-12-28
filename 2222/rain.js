@@ -52,6 +52,8 @@ let _bolt           = null;
 let _boltMat        = null;
 const _dir          = new THREE.Vector3();
 let _boltT          = 0;
+let _light          = 1;
+const _fogTint = new THREE.Color(), _stormTint = new THREE.Color();
 
 const _volume = () => _drizzle ? DRIZZLE_VOLUME : _storm ? STORM_VOLUME : RAIN_VOLUME;
 
@@ -137,6 +139,11 @@ export function stopRain() {
 }
 
 export function isRaining() { return _active; }
+export function isStorming() { return _active && _storm; }
+
+// 0 (nuit) → 1 (jour) : la teinte froide, une couleur fixe, s'assombrit avec la lumière. Seule la montagne s'en sert
+// (levels/mountainsLook.js) : sous sa pluie permanente, elle rendait de nuit l'horizon plus clair que le ciel.
+export function setRainLight(k) { _light = k; }
 
 // Un circuit de course pilote son propre fog (camera.js, par frame) : rain.js
 // ne doit alors ni resserrer near/far ni lancer d'éclair aléatoire. La teinte
@@ -207,12 +214,14 @@ export function updateRainAtmosphere(dt, playerPos) {
     scene.fog.near = currentAtmosphere.fogNear * (_drizzle ? DRIZZLE_NEAR : _storm ? STORM_NEAR : FOG_NEAR_FACTOR);
     scene.fog.far  = Math.max(currentAtmosphere.fogFar * (_drizzle ? DRIZZLE_FAR : _storm ? STORM_FAR : FOG_FAR_FACTOR), FOG_FAR_FLOOR);
   }
-  scene.fog.color.lerp(_storm ? STORM_TINT : RAIN_TINT, _drizzle ? 0.2 : _storm ? 0.7 : 0.5);
+  _fogTint.copy(_storm ? STORM_TINT : RAIN_TINT).multiplyScalar(THREE.MathUtils.lerp(0.14, 1, _light));
+  scene.fog.color.lerp(_fogTint, _drizzle ? 0.2 : _storm ? 0.7 : 0.5);
   const sky = skyMat.uniforms;
   if (_storm) {
     sun.intensity *= 0.4; ambLight.intensity *= 0.75;
     sunSpriteMat.opacity *= 0.1; haloSpriteMat.opacity *= 0.1; starsMat.opacity *= 0.15;
-    sky.botColor.value.lerp(STORM_TINT, 0.85); sky.midColor.value.lerp(STORM_TINT, 0.8); sky.topColor.value.lerp(STORM_TINT, 0.75);
+    _stormTint.copy(STORM_TINT).multiplyScalar(THREE.MathUtils.lerp(0.35, 1, _light));
+    sky.botColor.value.lerp(_stormTint, 0.85); sky.midColor.value.lerp(_stormTint, 0.8); sky.topColor.value.lerp(_stormTint, 0.75);
   }
   if (!_fogControl || _drizzle) return;
 

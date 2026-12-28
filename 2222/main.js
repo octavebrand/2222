@@ -23,6 +23,7 @@ import { updateCreature }                                from './mignon.js';
 import { animateBirds, animateMoutons, animateStation, applyMountainMist } from './levels/mountains.js';
 import { animateFilaments, animateOceanFloor }           from './levels/ocean.js';
 import { updateOceanLook }                               from './levels/oceanLook.js';
+import { updateMountainsLook }                           from './levels/mountainsLook.js';
 import { updateSpores }                                  from './minigames/spores.js';
 import { updateSporeRain }                               from './minigames/sporeRain.js';
 import { animateCity, animatePetals, updateRestaurantDoor } from './levels/city.js';
@@ -559,6 +560,7 @@ function loop(t) {
   }
   if (currentLevel === LV.FOREST) updateForestLook(dt);
   if (currentLevel === LV.OCEAN) updateOceanLook(dt);
+  if (currentLevel === LV.MOUNTAINS) updateMountainsLook(dt);
   // animateIsland() (island, île déserte) réécrit aussi scene.fog sans condition
   // (effet sous-marin) — updateRainAtmosphere() doit passer APRÈS pour avoir le
   // dernier mot sur ce niveau quand il pleut, sinon la pluie n'y change jamais rien.

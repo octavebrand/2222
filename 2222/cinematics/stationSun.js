@@ -16,6 +16,8 @@ const BACK = 3.2, OPEN = 8, END = 10.6;
 export function queueStationSun(tower, line, onClear) {
   let rest, cleared = false, chord = false;
   const pos = new THREE.Vector3(), tgt = new THREE.Vector3(), shot = new THREE.Vector3(), look = new THREE.Vector3();
+  // Le trajet passe par-dessus les rochers et les arbres.
+  const rise = (p, k) => { p.y += Math.sin(k * Math.PI) * 5; return p; };
   const clear = () => { if (cleared) return; cleared = true; tower.openClouds(1); onClear(); };
 
   queueCinematic({
@@ -30,7 +32,7 @@ export function queueStationSun(tower, line, onClear) {
     update(t) {
       if (t < BACK) {
         const k = easeInOut(phase(t, 0, BACK));
-        placeCamera(pos.lerpVectors(rest.pos, shot, k), tgt.lerpVectors(rest.look, look, k));
+        placeCamera(rise(pos.lerpVectors(rest.pos, shot, k), k), tgt.lerpVectors(rest.look, look, k));
       } else if (t < OPEN) {
         const u = phase(t, BACK, OPEN);
         if (!chord) { chord = true; [0, 4, 7, 12].forEach((k, i) => setTimeout(() => playTone(262 * Math.pow(2, k / 12), { dur: 2.4, vol: 0.06, type: 'sine' }), i * 260)); }
@@ -42,7 +44,7 @@ export function queueStationSun(tower, line, onClear) {
       } else {
         clear();
         const k = easeInOut(phase(t, OPEN, END));
-        placeCamera(pos.lerpVectors(shot, rest.pos, k), tgt.lerpVectors(look, rest.look, k));
+        placeCamera(rise(pos.lerpVectors(shot, rest.pos, k), k), tgt.lerpVectors(look, rest.look, k));
       }
     },
     end() {

@@ -8,7 +8,7 @@ import { npcs, makeRedBall, openDialogueRaw, closeDialogue, scheduleAutoClose } 
 import { addData, unlockLevel, isSonarCollected, markSonarCollected } from '../idle.js';
 import { addCircleCollider } from '../collision.js';
 import { announceTravel } from '../worldMap.js';
-import { currentLevel } from '../levelManager.js';
+import { currentLevel, getLevelSeed } from '../levelManager.js';
 import { save, isExplorationMode } from '../saveManager.js';
 import { triggerMonologue, clearAmbientPool } from '../monologue.js';
 import { initPhotoZone, disposePhotoZone, countInFrame, viewPitch, isPhotoUnlocked, grantCamera } from '../minigames/photo.js';
@@ -25,6 +25,8 @@ import { mountainRains, getMountainWeather, RAIN_STOPPED } from '../calendar.js'
 import { setPendingMission, getIslandShooterRecord } from '../minigames/islandShooter/index.js';
 import { openRadioLobby } from '../minigames/islandShooter/lobby.js';
 import { queueStationSun } from '../cinematics/stationSun.js';
+import { hollowTree } from './forestLook.js';
+import { dressMountains, undressMountains, setMountainsLookPast, walkHeight, findSpawn, matchRainSky, finishMountainsLook } from './mountainsLook.js';
 import { queueMountainsMonolith } from '../cinematics/monolithMountains.js';
 import { makeCrackTexture } from '../cinematics/sourceAd.js';
 import * as race from '../minigames/race.js';
@@ -332,10 +334,16 @@ function _buildMistSea(deskY) {
   return { g, uniforms };
 }
 
+// main.js, chaque image, une fois la pluie passée (rain.js) : ciel accordé à la pluie, brume, puis l'habillage, qui lit
+// le ciel et le brouillard définitifs (mountainsLook.js).
 export function applyMountainMist(dt) {
+  matchRainSky();
+  finishMountainsLook(_applyMist(dt));
+}
+function _applyMist(dt) {
   const target = getMountainWeather() === 'brume' ? 1 : 0;
   if (_mistSea) _mistSea.g.visible = _mist > 0;
-  if (!target && !_mist) return;
+  if (!target && !_mist) return 0;
   _mist = target ? Math.min(1, _mist + dt * 0.3) : Math.max(0, _mist - dt * 0.3);
   const k = _mist * _mist * (3 - 2 * _mist);
   const cy = camera.position.y;
@@ -370,6 +378,7 @@ export function applyMountainMist(dt) {
   if (_mistSea) _mistSea.uniforms.uFog.value.copy(sky.botColor.value).convertSRGBToLinear();
   const veil = 1 - 0.75 * inside;
   sunSpriteMat.opacity *= veil; haloSpriteMat.opacity *= veil; starsMat.opacity *= 1 - 0.85 * inside;
+  return inside;
 }
 
 function _openStationLobby() {
@@ -439,6 +448,12 @@ function slope3(x, z) {
 // Graine du niveau (world.js seedRandom) : relief et placements identiques à chaque chargement.
 // L'anneau de montagnes à l'horizon (_hBack/_hMid/_hFront) est fixe dans tous les cas.
 export const defaultSeed = 1;
+
+// Arrivée en hauteur, face à la tour (planche du 28/12 ; avant : (0, 0), au fond du creux). levelManager les relit après
+// load(), qui les recalcule pour un paysage tiré au dock.
+const HOME_SPAWN = { x: 18, z: 34, yaw: -0.4 };
+export const spawnPoint = { x: HOME_SPAWN.x, z: HOME_SPAWN.z };
+export let spawnFacing = HOME_SPAWN.yaw;
 
 export const atmosphere = {
   fogColor:     0x2255AA,
@@ -754,6 +769,7 @@ function _buildDeadTrees() {
 }
 function _setPast(on) {
   _pastNow = on;
+  setMountainsLookPast(on);
   const tc = _terrainMesh.geometry.attributes.color, tp = _terrainMesh.geometry.attributes.position;
   if (on) {
     _pastCols ??= tc.array.slice();
@@ -861,7 +877,9 @@ export function load(_scene) {
   for (let attempt = 0; attempt < 400 && treesPlaced < 80; attempt++) {
     const x = rr(-55, 55), z = rr(-55, 55);
     if (H3(x, z) >= 3) continue;
-    _treeObjects.push(makeTree(x, z, H3));
+    const tree = makeTree(x, z, H3);
+    hollowTree(tree); // vidé : dessiné par mountainsLook.js, il garde place, collision et visibilité
+    _treeObjects.push(tree);
     treesPlaced++;
   }
 
@@ -980,6 +998,15 @@ export function load(_scene) {
   randStream('mecano');
   _mecano   = makeMecano();
   if (mountainRains()) startRain();
+
+  const home = getLevelSeed(LV.MOUNTAINS) === defaultSeed;
+  const at = home ? HOME_SPAWN : findSpawn(H3, { x: spot.x, z: spot.z, y: spot.y }, _peakY, isFreeSpot) ?? { x: 0, z: 0, yaw: 0 };
+  spawnPoint.x = at.x; spawnPoint.z = at.z; spawnFacing = at.yaw;
+  dressMountains({
+    heightFn: H3, phases: [_p1, _p2, _p3, _p4], amps: [_a1, _a2], home, terrain: _terrainMesh, rings: _mountainRings,
+    trees: _treeObjects, grass: _grassMesh, ferns: _fernsMeshes, spawn: spawnPoint,
+    avoid: [...npcs.map(n => ({ x: n.mesh.position.x, z: n.mesh.position.z, r: n === _doorNPC ? 5 : 0 })), ...(home ? [] : [{ ...spawnPoint, r: 2 }])],
+  });
 }
 
 // main.js, chaque frame à la montagne : la turbine de la station et le voyant de sa porte.
@@ -1048,7 +1075,7 @@ export function animateMoutons(dt, now) {
     if (s.moving) s.legPhase += dt * s.speed * 7;
     const swing = s.moving ? Math.sin(s.legPhase) * 0.35 : 0;
 
-    const groundY = H3(s.x, s.z);
+    const groundY = heightFn(s.x, s.z);
 
     // Matrice parente : T(pos) * R_Y(rotY)
     _pM.makeRotationY(s.rotY);
@@ -1124,13 +1151,14 @@ export function animateMoutons(dt, now) {
 // ── UNLOAD ────────────────────────────────────────────────────────────────────
 export function unload(_scene) {
   if (_pastNow) _setPast(false);
+  undressMountains();
   clearTimeout(_introTimer); _introTimer = null;
   stopOpticModule();
   stopRain();
   clearAmbientPool();
   disposePhotoZone();
   _vicieux?.dispose(); _vicieux = null;
-  _elderNPC = null;
+  if (_elderNPC) { disposeGroup(_elderNPC.mesh); _elderNPC = null; }
   if (_redBallNPC) {
     race.dispose(_redBallNPC);
     disposeGroup(_redBallNPC.mesh);
@@ -1202,4 +1230,5 @@ export function unload(_scene) {
 }
 
 export function swapTrees() {}
-export { H3 as heightFn };
+// Ce que foulent la sonde et les moutons : le relief, plus le sentier du canal. Le décor, lui, se pose sur H3.
+export function heightFn(x, z) { return walkHeight(H3(x, z), x, z); }
