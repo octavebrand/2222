@@ -13,7 +13,7 @@ import { scene, camera, renderer } from '../world.js';
 // Relief du niveau (la forêt y ajoute le cratère) : celui de world.js n'en sait rien.
 import { activeHeightFn as H, currentLevel } from '../levelManager.js';
 import { setDayTime, CYCLE } from '../sky.js';
-import { getPlayer, setProbeDim, setProbeHeat, snapCameraRestPose } from '../player.js';
+import { getPlayer, setProbeDim, setProbeHeat, snapCamera, snapCameraRestPose } from '../player.js';
 import { npcs } from '../npc.js';
 import { playTone, playNoise, playSfxOr } from '../audio/sfx.js';
 import { audioManager } from '../audio/AudioManager.js';
@@ -199,6 +199,9 @@ export function queueArrival() {
     start() {
       // Rejouée (bouton de dev) pendant la suite d'une précédente : sa fumée ne doit pas rester.
       if (_after) { _after.fx?.dispose(); _after = null; }
+      // Elle tombe dans le cratère, pas au point d'apparition des visites suivantes (forest.js spawnPoint).
+      getPlayer().position.set(CRATER.x, H(CRATER.x, CRATER.z), CRATER.z);
+      snapCamera(0);
       rest = snapCameraRestPose();
       fov0 = camera.fov;
       fog0 = { color: scene.fog.color.clone(), near: scene.fog.near, far: scene.fog.far };

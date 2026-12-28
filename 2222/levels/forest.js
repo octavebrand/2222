@@ -40,6 +40,11 @@ function _onSonarComplete() {
 // Graine de la forêt (world.js seedRandom) : même forêt à chaque chargement, cadrage de la
 // cinématique d'arrivée réglé dessus. Touche N en dev pour en essayer d'autres.
 export const defaultSeed = 1;
+// Au-dessus du cratère, la stèle au fond (28/12) ; point choisi dans la graine par défaut, les autres gardent le
+// centre. La cinématique d'arrivée, elle, fait tomber la sonde dans le cratère (arrival.js).
+const HOME_SPAWN = { x: 1.9, z: 17.6, yaw: .34 };
+export const spawnPoint = { x: HOME_SPAWN.x, z: HOME_SPAWN.z };
+export let spawnFacing = HOME_SPAWN.yaw;
 
 export const atmosphere = {
   fogColor:     0xFF9977,
@@ -109,7 +114,7 @@ function _pickDockSpot() {
   }
 }
 
-// Le point d'apparition (0, 0) compte comme une clairière : la sonde y tombe du
+// Le point de chute (0, 0) compte comme une clairière : la sonde y tombe du
 // ciel dans la cinématique d'arrivée, il faut voir l'impact.
 const ARRIVAL_R = 8;
 // Stèle : en (22, 15), derrière la caméra d'apparition, elle finissait toujours dans les
@@ -205,7 +210,7 @@ function _rollBiome() {
            giants: rand() < .3 ? n(12, 45) : 0 };
 }
 
-// Cratère de la sonde, au point d'apparition (cinématique d'arrivée) : il reste, quelle que soit
+// Cratère de la sonde, à son point de chute (cinématique d'arrivée) : il reste, quelle que soit
 // la graine. Sans lui, on retrouvait la sonde intacte dans l'herbe et on cherchait « le truc
 // tombé du ciel ». Cuvette, bourrelet, sol calciné (_reshapeGround), mottes projetées.
 export const CRATER = { x: 0, z: 0, r: 5.5, depth: 1.1, rim: .35 };
@@ -411,6 +416,8 @@ export function tour() {
 }
 
 export function load(_scene) {
+  const at = getLevelSeed(LV.FOREST) === defaultSeed ? HOME_SPAWN : { x: 0, z: 0, yaw: 0 };
+  spawnPoint.x = at.x; spawnPoint.z = at.z; spawnFacing = at.yaw;
   // Nouvelle partie : le monologue suit la cinématique d'arrivée (cinematics/arrival.js).
   if (!isCinematicQueued('arrivee')) triggerMonologue(MONOLOGUES.l1_arrival, 'l1_arrival');
 
