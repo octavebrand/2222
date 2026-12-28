@@ -106,6 +106,7 @@ export function makeAntenna(x, z) {
     lineIndex:  0,
     type:       'immobile',
     hitR:       3.6,
+    talkR:      7.5,   // sous 7,55 : au-delà, E toucherait aussi les tourelles de la Veillée (anneau à 10,75, portée 3,2)
     visible:    true,
     gameModule: null, raceState: null, fogState: null, pacteState: null,
   };

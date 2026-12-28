@@ -1,7 +1,7 @@
 // Épave du chalutier de l'océan (fond marin asséché, idée de l'utilisateur du 27/10) : posée dans
 // le niveau jouable, vieillie et à moitié ensablée, et rejouée neuve par le flash du passé de la
-// stèle (cinematics/monolithOcean.js), au même endroit et dans le même sens. L'océan n'a pas de
-// graine : l'endroit est cherché à chaque chargement, à plat et dégagé, autour de la stèle.
+// stèle (cinematics/monolithOcean.js), au même endroit et dans le même sens. L'endroit est
+// cherché à chaque chargement (selon la graine du niveau), à plat et dégagé, autour de la stèle.
 import * as THREE from 'three';
 import { scene, isFreeSpot, registerExclusionZone } from './world.js';
 import { addBoxCollider } from './collision.js';

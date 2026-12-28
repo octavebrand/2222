@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { rr, isFreeSpot, occupiedPositions, scene, terrainMesh_, _dummy, registerExclusionZone } from '../world.js';
-import { dayTime, CYCLE } from '../sky.js';
+import { rand, randStream, rr, isFreeSpot, occupiedPositions, scene, terrainMesh_, _dummy, registerExclusionZone } from '../world.js';
+import { dressOcean, undressOcean, setOceanLookPast, filamentNight } from './oceanLook.js';
 import { makeTemple, makeStairway } from '../objects.js';
 import { makeSeaCreature, makeSporeWisp, makeRedBall, npcs, closeDialogue } from '../npc.js';
 import * as pacte  from '../minigames/pacte.js';
@@ -59,6 +59,9 @@ export const atmosphere = {
   skyPreset:    'default',
 };
 
+// Décor fixe : le même tirage à chaque visite (N en dev, ou le Dock, en tirent un autre).
+export const defaultSeed = 8;
+
 // ── STATE ─────────────────────────────────────────────────────────────────────
 let _terrainMesh    = null;
 let _origTerrainMat = null;
@@ -68,12 +71,8 @@ let _grassMesh      = null;
 let _rocksMesh      = null;
 let _amphoraMeshes  = [];
 let _filamentMeshes = [];
-let _seaweedResult  = null;
 let _bubblesResult  = null;
 let _planktonResult = null;
-let _medusaBodyMesh     = null;
-let _medusaTentacleMesh = null;
-const _medusaData       = [];
 const _ambientLights    = [];
 let _seaCreatureNPC     = null;
 let _director           = null;
@@ -96,7 +95,7 @@ function track(obj) { _decorObjects.push(obj); return obj; }
 const _stoneMats = [0xD8D0C0, 0xC8C0B0, 0xDDD5C5, 0xC5BDB0];
 function stoneMat() {
   return new THREE.MeshPhongMaterial({
-    color: _stoneMats[Math.floor(Math.random() * _stoneMats.length)],
+    color: _stoneMats[Math.floor(rand() * _stoneMats.length)],
     flatShading: true
   });
 }
@@ -110,21 +109,21 @@ function makeBrokenColumn(x, z) {
   shaft.position.y = realH * .5;
   g.add(shaft);
   // Débris au pied
-  if (Math.random() < .6) {
+  if (rand() < .6) {
     const chip = new THREE.Mesh(new THREE.IcosahedronGeometry(rr(.15, .4), 0), stoneMat());
     chip.position.set(rr(-r*2, r*2), rr(.1, .3), rr(-r*2, r*2));
-    chip.rotation.set(Math.random()*Math.PI, Math.random()*Math.PI, Math.random()*Math.PI*.4);
+    chip.rotation.set(rand()*Math.PI, rand()*Math.PI, rand()*Math.PI*.4);
     g.add(chip);
   }
   // Fût couché au sol parfois
-  if (Math.random() < .35) {
+  if (rand() < .35) {
     const fallen = new THREE.Mesh(new THREE.CylinderGeometry(r*.85, r*.85, h*rr(.3,.7), 8), stoneMat());
-    fallen.rotation.z = Math.PI/2 + (Math.random()-.5)*.3;
-    fallen.rotation.y = Math.random()*Math.PI*2;
+    fallen.rotation.z = Math.PI/2 + (rand()-.5)*.3;
+    fallen.rotation.y = rand()*Math.PI*2;
     fallen.position.set(rr(-2,2), r*.7, rr(-2,2));
     g.add(fallen);
   }
-  g.rotation.y = Math.random()*Math.PI*2;
+  g.rotation.y = rand()*Math.PI*2;
   putL(g, x, z, 0);
   addCircleCollider(x, z, r, g.position.y + realH, g);
   return g;
@@ -149,13 +148,13 @@ function makeArch(cx, cz) {
   lintel.position.set(0, h, 0);
   g.add(lintel);
   // Clé de voûte tombée parfois
-  if (Math.random() < .5) {
+  if (rand() < .5) {
     const key = new THREE.Mesh(new THREE.IcosahedronGeometry(rr(.2,.5), 0), stoneMat());
     key.position.set(rr(-spacing*.3, spacing*.3), rr(.3,.8), rr(-.5,.5));
     g.add(key);
   }
 
-  g.rotation.y = Math.random()*Math.PI*2;
+  g.rotation.y = rand()*Math.PI*2;
   g.position.set(cx, H4(cx, cz), cz);
   scene.add(g);
   const c = Math.cos(g.rotation.y), s = Math.sin(g.rotation.y);
@@ -174,49 +173,12 @@ function makeBuriedColumn(x, z) {
   // Tranche brisée au sommet
   const top = new THREE.Mesh(new THREE.CylinderGeometry(r * .5, r * .85, r * .4, 7), stoneMat());
   top.position.y = visH + r * .15;
-  top.rotation.y = Math.random() * Math.PI;
+  top.rotation.y = rand() * Math.PI;
   g.add(top);
-  g.rotation.y = Math.random() * Math.PI * 2;
+  g.rotation.y = rand() * Math.PI * 2;
   putL(g, x, z, 0);
   addCircleCollider(x, z, r, g.position.y + visH, g);
   return g;
-}
-
-// ── MÉDUSES INSTANCIÉES ────────────────────────────────────────────────────────
-function buildMedusas(count) {
-  const bodyGeo = new THREE.IcosahedronGeometry(1, 1);
-  const bodyMat = new THREE.MeshPhongMaterial({
-    color: 0x8844CC, emissive: 0x6622AA, emissiveIntensity: 0.6,
-    transparent: true, opacity: 0.65, flatShading: true
-  });
-  const tentGeo = new THREE.CylinderGeometry(0.04, 0.01, 1, 4);
-  const tentMat = new THREE.MeshPhongMaterial({ color: 0x6622AA, flatShading: true });
-
-  _medusaBodyMesh     = new THREE.InstancedMesh(bodyGeo, bodyMat, count);
-  _medusaTentacleMesh = new THREE.InstancedMesh(tentGeo, tentMat, count * 6);
-
-  for (let i = 0; i < count; i++) {
-    const x     = rr(-65, 65), z = rr(-65, 65);
-    const bodyR = rr(0.8, 1.8);
-    const baseY = H4(x, z) + rr(5, 12);
-    const tentacles = [];
-    for (let t = 0; t < 6; t++) {
-      tentacles.push({
-        a:    (t / 6) * Math.PI * 2,
-        tLen: rr(1.5, 3.5),
-        rotX: rr(-0.3, 0.3),
-        rotZ: rr(-0.3, 0.3)
-      });
-    }
-    _medusaData.push({ x, z, bodyR, baseY,
-      floatPhase: Math.random() * Math.PI * 2,
-      floatSpeed: rr(0.3, 0.7),
-      floatAmp:   rr(0.3, 0.8),
-      rotation:   0, tentacles });
-  }
-
-  scene.add(_medusaBodyMesh);
-  scene.add(_medusaTentacleMesh);
 }
 
 // ── TERRAIN LOCAL ─────────────────────────────────────────────────────────────
@@ -233,7 +195,7 @@ function buildTerrain() {
 
     const ht   = Math.max(0, Math.min(1, (h + 5) / 8));
     const sl   = slope4(x, z);
-    const noise = (Math.random() - .5) * 0.025;
+    const noise = (rand() - .5) * 0.025;
 
     // Fond très sombre bleuté → zones hautes gris-bleu
     let r = 0.12 + ht * 0.10;
@@ -265,8 +227,8 @@ function buildTerrain() {
 // sable à la place du fond sombre ; les ruines, elles, étaient déjà là. Lumières mises à 0 sans
 // être retirées (en changer le nombre recompilerait tous les shaders).
 function _setPast(on) {
-  for (const m of [_grassMesh, _seaweedResult?.mesh, _bubblesResult?.mesh, _planktonResult?.points,
-                   _medusaBodyMesh, _medusaTentacleMesh, ..._filamentMeshes]) if (m) m.visible = !on;
+  setOceanLookPast(on);
+  for (const m of [_grassMesh, _bubblesResult?.mesh, _planktonResult?.points, ..._filamentMeshes]) if (m) m.visible = !on;
   if (_terrainMesh) _terrainMesh.material.color.setRGB(...(on ? [4.2, 3.4, 2.1] : [1, 1, 1]));
   for (const pl of _ambientLights) {
     if (on) { pl.userData.pastI = pl.intensity; pl.intensity = 0; }
@@ -296,21 +258,7 @@ export function load(_scene) {
   } else {
     triggerMonologue(MONOLOGUES.l4_arrival, 'l4_arrival');
   }
-  initSonar({
-    heightFn: H4,
-    color: 0x00DDFF,
-    hardcore: 'sonar-hardcore-ocean',
-    pitch: [1.28, 1.28, -3.1], // pings sur G (ocean.mp3 en G mineur, −8 cents)
-    nodes: [
-      { x:  20, z: -35, text: SONAR_FIXED.ocean[0], reward: 600 },
-      { x: -30, z:  20, text: SONAR_FIXED.ocean[1], reward: 600 },
-      { x:  40, z:  30, text: SONAR_FIXED.ocean[2], reward: 600 },
-      { x: -25, z: -40, text: SONAR_FIXED.ocean[3], reward: 600 },
-    ],
-    completion: { text: SONAR_COMPLETION.ocean, reward: 600 },
-    onComplete: _onSonarComplete,
-  });
-  addSonarTextNodes(SONAR_NODES.ocean);
+  randStream('stele');
   _monolithNPC = makeMonolith(28, -18, H4, VESTIGES.l4_monolith);
   // Chaque lecture : flash du passé, une fois la stèle refermée (même mécanique que la forêt).
   _monolithNPC.customOpen = () => {
@@ -326,6 +274,7 @@ export function load(_scene) {
   occupiedPositions.push({ x: -30, z: -24 }, { x: 8, z: -6 });
   _wreck = placeWreck(findWreckSpot(mp, new THREE.Vector3(mp.x, 0, mp.z).normalize(), H4), H4, mp);
 
+  randStream('sphere');
   let rbx, rbz;
   do { rbx = rr(-55, 55); rbz = rr(-55, 55); } while (!isFreeSpot(rbx, rbz, 8));
   _redBallNPC = makeRedBall(rbx, rbz, 1);
@@ -336,6 +285,7 @@ export function load(_scene) {
   // Zone champ de spores — enregistrée en premier pour que tout le placement suivant l'évite
   _unregFarm = registerExclusionZone(FIELD_CX, FIELD_CZ, FIELD_R);
 
+  randStream('ruines');
   // 25 colonnes isolées toujours cassées
   for (let i = 0; i < 25; i++) {
     const x = rr(-65, 65), z = rr(-65, 65);
@@ -349,8 +299,8 @@ export function load(_scene) {
     const cx = rr(-58, 58), cz = rr(-58, 58);
     if (!isFreeSpot(cx, cz, 12)) continue;
     occupiedPositions.push({ x: cx, z: cz });
-    const count = 4 + Math.floor(Math.random() * 3);
-    const angle = Math.random() * Math.PI;
+    const count = 4 + Math.floor(rand() * 3);
+    const angle = rand() * Math.PI;
     for (let i = 0; i < count; i++) {
       const spacing = rr(1.5, 3.0);
       track(makeBrokenColumn(cx + Math.cos(angle) * i * spacing, cz + Math.sin(angle) * i * spacing));
@@ -389,11 +339,17 @@ export function load(_scene) {
     occupiedPositions.push({ x, z });
   }
 
-  // 10 méduses flottantes (InstancedMesh)
-  buildMedusas(10);
+  // Les places de 10 méduses : leur forme et leur dérive sont dans oceanLook.js.
+  randStream('meduses');
+  const medusas = Array.from({ length: 10 }, () => {
+    let x, z;
+    do { x = rr(-65, 65); z = rr(-65, 65); } while (Math.hypot(x - mp.x, z - mp.z) < 14); // pas devant la stèle ni son flash
+    return { x, z, bodyR: rr(0.8, 1.8), baseY: H4(x, z) + rr(5, 12), floatSpeed: rr(0.3, 0.7), a: rr(0, Math.PI * 2), d: rr(2.5, 5), v: rr(0.05, 0.09) };
+  });
 
   const _avoidFarm = (x, z) => isFreeSpot(x, z, 2);
 
+  randStream('semis');
   // Amphores enfouies — ruines aquatiques
   _amphoraMeshes = scatterAmphoras(25, H4, _avoidFarm);
 
@@ -403,17 +359,20 @@ export function load(_scene) {
   // Végétation minimale
   _grassMesh      = scatterGrass(200, H4, _avoidFarm);
   _rocksMesh      = scatterRocks(60, H4, _avoidFarm);
-  _seaweedResult  = scatterSeaweed(220, H4, _avoidFarm);
+  const weeds     = scatterSeaweed(220, H4, _avoidFarm);
   _bubblesResult  = scatterBubbles(22, H4);
   _planktonResult = scatterPlankton(700, H4);
 
+  randStream('pnj');
   _seaCreatureNPC = makeSeaCreature(-30, -24); // quadrant opposé aux créatures-hôtes
   _sporeWispNPC   = makeSporeWisp(8, -6);
   _director       = makeDirector(2, { near: true }); // Directeur — Circuit Océan
   _jukebox        = makeJukebox(1, { far: true });
+  randStream('mecano');
   _mecano         = makeMecano();
   initSpores(H4);
 
+  randStream('lumieres');
   // 5 lumières bioluminescentes — les point lights sont coûteuses, on limite
   for (let i = 0; i < 5; i++) {
     const x = rr(-60, 60), z = rr(-60, 60);
@@ -422,6 +381,7 @@ export function load(_scene) {
     scene.add(pl);
     _ambientLights.push(pl);
   }
+  randStream('rabatteur');
   // Le rabatteur, près de l'arrivée, devant la vue de la sonde (elle regarde vers -Z).
   for (let i = 0; i < 60; i++) {
     const a = rr(-0.75, -0.25) * Math.PI, r = rr(9, 14), x = Math.cos(a) * r, z = Math.sin(a) * r;
@@ -430,6 +390,26 @@ export function load(_scene) {
     placeBarker(H4, x, z);
     break;
   }
+  // Après tout le décor : les points du sonar sont tirés au hasard à chaque visite, avant lui ils le décaleraient.
+  initSonar({
+    heightFn: H4,
+    color: 0x00DDFF,
+    hardcore: 'sonar-hardcore-ocean',
+    pitch: [1.28, 1.28, -3.1], // pings sur G (ocean.mp3 en G mineur, −8 cents)
+    nodes: [
+      { x:  20, z: -35, text: SONAR_FIXED.ocean[0], reward: 600 },
+      { x: -30, z:  20, text: SONAR_FIXED.ocean[1], reward: 600 },
+      { x:  40, z:  30, text: SONAR_FIXED.ocean[2], reward: 600 },
+      { x: -25, z: -40, text: SONAR_FIXED.ocean[3], reward: 600 },
+    ],
+    completion: { text: SONAR_COMPLETION.ocean, reward: 600 },
+    onComplete: _onSonarComplete,
+  });
+  addSonarTextNodes(SONAR_NODES.ocean);
+  dressOcean({ H: H4, terrain: _terrainMesh, medusas, weeds, filaments: _filamentMeshes, rocks: _rocksMesh,
+               props: [_grassMesh, ..._amphoraMeshes], decor: _decorObjects, wreck: _wreck });
+  // Les algues de scatterSeaweed n'ont fourni que leurs places et leurs couleurs.
+  disposeObject(weeds.mesh); scene.remove(weeds.mesh);
   queueTour(LV.OCEAN); // après la plongée, mise en file avant elle
 }
 
@@ -466,6 +446,7 @@ export function unload(_scene) {
   if (isCinematicQueued('monolithe-ocean')) setPlayerFrozen(false);
   clearAmbientPool();
   disposeSonar();
+  undressOcean();
   if (_unregFarm) { _unregFarm(); _unregFarm = null; }
   if (_origTerrainMat) { terrainMesh_.material = _origTerrainMat; _origTerrainMat = null; }
   if (_terrainMesh) { disposeObject(_terrainMesh); scene.remove(_terrainMesh); _terrainMesh = null; }
@@ -475,7 +456,6 @@ export function unload(_scene) {
 
   if (_rocksMesh)  { disposeObject(_rocksMesh);  scene.remove(_rocksMesh);  _rocksMesh  = null; }
   if (_grassMesh)  { disposeObject(_grassMesh);  scene.remove(_grassMesh);  _grassMesh  = null; }
-  if (_seaweedResult)  { disposeObject(_seaweedResult.mesh);  scene.remove(_seaweedResult.mesh);  _seaweedResult  = null; }
   if (_bubblesResult)  { disposeObject(_bubblesResult.mesh);  scene.remove(_bubblesResult.mesh);  _bubblesResult  = null; }
   if (_planktonResult) {
     _planktonResult.points.geometry.dispose();
@@ -488,10 +468,6 @@ export function unload(_scene) {
   _amphoraMeshes = [];
   _filamentMeshes.forEach(m => { disposeObject(m); scene.remove(m); });
   _filamentMeshes = [];
-
-  if (_medusaBodyMesh)     { disposeObject(_medusaBodyMesh);     scene.remove(_medusaBodyMesh);     _medusaBodyMesh     = null; }
-  if (_medusaTentacleMesh) { disposeObject(_medusaTentacleMesh); scene.remove(_medusaTentacleMesh); _medusaTentacleMesh = null; }
-  _medusaData.length = 0;
 
   _ambientLights.forEach(pl => scene.remove(pl));
   _ambientLights.length = 0;
@@ -544,52 +520,7 @@ export function unload(_scene) {
   occupiedPositions.length = 0;
 }
 
-export function animateMedusas(now) {
-  if (!_medusaBodyMesh) return;
-  for (let mi = 0; mi < _medusaData.length; mi++) {
-    const d  = _medusaData[mi];
-    const y  = d.baseY + Math.sin(now * d.floatSpeed + d.floatPhase) * d.floatAmp;
-    d.rotation += 0.005;
-
-    _dummy.position.set(d.x, y, d.z);
-    _dummy.rotation.set(0, d.rotation, 0);
-    _dummy.scale.setScalar(d.bodyR);
-    _dummy.updateMatrix();
-    _medusaBodyMesh.setMatrixAt(mi, _dummy.matrix);
-
-    for (let ti = 0; ti < 6; ti++) {
-      const t = d.tentacles[ti];
-      const a = t.a + d.rotation;
-      _dummy.position.set(
-        d.x + Math.cos(a) * d.bodyR * 0.5,
-        y - d.bodyR - t.tLen * 0.5,
-        d.z + Math.sin(a) * d.bodyR * 0.5
-      );
-      _dummy.rotation.set(t.rotX, a, t.rotZ);
-      _dummy.scale.set(1, t.tLen, 1);
-      _dummy.updateMatrix();
-      _medusaTentacleMesh.setMatrixAt(mi * 6 + ti, _dummy.matrix);
-    }
-  }
-  _medusaBodyMesh.instanceMatrix.needsUpdate     = true;
-  _medusaTentacleMesh.instanceMatrix.needsUpdate = true;
-}
-
 export function animateOceanFloor(now) {
-  // Algues — balancement
-  if (_seaweedResult) {
-    const { mesh, data } = _seaweedResult;
-    for (let i = 0; i < data.length; i++) {
-      const d = data[i];
-      _dummy.position.set(d.px, d.py, d.pz);
-      _dummy.rotation.set(0, d.ry, Math.sin(now * d.speed + d.phase) * 0.22);
-      _dummy.scale.set(d.w, d.h, 1);
-      _dummy.updateMatrix();
-      mesh.setMatrixAt(i, _dummy.matrix);
-    }
-    mesh.instanceMatrix.needsUpdate = true;
-  }
-
   // Bulles montantes
   if (_bubblesResult) {
     const { mesh, data } = _bubblesResult;
@@ -620,14 +551,7 @@ export function animateOceanFloor(now) {
 
 export function animateFilaments() {
   if (!_filamentMeshes.length) return;
-  const phase = dayTime / CYCLE;
-  // night = 0 à midi (phase ~0.45), night = 1 la nuit (phase 0.84-0.08)
-  let night;
-  if      (phase >= 0.28 && phase <= 0.58) night = 0;
-  else if (phase >= 0.84 || phase <= 0.08) night = 1;
-  else if (phase > 0.08 && phase < 0.28)  night = 1 - (phase - 0.08) / 0.20;
-  else                                      night = (phase - 0.58) / 0.26;
-  const intensity = 0.05 + night * 2.5;
+  const intensity = 0.05 + filamentNight() * 2.5;
   _filamentMeshes.forEach(m => { m.material.emissiveIntensity = intensity; });
 }
 

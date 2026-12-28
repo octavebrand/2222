@@ -21,8 +21,8 @@ import { LV, STORY_ORDER }                               from './levelIds.js';
 import { updateLevel2 }                                  from './levels/space.js';
 import { updateCreature }                                from './mignon.js';
 import { animateBirds, animateMoutons, animateStation, applyMountainMist } from './levels/mountains.js';
-import { animateMedusas, animateFilaments,
-         animateOceanFloor }                             from './levels/ocean.js';
+import { animateFilaments, animateOceanFloor }           from './levels/ocean.js';
+import { updateOceanLook }                               from './levels/oceanLook.js';
 import { updateSpores }                                  from './minigames/spores.js';
 import { updateSporeRain }                               from './minigames/sporeRain.js';
 import { animateCity, animatePetals, updateRestaurantDoor } from './levels/city.js';
@@ -526,7 +526,7 @@ function loop(t) {
   }
   updateRain(dt, playerPos);
   updateTravelHint(dt);
-  if (currentLevel === LV.OCEAN) { animateMedusas(now); animateFilaments(); animateOceanFloor(now); updateSpores(dt, playerPos); updateSonar(dt, playerPos.x, playerPos.z, playerPos.y); }
+  if (currentLevel === LV.OCEAN) { animateFilaments(); animateOceanFloor(now); updateSpores(dt, playerPos); updateSonar(dt, playerPos.x, playerPos.z, playerPos.y); }
   updateCreature(dt);
   updateBarker(dt, playerPos);
   if (currentLevel === LV.SPACE) { updateLevel2(dt, playerPos); updateSonar(dt, playerPos.x, playerPos.z, playerPos.y); }
@@ -558,6 +558,7 @@ function loop(t) {
     ambLight.intensity *= 0.65;
   }
   if (currentLevel === LV.FOREST) updateForestLook(dt);
+  if (currentLevel === LV.OCEAN) updateOceanLook(dt);
   // animateIsland() (island, île déserte) réécrit aussi scene.fog sans condition
   // (effet sous-marin) — updateRainAtmosphere() doit passer APRÈS pour avoir le
   // dernier mot sur ce niveau quand il pleut, sinon la pluie n'y change jamais rien.

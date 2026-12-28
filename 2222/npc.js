@@ -131,7 +131,7 @@ export function updateNPCProximity() {
   const TALK_DIST = 4.5;
   // Le plus proche, pas le premier de la liste : la machine à capsules est à 3,2 u de la radio.
   nearbyNPC = null;
-  let best = TALK_DIST;
+  let best = Infinity;
   for (const npc of npcs) {
     if (!npc.visible) continue;
     if (npc.raceState  === 'racing')   continue;
@@ -139,7 +139,7 @@ export function updateNPCProximity() {
     const dx = player.position.x - npc.mesh.position.x;
     const dz = player.position.z - npc.mesh.position.z;
     const d = Math.sqrt(dx*dx + dz*dz);
-    if (d < best) { best = d; nearbyNPC = npc; }
+    if (d < best && d < (npc.talkR ?? TALK_DIST)) { best = d; nearbyNPC = npc; }
   }
   if (!dialogueOpen) {
     if (nearbyNPC) proximityHint.classList.add('visible');
@@ -151,7 +151,8 @@ export function updateNPCProximity() {
 // Relue à chaque pas de la sonde (player.js) autour de mesh.position, donc elle suit les PNJ
 // qui errent ou pivotent vers le joueur. hitR = cercle ; hitBox = [demi-largeur, demi-profondeur]
 // orientée par mesh.rotation.y. Sans l'un ni l'autre, traversable (capteurs invisibles, portes,
-// essaim). Garder hitR + 0,62 (rayon de la sonde) sous TALK_DIST, sinon on ne peut plus lui parler.
+// essaim). Garder hitR + 0,62 (rayon de la sonde) sous TALK_DIST (ou sous le
+// `talkR` du PNJ, sa propre portée de dialogue), sinon on ne peut plus lui parler.
 // Le mécano a sa propre boîte (collision.js).
 export function resolveNPCs(px, pz, radius) {
   for (const npc of npcs) {
