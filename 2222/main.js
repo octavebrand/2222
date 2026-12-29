@@ -25,12 +25,13 @@ import { animateFilaments, animateOceanFloor }           from './levels/ocean.js
 import { updateOceanLook }                               from './levels/oceanLook.js';
 import { updateMountainsLook }                           from './levels/mountainsLook.js';
 import { updateSpaceLook }                               from './levels/spaceLook.js';
+import { updateDesertLook }                              from './levels/desertLook.js';
 import { updateSpores }                                  from './minigames/spores.js';
 import { updateSporeRain }                               from './minigames/sporeRain.js';
 import { animateCity, animatePetals, updateRestaurantDoor } from './levels/city.js';
 import { animateDesert, updateDesertQuest }              from './levels/desert.js';
 import { updateDesertWind }                              from './minigames/desertWind.js';
-import { animateIsland, isUnderwater, updateIslandProgram } from './levels/island.js';
+import { animateIsland, finishIsland, isUnderwater, updateIslandProgram } from './levels/island.js';
 import { updateIslandShooter, isIslandShooterActive, islandShooterTab, afterCameraIslandShooter, afterRenderIslandShooter } from './minigames/islandShooter/index.js';
 import { cartridgeBeforeRender } from './minigames/islandShooter/cartridge.js';
 import { updateRadio }                                    from './minigames/islandShooter/radio.js';
@@ -54,7 +55,7 @@ import { triggerPulse, updateSonar, getHardcorePhase, hasSonar, devCompleteSonar
 import { updateBeat, beatSin }                   from './beat.js';
 import { updateScenery } from './levels/forestScenery.js';
 import { updateForest } from './levels/forest.js';
-import { updateForestLook } from './levels/forestLook.js';
+import { updateForestLook, finishForestLook } from './levels/forestLook.js';
 import { updateBarker } from './rabatteur.js';
 import { cueManager }                            from './audio/CueManager.js';
 import { playHoverClick, playValidateClick, playConfirmClick } from './audio/sfx.js';
@@ -563,14 +564,17 @@ function loop(t) {
   if (currentLevel === LV.OCEAN) updateOceanLook(dt);
   if (currentLevel === LV.MOUNTAINS) updateMountainsLook(dt);
   if (currentLevel === LV.SPACE) updateSpaceLook(dt);
+  if (currentLevel === LV.DESERT) updateDesertLook(dt);
   // animateIsland() (island, île déserte) réécrit aussi scene.fog sans condition
   // (effet sous-marin) — updateRainAtmosphere() doit passer APRÈS pour avoir le
   // dernier mot sur ce niveau quand il pleut, sinon la pluie n'y change jamais rien.
-  if (currentLevel === LV.ISLAND) animateIsland();
+  if (currentLevel === LV.ISLAND) animateIsland(dt);
   if (currentLevel === LV.RUNNER) isRail(window._runnerCircuit ?? 0) ? applyRailAtmosphere() : applyRaceAtmosphere();
   updateRainAtmosphere(dt, playerPos);
+  if (currentLevel === LV.FOREST) finishForestLook(dt);
   if (currentLevel === LV.MOUNTAINS) applyMountainMist(dt);
   applyGardenAtmosphere();
+  if (currentLevel === LV.ISLAND) finishIsland();
   updateArrivalAftermath(dt); // brume et fumée qui retombent après la cinématique d'arrivée
 
   clouds.forEach(c => {

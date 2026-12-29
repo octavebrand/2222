@@ -111,6 +111,17 @@ export function resetCamPhi() { camPhi = DEFAULT_CAM_PHI; }
 // la visée et les touches de direction (cf minigames/sortie.js).
 let _yawLocked = false;
 export function setCamYawLocked(v) { _yawLocked = v; }
+// Cadrage d'arrivée d'un niveau ({ phi, dist, lift : regard relevé }), tenu tant que la sonde reste à son point
+// d'apparition, puis rendu en douceur à la caméra normale. À poser dans load() (avant snapCamera), null dans unload().
+let _arrivalView = null;
+export function setArrivalView(v) { _arrivalView = v && { ...v, k: 1, x: null, z: 0 }; }
+function _camPose(theta, pos, look) {
+  const p = player.position, a = _arrivalView, k = a ? a.k * a.k * (3 - 2 * a.k) : 0;
+  let phi = camPhi, dist = camDistOverride ?? (CAM_DIST_LEVELS[upgrades.cameraZoomActive] ?? 7);
+  if (a) { phi += (a.phi - DEFAULT_CAM_PHI) * k; dist += (a.dist - dist) * k; }
+  pos.set(p.x + Math.sin(theta) * Math.cos(phi) * dist, p.y + 2.2 + Math.sin(phi) * dist, p.z + Math.cos(theta) * Math.cos(phi) * dist);
+  look.set(p.x, p.y + 1.1 + (a ? a.lift * k : 0), p.z);
+}
 const camPos   = new THREE.Vector3(0, activeHeightFn(0,0) + 2.2 + Math.sin(.28) * 7, 7);
 const camLook  = new THREE.Vector3(0, activeHeightFn(0,0) + 1.1, 0);
 const _camT    = new THREE.Vector3();
@@ -232,12 +243,13 @@ export function applyCamera(dt = 0.016) {
       _shake *= Math.exp(-dt * 9);
     } else _shake = 0;
   } else {
-    const CAM_DIST = camDistOverride ?? (CAM_DIST_LEVELS[upgrades.cameraZoomActive] ?? 7);
-    _camT.set(
-      px + Math.sin(camTheta) * Math.cos(camPhi) * CAM_DIST,
-      py + 2.2 + Math.sin(camPhi) * CAM_DIST,
-      pz + Math.cos(camTheta) * Math.cos(camPhi) * CAM_DIST
-    );
+    if (_arrivalView) {
+      const a = _arrivalView;
+      if (a.x === null) { a.x = px; a.z = pz; }
+      if (a.k < 1 || Math.hypot(px - a.x, pz - a.z) > .5) a.k -= dt / 3;
+      if (a.k <= 0) _arrivalView = null;
+    }
+    _camPose(camTheta, _camT, _lookT);
     _camT.y = Math.max(_camT.y, activeHeightFn(_camT.x, _camT.z) + .5);
     camPos.lerp(_camT, .1);
     camera.position.copy(camPos);
@@ -247,7 +259,6 @@ export function applyCamera(dt = 0.016) {
       camera.position.z += (Math.random() - 0.5) * _shake;
       _shake *= Math.exp(-dt * 7);
     } else _shake = 0;
-    _lookT.set(px, py + 1.1, pz);
     camLook.lerp(_lookT, .12);
     camera.lookAt(camLook);
   }
@@ -788,12 +799,9 @@ export function snapCamera(yaw = 0) {
   facing    = Math.PI + yaw;
   lastMoveX = Math.sin(yaw);
   lastMoveZ = -Math.cos(yaw);
-  const px = player.position.x, py = player.position.y, pz = player.position.z;
   // Même pose qu'applyCamera (distance imposée comprise) : sans ça, un téléporteur de l'arène vue
   // de haut posait la caméra à 7 u et elle remontait à 28 en zoomant.
-  const CAM_DIST = camDistOverride ?? (CAM_DIST_LEVELS[upgrades.cameraZoomActive] ?? 7);
-  camPos.set(px + Math.sin(yaw) * Math.cos(camPhi) * CAM_DIST, py + 2.2 + Math.sin(camPhi) * CAM_DIST, pz + Math.cos(yaw) * Math.cos(camPhi) * CAM_DIST);
-  camLook.set(px, py + 1.1, pz);
+  _camPose(yaw, camPos, camLook);
 }
 
 // ── GAMEPAD MENU NAV ──────────────────────────────────────────────────────────

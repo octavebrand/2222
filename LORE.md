@@ -36,6 +36,16 @@ La mission est accomplie. Elle est aussi parfaitement inutile. La sonde reste �
 
 ---
 
+## Les Softbodies
+
+La planète n'est pas vide. Droïdes, créatures bizarres, étrangetés organiques et électroniques : toute une population y vit désormais, les **Softbodies**. Des personnages tous plus bizarres et sympas les uns que les autres, qui profitent de leur planète en y faisant attention.
+
+C'est pour ça que la sonde se sent bien ici, et qu'elle n'a surtout pas envie de voir revenir ceux qui ont tout détruit jadis.
+
+On en recroise certains d'un monde à l'autre. D'autres personnages viendront s'ajouter.
+
+---
+
 ## Ce que ça implique pour les éléments existants
 
 - **ARIA** — Système de veille laissé sur l'ancien monde lors de la fuite. Elle attend un signal qui ne viendra jamais, sans savoir exactement quoi. Sa quête d'être reconnue comme réelle prend un sens nouveau : elle est le dernier artefact conscient d'une civilisation disparue.

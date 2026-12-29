@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { rr, isFreeSpot, occupiedPositions, scene, terrainMesh_, lerp, camera, renderer, _dummy, registerExclusionZone } from '../world.js';
+import { rand, rr, randStream, setSpawnClear, isFreeSpot, occupiedPositions, scene, terrainMesh_, lerp, camera, _dummy, registerExclusionZone } from '../world.js';
 import { makeTree, makeMedusa, makeSpiralPlant } from '../objects.js';
 import { npcs, makeRedBall, makeMollusk, closeDialogue } from '../npc.js';
 import { makeMonolith, removeVestige, readStele, setSteleHidden } from '../vestiges.js';
@@ -8,8 +8,8 @@ import { scatterPalms, scatterFerns, scatterFlowers, scatterRocks,
          scatterCorals, scatterAnemones, scatterSeaweed, scatterBubbles, scatterSeagrass,
          scatterFish, scatterPlankton } from '../vegetation.js';
 import { triggerMonologue, clearAmbientPool } from '../monologue.js';
-import { CYCLE, dayTime, sun, ambLight, hemiLight, sunDisc, sunHalo, sunSpriteMat,
-         setSunAzimuthOffset } from '../sky.js';
+import { CYCLE, dayTime, sun, ambLight, hemiLight, sunHalo } from '../sky.js';
+import { dressIsland, undressIsland, updateIslandLook, finishIslandLook, setIslandLookPast } from './islandLook.js';
 import { audioManager } from '../audio/AudioManager.js';
 import { makeDirector } from '../director.js';
 import { makeJukebox } from '../jukebox.js';
@@ -20,7 +20,7 @@ import { queueIslandMonolith } from '../cinematics/monolithIsland.js';
 import { isCinematicQueued } from '../cinematics/index.js';
 import { unlockLevel } from '../idle.js';
 import { announceTravel } from '../worldMap.js';
-import { currentLevel, isLevelLoading } from '../levelManager.js';
+import { currentLevel, getLevelSeed, isLevelLoading } from '../levelManager.js';
 import { save } from '../saveManager.js';
 import { initPhotoZone, disposePhotoZone, inFrame } from '../minigames/photo.js';
 import { startIslandShooter, disposeIslandShooter, takePendingMission, hasPendingMission } from '../minigames/islandShooter/index.js';
@@ -35,14 +35,6 @@ import { returnToPlateau } from './plateau.js';
 // postale" sans figer le temps sur ce level.
 const SUNSET_PHASE      = 0.70;
 const SUNSET_HALF_WIDTH = 0.13;
-// Sans décalage, l'azimut du cycle jour/nuit (identique pour tous les niveaux)
-// place le coucher côté -Z à la phase 0.70 — pile dans la direction du volcan
-// (VOLCANO_CZ = -45 plus bas), donc le soleil se couche "dans" la montagne au
-// lieu de la mer. Décalé pour que le coucher tombe côté +Z (large ouvert, à
-// l'opposé du volcan). Posé dans load()/retiré dans unload() — ce décalage
-// est global (sky.js) et ne doit pas affecter les autres niveaux.
-const SUN_AZ_OFFSET = Math.PI / 2 - SUNSET_PHASE * Math.PI * 2;
-
 // hemiLight.intensity n'est réinitialisé par aucun système partagé (contrairement
 // à sun/ambLight, remis à plat chaque frame par updateDayNight) — capturé une
 // fois ici pour servir de base stable ; sinon toute modification relative
@@ -134,25 +126,30 @@ const inWaterBand = (x, z) => H9(x, z) < -0.2;
 const inBubbleZone = (x, z) => {
   const h = H9(x, z);
   if (h >= -0.2) return false;
-  return Math.random() < Math.min(1, -h / 5);
+  return rand() < Math.min(1, -h / 5);
 };
 
 const WATER_LEVEL = 0.25; // doit rester synchro avec buildWater() ci-dessous
 export const creatureMinY = WATER_LEVEL + 0.2; // la créature libérée (mignon.js) se pose au sec
 
-// Apparition (lue par levelManager), choisie par l'utilisateur le 19/10 : dégagée
-// pour la cinématique du module optique (au centre de l'île, les arbres
-// noyaient la caméra). θ = orientation caméra (cf. coordonnées de dev, main.js).
-export const spawnPoint  = { x: 32.8, z: 35.6 };
-export const spawnFacing = -2.79;
-// Rien d'aléatoire (arbres, palmiers, fougères, fleurs, rochers, PNJ) à moins de 12 u
-// du spawn : un arbre pousse jusqu'à ~5 u de couronne, 12 u laissent une clairière lisible.
+// Apparition (lue par levelManager), choisie par l'utilisateur le 28/12 : à flanc de volcan, face à la plage.
+// θ = orientation caméra (cf. coordonnées de dev, main.js).
+export const spawnPoint  = { x: 42, z: 12.9 };
+export const spawnFacing = 2.81;
+// L'ancienne apparition : la stèle et le mécano se cherchent toujours autour d'elle, et la clairière de la graine par
+// défaut y reste. Les déplacer changerait tous les tirages, donc l'île validée.
+const HOME = { x: 32.8, z: 35.6 };
+// Rien d'aléatoire (arbres, palmiers, fougères, fleurs, rochers, PNJ) à moins de 12 u du centre de la clairière :
+// un arbre pousse jusqu'à ~5 u de couronne, 12 u laissent une clairière lisible.
 export const spawnClearRadius = 12;
+
+// Décor fixe : la même île à chaque visite (levelManager) ; le dock en propose d'autres.
+export const defaultSeed = 1;
 
 export const atmosphere = {
   fogColor:     0x66CCDD,
-  fogNear:      70,
-  fogFar:       240,
+  fogNear:      110,
+  fogFar:       620,
   dayTimeStart: 90,
   skyPreset:    'default',
 };
@@ -174,11 +171,8 @@ let _fernsMeshes     = [];
 let _flowerMeshes    = [];
 let _rocksMesh        = null;
 let _underwaterRocks  = null;
-let _moonMesh         = null;
-let _moonLight        = null;
 let _origHaloScale    = null;
 let _underwaterK      = 0; // recalculé chaque frame dans animateIsland() — cf isUnderwater()
-let _sunLP            = null; // disque du soleil bas-poly local (remplace le sprite lisse global)
 let _coralMeshes      = [];
 let _anemoneMeshes    = [];
 let _seaweedResult    = null;
@@ -189,7 +183,6 @@ let _seagrassResult   = null;
 let _fishResult       = null;
 let _ray              = null; // espèce inconnue (cliché du relevé)
 let _plant            = null; // plante inconnue, au fond du cratère
-const _reefMaterials   = []; // [{ mat, baseOpacity }] — assombris hors de l'eau
 let _wasUnderwater    = false;
 let _baseFov          = null;
 let _steleNPC         = null; // stèle de la plage : son flash du passé (cinematics/monolithIsland.js)
@@ -199,14 +192,6 @@ let _radio            = null;
 let _program          = false;   // un programme du plateau (Totems, Grand large) attend d'être lancé ici
 let _pastNow          = false;
 const _pastCols       = {};
-
-// Rend une matière transparente et l'enregistre pour le fondu d'opacité
-// hors-de-l'eau (cf animateIsland) — la matière garde sa vraie couleur/texture,
-// seule l'opacité est pilotée chaque frame.
-function trackReefMat(mat, baseOpacity = mat.opacity) {
-  mat.transparent = true;
-  _reefMaterials.push({ mat, baseOpacity });
-}
 
 // ── DISPOSE ───────────────────────────────────────────────────────────────────
 function disposeObject(obj) {
@@ -235,7 +220,7 @@ function buildTerrain() {
     pos.setY(i, h);
 
     const sl    = slope9(x, z);
-    const noise = (Math.random() - .5) * 0.03;
+    const noise = (rand() - .5) * 0.03;
     let r, g, b;
 
     if (h < 0) {
@@ -345,26 +330,6 @@ function buildWater() {
   return { mesh, waterUniforms };
 }
 
-// ── LUNE ──────────────────────────────────────────────────────────────────────
-// Même schéma que desert.js (buildMoon/animateDesert) : disque + lumière
-// directionnelle dédiée, visible seulement en pleine nuit, décrit un arc.
-function buildMoon() {
-  const mat = new THREE.MeshBasicMaterial({ color: 0xCCDDFF, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false });
-  mat.fog   = false;
-  _moonMesh = new THREE.Mesh(new THREE.CircleGeometry(30, 20), mat);
-  _moonMesh.visible = false;
-  scene.add(_moonMesh);
-
-  _moonLight = new THREE.DirectionalLight(0x3355CC, 0);
-  scene.add(_moonLight);
-}
-
-function _moonT(phase) {
-  if (phase >= 0.79) return (phase - 0.79) / 0.29;
-  if (phase <  0.08) return (phase + 0.21) / 0.29;
-  return -1;
-}
-
 // ── LOAD ──────────────────────────────────────────────────────────────────────
 // ── STÈLE DE LA PLAGE ET FLASH DU PASSÉ (cinematics/monolithIsland.js) ────────
 // Un bout de rivage près du spawn : la stèle en retrait, le parc à containers du flash un peu plus
@@ -373,7 +338,7 @@ function _moonT(phase) {
 // Dernier rayon de sable sec sur l'azimut a (la plage est une table basse, entre 0,2 et 1 u, qui s'étend jusqu'à ~100 u).
 const _shoreR = a => { for (let r = 125; r > 70; r--) if (H9(Math.cos(a) * r, Math.sin(a) * r) > 0.3) return r; return 0; };
 function _pickBeachSite() {
-  const a0 = Math.atan2(spawnPoint.z, spawnPoint.x);
+  const a0 = Math.atan2(HOME.z, HOME.x);
   for (let k = 0; k <= 14; k++) for (const sgn of k ? [1, -1] : [1]) for (const dir of [1, -1]) {
     const a = a0 + sgn * k * 0.09, a2 = a + dir * 0.15, rs = _shoreR(a), rc = _shoreR(a2);
     if (rs < 76 || rc < 76) continue;
@@ -400,16 +365,14 @@ function _pickBeachSite() {
 
 // Le monde du flash : peu de végétation, mer jaune-vert et opaque, terrain terni, vie marine, sources
 // de vie et PNJ masqués. Les couleurs du terrain et de l'eau sont réécrites dans leurs sommets (gardées
-// pour revenir) ; les semis d'instances sont éclaircis en baissant leur `count`.
+// pour revenir) ; les semis d'instances sont éclaircis en baissant leur `count` (setIslandLookPast).
+const _keptInPast = i => i % 14 === 0;
 function _setPast(on) {
   _pastNow = on;
-  for (const m of [..._palmMeshes, ..._fernsMeshes, ..._flowerMeshes]) {
-    m.userData.full ??= m.count;
-    m.count = on ? Math.floor(m.userData.full * 0.04) : m.userData.full;
-  }
-  _treeObjects.forEach((o, i) => { o.visible = !on || i % 14 === 0; });
+  setIslandLookPast(on);
+  _treeObjects.forEach((o, i) => { o.visible = !on || _keptInPast(i); });
   for (const m of [..._coralMeshes, ..._anemoneMeshes, ..._medusas, ..._spiralPlants, _seaweedResult?.mesh, _seagrassResult?.mesh,
-                   _bubblesResult?.mesh, _planktonResult?.points, _fishResult?.bodyMesh, _fishResult?.tailMesh, _moonMesh,
+                   _bubblesResult?.mesh, _planktonResult?.points, _fishResult?.bodyMesh, _fishResult?.tailMesh,
                    _radio?.mesh]) if (m) m.visible = !on;
   if (_waterMesh) {
     const wc = _waterMesh.geometry.attributes.color, wp = _waterMesh.geometry.attributes.position;
@@ -450,7 +413,6 @@ function _setPast(on) {
 export function load(_scene) {
   // Venue pour un programme du plateau, la sonde ne découvre pas l'île : son monologue attend la vraie visite.
   if (!hasPendingMission()) triggerMonologue(MONOLOGUES.l9_ile, 'l9_ile');
-  setSunAzimuthOffset(SUN_AZ_OFFSET);
   _baseFov = camera.fov;
 
   _origTerrainMat = terrainMesh_.material;
@@ -459,24 +421,14 @@ export function load(_scene) {
   const water = buildWater();
   _waterMesh     = water.mesh;
   _waterUniforms = water.waterUniforms;
-  buildMoon();
 
-  // Halo global gardé (glow doux, .scale non touché par updateDayNight donc
-  // pas besoin de le réappliquer chaque frame) mais le disque lisse du sprite
-  // global est caché : remplacé par un disque bas-poly local (24 côtés, plat
-  // shading) plus dans l'esprit du reste du jeu qu'un dégradé sprite lisse.
+  // Le halo de sky.js ne sert plus que dans le flash du passé (le ciel de l'île dessine son soleil).
   _origHaloScale = sunHalo.scale.clone();
   sunHalo.scale.set(95, 95, 1);
-  sunDisc.visible = false;
 
-  const sunGeo = new THREE.CircleGeometry(1, 24);
-  _sunLP = new THREE.Mesh(sunGeo, new THREE.MeshBasicMaterial({
-    color: 0xFFEE88, fog: false, transparent: true, depthWrite: false,
-  }));
-  _sunLP.scale.setScalar(46);
-  scene.add(_sunLP);
-
-  occupiedPositions.push({ ...spawnPoint }); // ni sphère rouge ni mollusque sur le point d'apparition
+  const glade = getLevelSeed(LV.ISLAND) === defaultSeed ? HOME : spawnPoint;
+  setSpawnClear(glade.x, glade.z, spawnClearRadius);
+  occupiedPositions.push({ ...glade });
   const beach = _pickBeachSite();
   if (beach) {
     _site = beach.site;
@@ -492,6 +444,7 @@ export function load(_scene) {
     _siteZones = [registerExclusionZone(_site.x, _site.z, 14)];
     for (let s = 4; s < len - 6; s += 4) _siteZones.push(registerExclusionZone(sp.x + (_site.x - sp.x) * s / len, sp.z + (_site.z - sp.z) * s / len, 2.5));
   }
+  randStream('arbres');
   let treesPlaced = 0;
   for (let attempt = 0; attempt < 1600 && treesPlaced < 220; attempt++) {
     const x = rr(-BEACH_R + 2, BEACH_R - 2), z = rr(-BEACH_R + 2, BEACH_R - 2);
@@ -501,6 +454,7 @@ export function load(_scene) {
     treesPlaced++;
   }
 
+  randStream('semis');
   _palmMeshes   = scatterPalms(190, H9, (x, z) => inBeachBand(x, z) && isFreeSpot(x, z, 0));
   _fernsMeshes  = scatterFerns(700, H9, inJungleBand);
   _flowerMeshes = scatterFlowers(280, H9, inJungleBand);
@@ -510,11 +464,8 @@ export function load(_scene) {
   // Portée élargie (BEACH_R + marge) car ces fonctions échantillonnent par
   // défaut dans ±65/68 — bien plus petit que cette île, la plupart des tirages
   // tomberaient sur la terre ferme au lieu du lagon.
+  randStream('recif');
   const REEF_RANGE = BEACH_R + 75; // suit l'agrandissement du rayon marchable (bound)
-  // Coût quasi nul : placé une fois au chargement (InstancedMesh), le seul
-  // travail par frame est le fondu d'opacité hors-de-l'eau (une seule ligne,
-  // partagée par matériau, indépendante du nombre d'instances) — peut monter
-  // librement.
   _coralMeshes     = scatterCorals(250, H9, inReefBand, REEF_RANGE);
   _underwaterRocks = scatterRocks(70, H9, inReefBand, REEF_RANGE);
   _anemoneMeshes   = scatterAnemones(60, H9, inReefBand, REEF_RANGE);
@@ -550,26 +501,12 @@ export function load(_scene) {
     _spiralPlants.push(makeSpiralPlant(x, z, H9));
   }
 
-  // Assombri hors de l'eau (cf. animateIsland) — sinon le récif, très
-  // clairsemé, se voit trop depuis la surface et fait un rendu peu soigné.
-  trackReefMat(_coralMeshes[0].material);
-  trackReefMat(_anemoneMeshes[0].material);
-  trackReefMat(_anemoneMeshes[1].material);
-  trackReefMat(_seaweedResult.mesh.material);
-  trackReefMat(_seagrassResult.mesh.material);
-  trackReefMat(_fishResult.bodyMesh.material);
-  trackReefMat(_fishResult.tailMesh.material);
-  for (const m of _medusas) {
-    m.traverse(c => { if (c.isMesh) trackReefMat(c.material); });
-  }
-  for (const p of _spiralPlants) {
-    p.traverse(c => { if (c.isMesh) trackReefMat(c.material); });
-  }
+  randStream('pnj');
   _director = makeDirector(6, { near: true }); // circuit Lagon
   _jukebox  = makeJukebox(6, { far: true });
   // Hors du sable mouillé et des rochers du volcan : la jungle seule (inForestBand) n'a
   // presque pas de replat pour le comptoir.
-  _mecano   = makeMecano({ cx: spawnPoint.x, cz: spawnPoint.z, minR: 14, maxR: 60,
+  _mecano   = makeMecano({ cx: HOME.x, cz: HOME.z, minR: 14, maxR: 60,
                            allowed: (x, z) => { const h = H9(x, z); return h >= 2.5 && h < ROCK_THRESHOLD; } });
 
   let rbx, rbz;
@@ -597,6 +534,12 @@ export function load(_scene) {
   // Avec la sonde v1, rien ne change.
   _radio = makeRadio(rx, rz, H9, (mission, onClose) => _playHere(mission, onClose));
   _program = true;
+
+  dressIsland({
+    heightFn: H9, waterY: WATER_LEVEL, terrain: _terrainMesh, water: _waterMesh, trees: _treeObjects, palms: _palmMeshes, ferns: _fernsMeshes,
+    flowers: _flowerMeshes, corals: _coralMeshes, spirals: _spiralPlants, drift: [_bubblesResult.mesh, _planktonResult.points, ..._medusas.map(m => m.children[0])],
+    avoid: npcs.map(n => n.mesh.position), stele: _steleNPC?.mesh.position, spawn: glade, keep: _keptInPast,
+  });
 }
 
 function _playHere(mission, onClose) {
@@ -662,7 +605,6 @@ function makeRay() {
   const a = Math.atan2(STACK_Z, STACK_X) + Math.PI + rr(-1, 1);
   const cx = Math.cos(a) * 150, cz = Math.sin(a) * 150;
   scene.add(g);
-  for (const m of [bodyMat, wingMat, spotMat]) trackReefMat(m);
   return { g, wings, cx, cz, y: H9(cx, cz) + 2.6, angle: 0 };
 }
 
@@ -740,6 +682,7 @@ function _initReleve() {
 export function unload(_scene) {
   if (isCinematicQueued('monolithe-island')) setPlayerFrozen(false);
   if (_pastNow) _setPast(false);
+  undressIsland();
   removeVestige(_steleNPC); _steleNPC = null;
   _siteZones.forEach(u => u()); _siteZones = []; _site = null;
   _radio = null; _program = false; _programMission = null;
@@ -755,7 +698,6 @@ export function unload(_scene) {
   disposeIslandShooter();
   disposeHelmetLaunch();
   disposeRadio();
-  setSunAzimuthOffset(0);
 
   if (_origTerrainMat) {
     terrainMesh_.material = _origTerrainMat;
@@ -764,11 +706,7 @@ export function unload(_scene) {
   if (_terrainMesh) { disposeObject(_terrainMesh); scene.remove(_terrainMesh); _terrainMesh = null; }
   if (_waterMesh)   { disposeObject(_waterMesh);   scene.remove(_waterMesh);   _waterMesh   = null; }
   _waterUniforms = null;
-  if (_moonMesh)    { disposeObject(_moonMesh); scene.remove(_moonMesh); _moonMesh = null; }
-  if (_moonLight)   { scene.remove(_moonLight); _moonLight = null; }
   if (_origHaloScale) { sunHalo.scale.copy(_origHaloScale);  _origHaloScale = null; }
-  if (_sunLP)       { disposeObject(_sunLP); scene.remove(_sunLP); _sunLP = null; }
-  sunDisc.visible = true;
 
   _treeObjects.forEach(o => disposeGroup(o));
   _treeObjects.length = 0;
@@ -799,7 +737,6 @@ export function unload(_scene) {
   _medusas.length = 0;
   _spiralPlants.forEach(p => disposeGroup(p));
   _spiralPlants.length = 0;
-  _reefMaterials.length = 0;
 
   if (_baseFov !== null) { camera.fov = _baseFov; camera.updateProjectionMatrix(); _baseFov = null; }
   _wasUnderwater = false;
@@ -827,46 +764,14 @@ export function unload(_scene) {
 // phase crépusculaire, pas en permanence.
 const _warmSun = new THREE.Color(0xFFB566);
 const _warmAmb = new THREE.Color(0xFFCC99);
-const _underwaterFog = new THREE.Color(0x0A3A45);
-const _underwaterAmb = new THREE.Color(0x1A5566);
 // Pour main.js : la pluie n'a pas de sens visuel une fois la caméra sous
 // l'eau, et écrirait de toute façon sur le même scene.fog que l'effet
 // sous-marin ci-dessous — le plus simple est de couper la pluie plutôt que
 // de fusionner les deux (son + particules + fog, tout s'arrête d'un coup).
 export function isUnderwater() { return _underwaterK > 0; }
 
-export function animateIsland() {
+export function animateIsland(dt) {
   const phase = dayTime / CYCLE;
-
-  // Disque du soleil bas-poly — suit la position déjà calculée par
-  // updateDayNight() sur le sprite global (recentré caméra), copie sa couleur/
-  // opacité pour rester synchro avec le cycle, et se billboard vers la caméra
-  // (un CircleGeometry non-sprite ne fait pas ça tout seul).
-  if (_sunLP) {
-    _sunLP.position.copy(sunDisc.position);
-    _sunLP.quaternion.copy(camera.quaternion);
-    _sunLP.material.color.copy(sunSpriteMat.color);
-    _sunLP.material.opacity = sunSpriteMat.opacity;
-    _sunLP.visible = !_pastNow && sunSpriteMat.opacity > 0.01;
-  }
-
-  // Lune — visible seulement en pleine nuit, décrit un arc (repris de desert).
-  if (_moonMesh) {
-    const nightness = phase > 0.75 ? Math.min(1, (phase - 0.75) / 0.08)
-                     : phase < 0.08 ? Math.min(1, (0.08 - phase) / 0.08) : 0;
-    _moonLight.intensity = nightness * 2.2;
-    _moonMesh.visible    = nightness > 0.01;
-    _moonMesh.material.opacity = nightness;
-    const t = _moonT(phase);
-    if (t >= 0) {
-      const mx = 140 * Math.cos(t * Math.PI);
-      const my = 18  + 85 * Math.sin(t * Math.PI);
-      const mz = -150;
-      _moonMesh.position.set(mx, my, mz);
-      _moonMesh.lookAt(0, 10, 0);
-      _moonLight.position.set(mx, my, mz);
-    }
-  }
 
   // ── SOUS L'EAU ────────────────────────────────────────────────────────────
   // Pas de post-processing (coûteux) : juste le fog/clair-écran + lumière
@@ -884,14 +789,9 @@ export function animateIsland() {
   const depth = WATER_LEVEL - camera.position.y;
   const k = Math.max(0, Math.min(1, depth / 0.35));
   _underwaterK = k;
-  if (k > 0) {
-    scene.fog.color.lerp(_underwaterFog, k * .9);
-    ambLight.color.lerp(_underwaterAmb, k * .6);
-  }
-  scene.fog.near = lerp(atmosphere.fogNear, 3, k);
-  scene.fog.far  = lerp(atmosphere.fogFar, 42, k);
-  renderer.setClearColor(scene.fog.color);
-  hemiLight.intensity = lerp(HEMI_BASE, HEMI_BASE * .55, k);
+  scene.fog.near = lerp(atmosphere.fogNear, 4, k);
+  scene.fog.far  = lerp(atmosphere.fogFar, 78, k);
+  hemiLight.intensity = HEMI_BASE;
   audioManager.setLowpassFrequency(lerp(20000, 650, k));
   if (k > 0) {
     const t = performance.now() * .001;
@@ -904,25 +804,21 @@ export function animateIsland() {
     _wasUnderwater = false;
   }
 
-  // Récif assombri hors de l'eau — sinon trop visible/clairsemé depuis la
-  // surface (cf trackReefMat dans load()).
-  const reefOpacity = lerp(0.15, 1, k);
-  for (const { mat, baseOpacity } of _reefMaterials) mat.opacity = reefOpacity * baseOpacity;
-
   // Faune/flore du récif — balancement des algues, bulles montantes, méduses
   const now = performance.now() * .001;
+  let wake = 0;
+  const p = getPlayer().position;
   if (_waterUniforms) {
     _waterUniforms.uTime.value = now;
     // Sillage centré sur le joueur — visible seulement près de la surface
     // (fondu selon l'écart vertical), pas quand il est loin en profondeur ou
     // sur la terre ferme.
-    const p = getPlayer().position;
     _waterUniforms.uPlayerPos.value.set(p.x, p.z);
     // dy<=0 : à/sous la surface, plein effet. dy>0 : sur la plage — coupe
     // sur une marge très courte pour ne se déclencher qu'au contact réel de
     // l'eau, pas dès qu'on s'approche du rivage.
     const dy = p.y - WATER_LEVEL;
-    _waterUniforms.uRippleStrength.value = dy <= 0 ? 1 : Math.max(0, 1 - dy / 0.25);
+    wake = _waterUniforms.uRippleStrength.value = dy <= 0 ? 1 : Math.max(0, 1 - dy / 0.25);
   }
   if (_seagrassResult) _seagrassResult.swayUniforms.uTime.value = now;
   if (_seaweedResult) {
@@ -951,7 +847,8 @@ export function animateIsland() {
     mesh.instanceMatrix.needsUpdate = true;
   }
   for (const m of _medusas) {
-    m.position.y = m.userData.baseY + Math.sin(now * m.userData.floatSpeed + m.userData.floatPhase) * m.userData.floatAmp;
+    m.position.y = Math.min(m.userData.baseY + Math.sin(now * m.userData.floatSpeed + m.userData.floatPhase) * m.userData.floatAmp,
+      WATER_LEVEL - m.children[0].geometry.parameters.radius - 0.3); // jamais hors de l'eau
   }
   if (_planktonResult) {
     const { points, baseY, phases, speeds } = _planktonResult;
@@ -990,14 +887,17 @@ export function animateIsland() {
   let d = Math.abs(phase - SUNSET_PHASE);
   d = Math.min(d, 1 - d); // distance circulaire — le cycle boucle
   const w = Math.max(0, 1 - d / SUNSET_HALF_WIDTH); // 1 au cœur du crépuscule, 0 ailleurs
-  if (w <= 0.001) return;
-
-  sun.intensity = lerp(sun.intensity, Math.max(sun.intensity * 1.5, 3.2), w);
-  sun.color.lerp(_warmSun, .4 * w);
-  ambLight.intensity = lerp(ambLight.intensity, Math.max(ambLight.intensity * 1.7, 0.9), w);
-  ambLight.color.lerp(_warmAmb, .4 * w);
-  hemiLight.intensity = lerp(hemiLight.intensity, Math.max(hemiLight.intensity * 1.5, 0.8), w);
+  if (w > 0.001) {
+    sun.intensity = lerp(sun.intensity, Math.max(sun.intensity * 1.5, 3.2), w);
+    sun.color.lerp(_warmSun, .4 * w);
+    ambLight.intensity = lerp(ambLight.intensity, Math.max(ambLight.intensity * 1.7, 0.9), w);
+    ambLight.color.lerp(_warmAmb, .4 * w);
+    hemiLight.intensity = lerp(hemiLight.intensity, Math.max(hemiLight.intensity * 1.5, 0.8), w);
+  }
+  updateIslandLook(dt, k, p, wake);
 }
+// main.js, après la pluie et la brume des spores.
+export function finishIsland() { finishIslandLook(atmosphere.fogFar); }
 
 export const heightFn = H9;
 export function swapTrees() {}

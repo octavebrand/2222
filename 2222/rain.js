@@ -98,7 +98,7 @@ function _build() {
 
 export function startRain() {
   if (!_points) _build();
-  _points.visible = true;
+  _points.visible = !_bare;
   _active = true;
   _lightningTimer = _storm ? rr(1, 3) : rr(14, 28);
   _flashT = 0;
@@ -180,10 +180,14 @@ export function toggleRainOverride() { _override = _active ? 'off' : 'on'; }
 export function getRainOverride()    { return _override; }
 export function clearRainOverride()  { _override = null; }
 
+// Un niveau qui dessine lui-même sa pluie, son ciel et son brouillard (levels/desertLook.js) : ici, il ne reste que le son.
+let _bare = false;
+export function setRainBare(on) { _bare = on; }
+
 // Recyclage autour du joueur — pas de rebuild, les gouttes hors rayon/sous le sol
 // sont juste replacées au-dessus, à une position aléatoire proche du joueur.
 export function updateRain(dt, playerPos) {
-  if (!_active || !_points) return;
+  if (!_active || !_points || _bare) return;
   const arr = _points.geometry.attributes.position.array;
   const cx = playerPos.x, cy = playerPos.y, cz = playerPos.z;
   const fall = FALL_SPEED * dt;
@@ -208,7 +212,7 @@ export function updateRain(dt, playerPos) {
 // celle-ci réécrit scene.fog.color en entier chaque frame (cycle jour/nuit),
 // donc une teinte posée avant serait aussitôt effacée.
 export function updateRainAtmosphere(dt, playerPos) {
-  if (!_active || _suspended) return;
+  if (!_active || _suspended || _bare) return;
 
   if (_fogControl && currentAtmosphere) {
     scene.fog.near = currentAtmosphere.fogNear * (_drizzle ? DRIZZLE_NEAR : _storm ? STORM_NEAR : FOG_NEAR_FACTOR);

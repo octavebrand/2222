@@ -338,7 +338,7 @@ function _buildMistSea(deskY) {
 // le ciel et le brouillard définitifs (mountainsLook.js).
 export function applyMountainMist(dt) {
   matchRainSky();
-  finishMountainsLook(_applyMist(dt));
+  finishMountainsLook(dt, _applyMist(dt));
 }
 function _applyMist(dt) {
   const target = getMountainWeather() === 'brume' ? 1 : 0;

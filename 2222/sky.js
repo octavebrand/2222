@@ -252,3 +252,44 @@ export function updateDayNight(dt) {
   hemiLight.groundColor.copy(ambCol);
   hemiLight.intensity = ambInt * .5;
 }
+
+// ── OMBRES IMMOBILES ──────────────────────────────────────────────────────────
+// Une lumière qui avance à chaque image fait pivoter la grille de sa carte d'ombre, et tous les bords grésillent. Quand un
+// seul astre éclaire, `sun` et la lune du niveau (`moon`) gardent chacune une direction figée et se relaient en fondu :
+// de jour, la « lune » est donc un second soleil. À l'aube et au crépuscule, où les deux astres éclairent à la fois,
+// chacun reprend sa lampe et avance (ombres trop pâles pour que ça se voie).
+// À appeler en dernier, une fois réglés sun et moon.intensity (pluie comprise). S : un objet vide gardé par le niveau.
+const RELAY = 2.5, STILL = Math.cos(.4 * Math.PI / 180), LEAP = Math.cos(10 * Math.PI / 180), FAINT = .02;
+const _astres = [0, 1].map(() => ({ dir: new THREE.Vector3(), col: new THREE.Color(), pow: 0 }));
+export function relaySun(S, dt, moon, moonDir, moonColor, dist = 80) {
+  const [day, night] = _astres;
+  day.dir.copy(sun.position).normalize(); day.col.copy(sun.color); day.pow = sun.intensity;
+  night.dir.copy(moonDir); night.col.copy(moonColor); night.pow = moon.intensity;
+  S.lamps ??= [sun, moon].map(l => ({ l, dir: new THREE.Vector3(0, 1, 0), who: null }));
+  S.cur ??= 0; S.k ??= 1; S.both ??= 0; // k : fondu du relais ; both : entrée de l'autre astre
+  const main = night.pow > day.pow ? 1 : 0;
+  let on = S.lamps[S.cur], off = S.lamps[S.cur ^ 1];
+  if (on.who === null || on.who === main && on.dir.dot(_astres[main].dir) < LEAP) { // première image, ou heure changée d'un coup
+    on.who = main; on.dir.copy(_astres[main].dir); S.k = 1; S.both = 0;
+  } else if (S.k >= 1) {
+    if (day.pow > FAINT && night.pow > FAINT) {
+      off.who = on.who ^ 1;
+      if (!S.both) off.dir.copy(_astres[off.who].dir);
+      S.both = Math.min(1, S.both + dt / RELAY);
+      for (const s of S.lamps) s.dir.lerp(_astres[s.who].dir, 1 - Math.exp(-dt * 1.5)).normalize();
+    } else if (S.both) {
+      S.both = 0;
+      if (on.who !== main) S.cur ^= 1;
+    } else if (on.who !== main || on.dir.dot(_astres[main].dir) < STILL) {
+      S.cur ^= 1; S.k = 0;
+      S.lamps[S.cur].who = main; S.lamps[S.cur].dir.copy(_astres[main].dir);
+    }
+  }
+  S.k = Math.min(1, S.k + dt / RELAY);
+  S.lamps.forEach((s, i) => {
+    const a = _astres[s.who ?? main];
+    s.l.position.copy(s.dir).multiplyScalar(dist); s.l.color.copy(a.col);
+    s.l.intensity = a.pow * (i === S.cur ? S.k : S.both || 1 - S.k);
+    s.l.shadow.autoUpdate = s.l.intensity > .005;
+  });
+}

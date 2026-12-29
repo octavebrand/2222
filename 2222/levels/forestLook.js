@@ -8,7 +8,7 @@
 import * as THREE from 'three';
 import { scene, camera, renderer, terrainMesh_, rand, randStream, rr, BOUND, occupiedPositions } from '../world.js';
 import { addCircleCollider } from '../collision.js';
-import { sun, skyMesh, skyMat, starsMesh, starsMat, sunDisc, haloSpriteMat, ambLight, hemiLight, clouds, dayTime, CYCLE } from '../sky.js';
+import { sun, skyMesh, skyMat, starsMesh, starsMat, sunDisc, haloSpriteMat, ambLight, hemiLight, clouds, dayTime, CYCLE, relaySun } from '../sky.js';
 import { isLite } from '../quality.js';
 
 const TAU = Math.PI * 2, UP = new THREE.Vector3(0, 1, 0), ss = THREE.MathUtils.smoothstep, lerp = THREE.MathUtils.lerp;
@@ -522,11 +522,8 @@ export function updateForestLook(dt) {
 
   const p = THREE.MathUtils.clamp((night - .755) / .375, 0, 1);
   _dir((8 + 18 * Math.sin(p * Math.PI)) * Math.PI / 180, 3.4 + p * 2, _md);
-  L.moon.position.copy(_md).multiplyScalar(80);
   L.moon.intensity = 1.15 * N;
   sun.intensity *= 1 - N;
-  sun.shadow.autoUpdate = sun.intensity > .005;
-  L.moon.shadow.autoUpdate = N > .005;
 
   const elev = Math.asin(_sd.y) * 180 / Math.PI;
   L.halo.visible = elev > -3;
@@ -547,6 +544,9 @@ export function updateForestLook(dt) {
   L.ridges[1].material.color.copy(scene.fog.color).lerp(c3, .8);
   for (const m of L.crest) m.color.copy(L.ridges[0].material.color).multiplyScalar(.36);
 }
+
+// Après la pluie (main.js), qui règle encore sun.
+export function finishForestLook(dt) { if (_look && !_past) relaySun(_look.relay ??= {}, dt, _look.moon, _md, MOON); }
 
 export function undressForest() {
   const L = _look;

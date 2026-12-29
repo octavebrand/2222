@@ -44,8 +44,13 @@ const EVENTS = {
   // pas un rendez-vous à guetter seconde par seconde. sporeRain tombant tous
   // les jours, une fenêtre weatherRain finira toujours par en chevaucher une —
   // des spores qui tombent sous une vraie pluie, tant mieux.
-  // Pour les niveaux à soleil mobile (desert, island).
+  // Pour les niveaux à soleil mobile (island).
   weatherRain: { ...RAIN_DAYS, from: 0.15, to: 0.65 },
+
+  // Désert : une averse d'une minute, à midi, un jour sur trois — la verdure jaillit (levels/desertLook.js), et c'est de jour
+  // que c'est beau. `whole` : décidée à l'ouverture de la fenêtre, puis tenue jusqu'au bout, sinon un changement de jour
+  // (l'horloge du monde n'est pas calée sur le soleil visible) l'arrêtait à mi-pousse ou la lançait pour quelques secondes.
+  desertRain: { everyDays: 3, offset: 1, from: 0.44, to: 0.64, whole: true },
 
   // Même pluie, pour city (ville) — dont le ciel est figé en permanence au
   // crépuscule (lockDayTime(DUSK_TIME) dans son load(), DUSK_TIME = 0.71×CYCLE,
@@ -60,7 +65,7 @@ const EVENTS = {
 // Niveaux où rain.js peut être piloté par le calendrier — Montagne
 // n'en fait partie : sa pluie est permanente, gérée dans son propre
 // load()/unload(), sans lien avec le calendrier ni avec le parapluie magique.
-const WEATHER_LEVELS      = new Set([LV.DESERT, LV.ISLAND]); // soleil mobile — forest suit sa musique, cf getMusicRainTrack
+const WEATHER_LEVELS      = new Set([LV.ISLAND]); // soleil mobile — forest suit sa musique, cf getMusicRainTrack
 const WEATHER_DUSK_LEVELS = new Set([LV.CITY]); // soleil figé, cf weatherRainDusk
 
 // Quel événement pluie s'applique à ce niveau, ou null si aucun. Point d'entrée
@@ -71,6 +76,7 @@ const WEATHER_DUSK_LEVELS = new Set([LV.CITY]); // soleil figé, cf weatherRainD
 // sans ça il ne pleuvrait plus jamais pendant la session.
 export function getRainEventForLevel(levelIndex, customMusic = false) {
   if (customMusic && MUSIC_RAIN[levelIndex])  return 'weatherRain';
+  if (levelIndex === LV.DESERT)            return 'desertRain';
   if (WEATHER_DUSK_LEVELS.has(levelIndex)) return 'weatherRainDusk';
   if (WEATHER_LEVELS.has(levelIndex))      return 'weatherRain';
   return null;
@@ -98,12 +104,14 @@ export function isUmbrellaEligible(levelIndex) {
       || levelIndex === LV.MOUNTAINS;
 }
 
+const _held = {}; // événements `whole` : la décision prise à l'ouverture de leur fenêtre
 export function isEventActive(id) {
   const e = EVENTS[id];
   if (!e) return false;
   const phase = _phase();
-  if (phase < e.from || phase >= e.to) return false;
-  return (getWorldDay() - e.offset) % e.everyDays === 0;
+  if (phase < e.from || phase >= e.to) { delete _held[id]; return false; }
+  const today = (getWorldDay() - e.offset) % e.everyDays === 0;
+  return e.whole ? (_held[id] ??= today) : today;
 }
 
 // 0 → 1 sur la durée de la fenêtre : permet de faire enfler puis retomber

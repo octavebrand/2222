@@ -10,7 +10,7 @@
 // l'utilisateur). Aucun PointLight : le niveau en a déjà sept.
 import * as THREE from 'three';
 import { scene, camera, renderer } from '../world.js';
-import { sun, skyMesh, skyMat, starsMesh, starsMat, sunDisc, haloSpriteMat, ambLight, hemiLight, clouds, dayTime, CYCLE } from '../sky.js';
+import { sun, skyMesh, skyMat, starsMesh, starsMat, sunDisc, haloSpriteMat, ambLight, hemiLight, clouds, dayTime, CYCLE, relaySun } from '../sky.js';
 import { isRaining, isStorming, setRainLight } from '../rain.js';
 import { isLite } from '../quality.js';
 
@@ -1003,11 +1003,8 @@ export function updateMountainsLook(dt) {
 
   const p = clamp((night - .755)/.375, 0, 1), e = (10 + 20*Math.sin(p*Math.PI))*Math.PI/180, a = 3.5 + p*2;
   _md.set(Math.cos(e)*Math.cos(a), Math.sin(e), Math.cos(e)*Math.sin(a));
-  L.moon.position.copy(_md).multiplyScalar(80);
   L.moon.intensity = 1.6*N*(storm ? .4 : mix(1, .75, wet));
   sun.intensity *= 1 - N;
-  sun.shadow.autoUpdate = sun.intensity > .005;
-  L.moon.shadow.autoUpdate = N > .005;
   L.day = clamp(sun.intensity/2.1, .15, 1);
   // La teinte froide de la pluie suit la lumière : la nuit, elle rendait les montagnes plus claires que le ciel.
   setRainLight(ss(Math.max(L.day, N*.3), .16, .8));
@@ -1027,7 +1024,7 @@ export function matchRainSky() {
 }
 const WHITE = C(0xF4F6F9);
 // inside : 0 → 1 quand la caméra plonge dans la brume.
-export function finishMountainsLook(inside) {
+export function finishMountainsLook(dt, inside) {
   const L = _look;
   if (!L || _past) return;
   const { wetK: wet, day, N, w, elev } = L, storm = isStorming(), bot = skyMat.uniforms.botColor.value, mid = skyMat.uniforms.midColor.value;
@@ -1055,6 +1052,7 @@ export function finishMountainsLook(inside) {
   L.wisps.uCol.value.copy(cloud); L.wisps.uAl.value = mix(.24, .5, Math.max(wet, inside));
   L.halo.material.uniforms.o.value = (1 - .75*ss(elev, 10, 35))*ss(elev, -3, 0)*(1 - .75*inside)*(storm ? .12 : mix(1, .6, wet));
   _place(L.halo, _sd); _place(L.moonDisc, _md); _place(L.moonHalo, _md);
+  relaySun(L.relay ??= {}, dt, L.moon, _md, MOON); // en dernier : l'eau et la mer de nuages lisent la lumière d'avant le relais
 }
 
 export function undressMountains() {

@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { scene, rr, isFreeSpot, occupiedPositions, enableShadows } from '../world.js';
+import { scene, rr, randStream, registerExclusionZone, isFreeSpot, occupiedPositions, enableShadows } from '../world.js';
 import { terrainMesh_ } from '../world.js';
-import { addCircleCollider } from '../collision.js';
-import { setDayTime, CYCLE, dayTime } from '../sky.js';
+import { setDayTime, CYCLE } from '../sky.js';
+import { setArrivalView } from '../player.js';
 import { closeDialogue, npcs, makeRedBall } from '../npc.js';
 import { unlockLevel } from '../idle.js';
 import { announceTravel } from '../worldMap.js';
@@ -19,6 +19,7 @@ import { openSphereRouge6Dialogue } from '../sphereRouge.js';
 import * as race from '../minigames/race.js';
 import { MONOLOGUES, SONAR_NODES, SONAR_FIXED, SONAR_COMPLETION } from '../dialogues.js';
 import { LV, storyNext } from '../levelIds.js';
+import { dressDesert, undressDesert, setDesertCave } from './desertLook.js';
 
 // Complétion sonar → débloque le niveau suivant de l'histoire (STORY_ORDER).
 function _onSonarComplete() {
@@ -40,11 +41,17 @@ function _rawH(x, z) {
 
 export function swapTrees() {}
 
+// Le brouillard est réécrit à chaque image par desertLook.js (ouvert jusqu'à l'horizon).
 export const atmosphere = {
   fogColor: 0xDDB060,
-  fogNear:  28,
-  fogFar:   90,
+  fogNear:  45,
+  fogFar:   400,
 };
+
+export const defaultSeed = 8;
+export const spawnPoint  = { x: -31.4, z: 6.2 }; // une crête : deux oasis, et le minaret au fond
+export const spawnFacing = -1.17;
+export const spawnClearRadius = 4;
 
 const OASES = [
   { x:  7, z: -9 },
@@ -63,6 +70,10 @@ const MINARET_INNER =  5.0;
 const CAVE          = { x: 58, z: 62 };
 const CAVE_R        =  9.0;
 const CAVE_INNER    =  4.0;
+// Sous le dôme, sans que ça se voie du dehors : une dune remontait de 3 u dans la galerie.
+const DOME          = { x: CAVE.x + CAVE.x / Math.hypot(CAVE.x, CAVE.z) * 6, z: CAVE.z + CAVE.z / Math.hypot(CAVE.x, CAVE.z) * 6 };
+const DOME_R        =  9.2;
+const DOME_INNER    =  6.5;
 
 function _flatBlend(d, inner, outer) {
   if (d >= outer)  return 0;
@@ -86,12 +97,14 @@ export function heightFn(x, z) {
   const dc = Math.hypot(x - CAVE.x, z - CAVE.z);
   const bc = _flatBlend(dc, CAVE_INNER, CAVE_R);
   if (bc > 0) y = y * (1 - bc) + _rawH(CAVE.x, CAVE.z) * bc;
+  const bd = _flatBlend(Math.hypot(x - DOME.x, z - DOME.z), DOME_INNER, DOME_R);
+  if (bd > 0) y = y * (1 - bd) + _rawH(CAVE.x, CAVE.z) * bd;
   return y;
 }
 
 // ── PYLONES DE RÉSONANCE ──────────────────────────────────────────────────────
 const _PYLONS = [
-  { x: -30, z: -20 },  // accessible depuis le spawn (~36u)
+  { x: -30, z: -20 },  // accessible depuis le spawn (~26u)
   { x:  20, z: -45 },  // ~56u du précédent
   { x:  55, z: -10 },  // ~50u du précédent
   { x:  25, z:  35 },  // ~54u du précédent
@@ -101,27 +114,27 @@ const _PYLONS = [
 const _objects = [];
 const _dummy   = new THREE.Object3D();
 let   _origTerrainMat = null;
-let   _moonMesh  = null;
-let   _moonLight = null;
 let   _redBallNPC = null;
 
 let _pylonActivated = 0;
 let _director       = null;
 let _mecano = null;
 let _jukebox        = null;
-let _pylonMeshes    = []; // [{ group, mat, glow }]
+let _pylonMeshes    = []; // [{ group, mat }]
+let _pylonLight     = null; // une seule lampe, posée sur le pylône qui brille
 let _pylonState     = []; // [{ revealed, activated, flashTimer }]
 let _playerPos      = null;
 
-let _caveDoors     = null;
+let _cave          = null; // la galerie
+let _caveOpen      = 0;    // 0 → 1
 let _caveLight     = null;
-let _caveTorches   = [];
 let _portalHole    = null;
 let _portalGlow    = null;
 let _portalLight   = null;
 let _portalPos     = null;
 let _portalUsed    = false;
 let _questPhase    = 'none'; // 'none' | 'cave_open'
+let _zones         = [];
 
 function _dispose(o) {
   o.traverse(c => {
@@ -130,277 +143,72 @@ function _dispose(o) {
   });
 }
 
-// ── DUNES ─────────────────────────────────────────────────────────────────────
-function buildTerrain() {
-  const W = 160, S = 80;
-  const geo = new THREE.PlaneGeometry(W, W, S, S);
-  geo.rotateX(-Math.PI / 2);
-  const pos = geo.attributes.position;
-  for (let i = 0; i < pos.count; i++) {
-    pos.setY(i, heightFn(pos.getX(i), pos.getZ(i)));
-  }
-  pos.needsUpdate = true;
-  geo.computeVertexNormals();
-  const mesh = new THREE.Mesh(geo, new THREE.MeshPhongMaterial({
-    color: 0xD4A848, shininess: 4, flatShading: true,
-  }));
-  mesh.receiveShadow = true;
-  scene.add(mesh); _objects.push(mesh);
-}
+// ── PLACEMENT ─────────────────────────────────────────────────────────────────
+// Ce fichier place, desertLook.js dessine. L'ordre et le nombre des tirages fixent le décor de chaque graine.
+const _nearCenter = (x, z, r) => Math.abs(x) < r && Math.abs(z) < r;
+const _nearOasis  = (x, z, r) => OASES.some(o => Math.hypot(x - o.x, z - o.z) < r);
+const _nearRiad   = (x, z, r) => Math.hypot(x - RIAD.x, z - RIAD.z) < r;
+// Écarté après tirage, pour ne rien décaler : une graine du dock peut en mettre dans le socle du minaret, ou sur la
+// sonde et la caméra de l'arrivée (8 u derrière elle).
+const ARRIVAL_CAM = { x: spawnPoint.x + Math.sin(spawnFacing) * 8, z: spawnPoint.z + Math.cos(spawnFacing) * 8 };
+const _inTheWay   = p => Math.hypot(p.x - MINARET.x, p.z - MINARET.z) < 9 || [spawnPoint, ARRIVAL_CAM].some(q => Math.hypot(p.x - q.x, p.z - q.z) < 2 + (p.s ?? 0));
 
-// ── ROCHERS OCRE ──────────────────────────────────────────────────────────────
-function buildRocks() {
-  const mat = new THREE.MeshPhongMaterial({ color: 0x9A6025, flatShading: true, shininess: 8 });
-  const im  = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0), mat, 40);
+function placeRocks() {
+  const rocks = [];
   for (let i = 0; i < 40; i++) {
     let x, z;
-    do {
-      x = rr(-55, 55); z = rr(-55, 55);
-    } while (
-      (Math.abs(x) < 10 && Math.abs(z) < 10) ||
-      OASES.some(o => Math.hypot(x - o.x, z - o.z) < 7) ||
-      Math.hypot(x - RIAD.x, z - RIAD.z) < 20
-    );
+    do { x = rr(-55, 55); z = rr(-55, 55); } while (_nearCenter(x, z, 10) || _nearOasis(x, z, 7) || _nearRiad(x, z, 20));
     const s = rr(0.7, 3.2);
     _dummy.position.set(x, heightFn(x, z) + rr(-0.4, 0.1), z);
     _dummy.rotation.set(rr(0, Math.PI), rr(0, Math.PI * 2), 0);
     _dummy.scale.set(s * rr(0.8, 1.4), s * rr(0.35, 0.85), s * rr(0.8, 1.4));
     _dummy.updateMatrix();
-    im.setMatrixAt(i, _dummy.matrix);
+    rocks.push({ x, z, s: Math.max(_dummy.scale.x, _dummy.scale.z), m: _dummy.matrix.clone() });
   }
-  im.instanceMatrix.needsUpdate = true;
-  im.castShadow = true; im.receiveShadow = true;
-  scene.add(im); _objects.push(im);
+  return rocks.filter(r => !_inTheWay(r));
 }
 
-// ── CACTUS ────────────────────────────────────────────────────────────────────
-function buildCacti() {
-  const mat     = new THREE.MeshPhongMaterial({ color: 0x3A6828, flatShading: true, shininess: 6 });
-  const COUNT   = 30;
-  const bodyGeo = new THREE.CylinderGeometry(0.14, 0.20, 1, 7);
-  const armGeo  = new THREE.CylinderGeometry(0.07, 0.10, 1, 6);
-
-  const pts = [];
-  while (pts.length < COUNT) {
+function placeCacti() {
+  const cacti = [];
+  while (cacti.length < 30) {
     const x = rr(-52, 52), z = rr(-52, 52);
-    if (OASES.some(o => Math.hypot(x - o.x, z - o.z) < 9)) continue;
-    if (Math.abs(x) < 6 && Math.abs(z) < 6) continue;
-    if (Math.hypot(x - RIAD.x, z - RIAD.z) < 20) continue;
-    pts.push({ x, z });
+    if (_nearOasis(x, z, 9) || _nearCenter(x, z, 6) || _nearRiad(x, z, 20)) continue;
+    cacti.push({ x, z });
   }
-
-  const bodyIM = new THREE.InstancedMesh(bodyGeo, mat, COUNT);
-  const armHIM = new THREE.InstancedMesh(armGeo, mat, COUNT * 2);
-  const armVIM = new THREE.InstancedMesh(armGeo, mat, COUNT * 2);
-
-  pts.forEach(({ x, z }, i) => {
-    const h    = heightFn(x, z);
-    const tall = rr(2.2, 5.0);
-    const armL = rr(0.9, 1.8);
-    const armVH = tall * rr(0.22, 0.4);
-    const armY  = h + tall * rr(0.45, 0.65);
-
-    _dummy.position.set(x, h + tall * 0.5, z);
-    _dummy.rotation.set(0, rr(0, Math.PI * 2), 0);
-    _dummy.scale.set(1, tall, 1);
-    _dummy.updateMatrix();
-    bodyIM.setMatrixAt(i, _dummy.matrix);
-
-    for (const [s, idx] of [[-1, i * 2], [1, i * 2 + 1]]) {
-      _dummy.position.set(x + s * armL * 0.5, armY, z);
-      _dummy.rotation.set(0, 0, Math.PI / 2);
-      _dummy.scale.set(1, armL, 1);
-      _dummy.updateMatrix();
-      armHIM.setMatrixAt(idx, _dummy.matrix);
-
-      _dummy.position.set(x + s * armL, armY + armVH * 0.5, z);
-      _dummy.rotation.set(0, 0, 0);
-      _dummy.scale.set(1, armVH, 1);
-      _dummy.updateMatrix();
-      armVIM.setMatrixAt(idx, _dummy.matrix);
-    }
-  });
-
-  bodyIM.instanceMatrix.needsUpdate = true;
-  armHIM.instanceMatrix.needsUpdate = true;
-  armVIM.instanceMatrix.needsUpdate = true;
-  for (const m of [bodyIM, armHIM, armVIM]) { m.castShadow = true; m.receiveShadow = true; }
-  scene.add(bodyIM); scene.add(armHIM); scene.add(armVIM);
-  _objects.push(bodyIM, armHIM, armVIM);
+  for (const c of cacti) c.h = rr(2.2, 5.0);
+  return cacti.filter(c => !_inTheWay(c));
 }
 
-// ── PALMIERS ──────────────────────────────────────────────────────────────────
-// Pied du tronc (penché) à partir de la matrice qu'on vient de poser dans _dummy.
-function _addPalmTrunk(tall, ground, trunkIM) {
-  const base = new THREE.Vector3(0, 0.6 / tall - 0.5, 0).applyMatrix4(_dummy.matrix);
-  addCircleCollider(base.x, base.z, 0.2, ground + tall, trunkIM);
+// m : le tronc penché ; x, z : son pied, à 0,6 u du sol ; top : sa cime.
+function _palm(px, pz) {
+  const ground = heightFn(px, pz), tall = rr(5.0, 8.0), lean = rr(-0.10, 0.10);
+  _dummy.position.set(px, ground + tall * 0.5, pz);
+  _dummy.rotation.set(lean, rr(0, Math.PI * 2), lean * 0.5);
+  _dummy.scale.set(1, tall, 1);
+  _dummy.updateMatrix();
+  const foot = new THREE.Vector3(0, 0.6 / tall - 0.5, 0).applyMatrix4(_dummy.matrix);
+  return { x: foot.x, z: foot.z, top: ground + tall, m: _dummy.matrix.clone() };
 }
 
-function buildPalms() {
-  const TOTAL    = OASES.length * 4;
-  const trunkMat = new THREE.MeshPhongMaterial({ color: 0x7A4E1A, shininess: 3 });
-  const leafMat  = new THREE.MeshPhongMaterial({ color: 0x286820, flatShading: true });
-  const trunkIM  = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.10, 0.20, 1, 6), trunkMat, TOTAL);
-  const leafIM   = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 7, 5), leafMat, TOTAL);
-
-  let idx = 0;
-  for (const oasis of OASES) {
-    for (let p = 0; p < 4; p++) {
-      const angle  = (p / 4) * Math.PI * 2 + rr(-0.3, 0.3);
-      const dist   = rr(2.8, 4.5);
-      const px     = oasis.x + Math.cos(angle) * dist;
-      const pz     = oasis.z + Math.sin(angle) * dist;
-      const ground = heightFn(px, pz);
-      const tall   = rr(5.0, 8.0);
-      const lean   = rr(-0.10, 0.10);
-
-      _dummy.position.set(px, ground + tall * 0.5, pz);
-      _dummy.rotation.set(lean, rr(0, Math.PI * 2), lean * 0.5);
-      _dummy.scale.set(1, tall, 1);
-      _dummy.updateMatrix();
-      trunkIM.setMatrixAt(idx, _dummy.matrix);
-      _addPalmTrunk(tall, ground, trunkIM);
-
-      _dummy.position.set(px + Math.sin(lean) * tall * 0.9, ground + tall + 1.0, pz);
-      _dummy.rotation.set(0, rr(0, Math.PI * 2), 0);
-      _dummy.scale.set(2.4, 0.55, 2.4);
-      _dummy.updateMatrix();
-      leafIM.setMatrixAt(idx, _dummy.matrix);
-      idx++;
-    }
+function placeOasisPalms() {
+  const palms = [];
+  for (const oasis of OASES) for (let p = 0; p < 4; p++) {
+    const angle = (p / 4) * Math.PI * 2 + rr(-0.3, 0.3), dist = rr(2.8, 4.5);
+    palms.push(_palm(oasis.x + Math.cos(angle) * dist, oasis.z + Math.sin(angle) * dist));
+    rr(0, 1); // l'ancienne couronne tirait son orientation ici
   }
-  trunkIM.instanceMatrix.needsUpdate = true;
-  leafIM.instanceMatrix.needsUpdate  = true;
-  for (const m of [trunkIM, leafIM]) { m.castShadow = true; m.receiveShadow = true; }
-  scene.add(trunkIM); scene.add(leafIM);
-  _objects.push(trunkIM, leafIM);
+  return palms;
 }
 
-// ── OASIS (eau + rive) ────────────────────────────────────────────────────────
-function makeWaterTex() {
-  const cv = document.createElement('canvas');
-  cv.width = cv.height = 128;
-  const ctx = cv.getContext('2d');
-  const g = ctx.createRadialGradient(64, 64, 6, 64, 64, 64);
-  g.addColorStop(0,   '#1E7098');
-  g.addColorStop(0.6, '#0D3A58');
-  g.addColorStop(1,   '#071C2E');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, 128, 128);
-  ctx.strokeStyle = 'rgba(100, 210, 245, 0.18)';
-  ctx.lineWidth = 1;
-  for (let r = 12; r < 68; r += 14) {
-    ctx.beginPath(); ctx.arc(64, 64, r, 0, Math.PI * 2); ctx.stroke();
-  }
-  return new THREE.CanvasTexture(cv);
-}
-
-function buildOases() {
-  const shoreMat = new THREE.MeshPhongMaterial({ color: 0xD4B570 });
-  for (const { x, z } of OASES) {
-    const r      = rr(2.8, 4.2);
-    const ground = heightFn(x, z);
-
-    const shore = new THREE.Mesh(new THREE.CircleGeometry(r + 1.4, 20), shoreMat.clone());
-    shore.rotation.x = -Math.PI / 2;
-    shore.position.set(x, ground + 0.01, z);
-    scene.add(shore); _objects.push(shore);
-
-    const pool = new THREE.Mesh(
-      new THREE.CircleGeometry(r, 20),
-      new THREE.MeshPhongMaterial({ map: makeWaterTex(), shininess: 240, transparent: true, opacity: 0.93 })
-    );
-    pool.rotation.x = -Math.PI / 2;
-    pool.position.set(x, ground + 0.05, z);
-    scene.add(pool); _objects.push(pool);
-  }
-}
-
-// ── PALMIERS ÉPARPILLÉS ───────────────────────────────────────────────────────
-function buildScatteredPalms() {
-  const TOTAL = 7;
-  const trunkMat = new THREE.MeshPhongMaterial({ color: 0x7A4E1A, shininess: 3 });
-  const leafMat  = new THREE.MeshPhongMaterial({ color: 0x286820, flatShading: true });
-  const trunkIM  = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.10, 0.20, 1, 6), trunkMat, TOTAL);
-  const leafIM   = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 7, 5), leafMat, TOTAL);
-  let idx = 0;
-
-  function placePalm(px, pz) {
-    const ground = heightFn(px, pz);
-    const tall = rr(5.0, 8.0), lean = rr(-0.10, 0.10);
-    _dummy.position.set(px, ground + tall * 0.5, pz);
-    _dummy.rotation.set(lean, rr(0, Math.PI * 2), lean * 0.5);
-    _dummy.scale.set(1, tall, 1);
-    _dummy.updateMatrix(); trunkIM.setMatrixAt(idx, _dummy.matrix);
-    _addPalmTrunk(tall, ground, trunkIM);
-    _dummy.position.set(px + Math.sin(lean) * tall * 0.9, ground + tall + 1.0, pz);
-    _dummy.rotation.set(0, rr(0, Math.PI * 2), 0);
-    _dummy.scale.set(2.4, 0.55, 2.4);
-    _dummy.updateMatrix(); leafIM.setMatrixAt(idx, _dummy.matrix);
-    idx++;
-  }
-
-  let attempts = 0;
-  while (idx < TOTAL && attempts < 2000) {
-    attempts++;
+function placeScatteredPalms() {
+  const palms = [];
+  for (let k = 0; palms.length < 7 && k < 2000; k++) {
     const x = rr(-55, 55), z = rr(-55, 55);
-    if (Math.abs(x) < 10 && Math.abs(z) < 10) continue;
-    if (OASES.some(o => Math.hypot(x - o.x, z - o.z) < 12)) continue;
-    if (Math.hypot(x - RIAD.x, z - RIAD.z) < 18) continue;
-    placePalm(x, z);
+    if (_nearCenter(x, z, 10) || _nearOasis(x, z, 12) || _nearRiad(x, z, 18)) continue;
+    palms.push(_palm(x, z));
+    rr(0, 1);
   }
-
-  trunkIM.instanceMatrix.needsUpdate = true;
-  leafIM.instanceMatrix.needsUpdate  = true;
-  for (const m of [trunkIM, leafIM]) { m.castShadow = true; m.receiveShadow = true; }
-  scene.add(trunkIM); scene.add(leafIM);
-  _objects.push(trunkIM, leafIM);
-}
-
-// ── LUNE ──────────────────────────────────────────────────────────────────────
-function buildMoon() {
-  const mat  = new THREE.MeshBasicMaterial({ color: 0xCCDDFF, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false });
-  mat.fog    = false;
-  _moonMesh  = new THREE.Mesh(new THREE.CircleGeometry(28, 8), mat);
-  _moonMesh.visible = false;
-  scene.add(_moonMesh);
-
-  _moonLight = new THREE.DirectionalLight(0x3355CC, 0);
-  scene.add(_moonLight);
-}
-
-function _moonT(phase) {
-  if (phase >= 0.79) return (phase - 0.79) / 0.29;
-  if (phase <  0.08) return (phase + 0.21) / 0.29;
-  return -1;
-}
-
-// ── MINARET ───────────────────────────────────────────────────────────────────
-function buildMinaret() {
-  const mx = MINARET.x, mz = MINARET.z;
-  const g  = heightFn(mx, mz);
-
-  function put(geo, color, x, y, z, sx = 1, sy = 1, sz = 1) {
-    const m = new THREE.Mesh(geo, new THREE.MeshPhongMaterial({ color, flatShading: true }));
-    m.position.set(x, y, z); m.scale.set(sx, sy, sz);
-    m.castShadow = true; m.receiveShadow = true;
-    scene.add(m); _objects.push(m);
-  }
-
-  const C  = 0xF0E8D8;
-  const AC = 0xC8A870;
-  const DM = 0x72C4A0;
-
-  put(new THREE.BoxGeometry(10, 3.5, 10), C, mx, g + 1.75, mz);
-  for (let i = 0; i < 4; i++) {
-    const a = i * Math.PI / 2 + Math.PI / 4;
-    put(new THREE.CylinderGeometry(0.38, 0.50, 5.5, 7), AC, mx + Math.cos(a) * 4.2, g + 2.75, mz + Math.sin(a) * 4.2);
-  }
-  put(new THREE.CylinderGeometry(1.9, 2.2, 20, 10), C, mx, g + 13.5, mz);
-  put(new THREE.CylinderGeometry(3.0, 3.0, 0.40, 12), AC, mx, g + 22.9, mz);
-  put(new THREE.CylinderGeometry(1.1, 1.6, 6, 8), C, mx, g + 26.5, mz);
-  put(new THREE.SphereGeometry(1.65, 8, 5), DM, mx, g + 29.8, mz, 1, 0.70, 1);
-  put(new THREE.ConeGeometry(0.22, 2.0, 6), AC, mx, g + 31.3, mz);
+  return palms.filter(p => !_inTheWay(p));
 }
 
 // ── PYLONE DE RÉSONANCE ───────────────────────────────────────────────────────
@@ -463,16 +271,12 @@ function _buildPylon(x, z) {
   // ── Pointe ────────────────────────────────────────────────────────────────
   M(new THREE.CylinderGeometry(0.022, 0.038, 1.8, 4), 0, 8.85, 0);
 
-  const glow = new THREE.PointLight(0x4488CC, 0, 14);
-  glow.position.y = 5;
-  g.add(glow);
-
   g.position.set(x, y, z);
   g.visible = false;
   scene.add(g);
   _objects.push(g);
 
-  return { group: g, mat, glow };
+  return { group: g, mat };
 }
 
 function buildPylons() {
@@ -482,20 +286,22 @@ function buildPylons() {
   for (const { x, z } of _PYLONS) {
     _pylonMeshes.push(_buildPylon(x, z));
   }
+  _pylonLight = new THREE.PointLight(0x4488CC, 0, 14);
+  scene.add(_pylonLight); _objects.push(_pylonLight);
 }
 
 // ── INTÉRIEUR DE LA CAVERNE ───────────────────────────────────────────────────
 function _buildCaveInterior(grp, cx, cz, sinA, cosA) {
   const DEPTH = 11, W = 3.8, H = 4.0;
-  const rockMat = new THREE.MeshPhongMaterial({ color: 0x1E160E, flatShading: true, shininess: 2 });
+  const rockMat = new THREE.MeshPhongMaterial({ color: 0x6B4A34, flatShading: true, shininess: 2 });
 
-  const wallGeo = new THREE.BoxGeometry(0.9, H, DEPTH);
+  const wallGeo = new THREE.BoxGeometry(1.4, H, DEPTH);
   for (const sx of [-1, 1]) {
     const w = new THREE.Mesh(wallGeo, rockMat);
-    w.position.set(sx * (W / 2 + 0.45), H / 2, -DEPTH / 2);
+    w.position.set(sx * (W / 2 + 0.7), H / 2, -DEPTH / 2);
     grp.add(w);
   }
-  const ceil = new THREE.Mesh(new THREE.BoxGeometry(W + 1.8, 0.9, DEPTH), rockMat);
+  const ceil = new THREE.Mesh(new THREE.BoxGeometry(W + 2.8, 0.9, DEPTH), rockMat);
   ceil.position.set(0, H + 0.45, -DEPTH / 2);
   grp.add(ceil);
   const back = new THREE.Mesh(new THREE.BoxGeometry(W + 1.8, H, 0.9), rockMat);
@@ -503,7 +309,7 @@ function _buildCaveInterior(grp, cx, cz, sinA, cosA) {
   grp.add(back);
   const floor = new THREE.Mesh(
     new THREE.PlaneGeometry(W + 1.8, DEPTH),
-    new THREE.MeshPhongMaterial({ color: 0x2A1E10, flatShading: true })
+    new THREE.MeshPhongMaterial({ color: 0x8A6644, flatShading: true })
   );
   floor.rotation.x = -Math.PI / 2;
   floor.position.set(0, 0.01, -DEPTH / 2);
@@ -524,14 +330,6 @@ function _buildCaveInterior(grp, cx, cz, sinA, cosA) {
   }
   treasureIM.instanceMatrix.needsUpdate = true;
   grp.add(treasureIM);
-
-  _caveTorches = [];
-  for (const [sx, lz] of [[-1, -3.5], [1, -3.5], [-1, -8], [1, -8]]) {
-    const t = new THREE.PointLight(0xFF6622, 0, 7);
-    t.position.set(sx * (W / 2 - 0.2), 2.6, lz);
-    grp.add(t);
-    _caveTorches.push(t);
-  }
 
   const pDepth = DEPTH - 1.2;
   _portalPos = { x: cx + pDepth * sinA, z: cz + pDepth * cosA };
@@ -558,81 +356,37 @@ function _buildCaveInterior(grp, cx, cz, sinA, cosA) {
 }
 
 // ── ENTRÉE DE LA CAVERNE ──────────────────────────────────────────────────────
+// La galerie seule : le dôme, la porte ronde et ses lampes sont dans desertLook.js, dans le même repère.
 function buildCaveEntrance() {
   const cx = CAVE.x, cz = CAVE.z;
-  const g  = heightFn(cx, cz);
-
   const len  = Math.sqrt(cx * cx + cz * cz);
-  const sinA = cx / len, cosA = cz / len;
-  const grp  = new THREE.Group();
-  grp.position.set(cx, g, cz);
+  const grp  = _cave = new THREE.Group();
+  grp.position.set(cx, heightFn(cx, cz), cz);
   grp.rotation.y = Math.atan2(cx, cz) + Math.PI;
   scene.add(grp); _objects.push(grp);
 
-  const rockMat = new THREE.MeshPhongMaterial({ color: 0x32281C, flatShading: true, shininess: 4 });
-
-  const ROCKS = [
-    [2.8, 3.5, 2.2, -3.6, 1.75,  0.0,   0.20],
-    [3.2, 2.6, 2.5,  3.2, 1.30,  0.0,  -0.30],
-    [3.8, 2.0, 3.0, -1.2, 1.00, -3.2,   0.15],
-    [3.2, 2.4, 2.8,  0.8, 1.20, -3.6,  -0.12],
-    [1.8, 4.2, 1.6, -4.2, 2.10, -1.8,   0.38],
-    [1.6, 3.6, 1.8,  3.8, 1.80, -1.5,  -0.28],
-  ];
-  for (const [w, h, d, x, y, z, ry] of ROCKS) {
-    const m = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 0), rockMat.clone());
-    m.scale.set(w, h, d); m.rotation.y = ry; m.position.set(x, y, z);
-    grp.add(m);
-  }
-
-  const doorMat = new THREE.MeshPhongMaterial({ color: 0x1C140C, flatShading: true, shininess: 10 });
-  const doorGeo = new THREE.BoxGeometry(1.55, 3.0, 0.50);
-  const dL = new THREE.Mesh(doorGeo, doorMat);
-  dL.position.set(-0.82, 1.50, 0);
-  dL.userData.openX = -3.8;
-  const dR = new THREE.Mesh(doorGeo, doorMat);
-  dR.position.set(0.82, 1.50, 0);
-  dR.userData.openX = 3.8;
-  grp.add(dL); grp.add(dR);
-  _caveDoors = [dL, dR];
-
-  _caveLight = new THREE.PointLight(0xFF7722, 0, 14);
-  _caveLight.position.set(0, 1.5, -3);
+  _caveLight = new THREE.PointLight(0xFF7722, 0, 18);
+  _caveLight.position.set(0, 2.6, -3.5);
   grp.add(_caveLight);
 
-  _buildCaveInterior(grp, cx, cz, sinA, cosA);
+  _buildCaveInterior(grp, cx, cz, cx / len, cz / len);
   enableShadows(grp);
 }
 
 // ── LOAD / UNLOAD ─────────────────────────────────────────────────────────────
+// Les pylônes sont à 50 u les uns des autres : on n'en voit jamais briller deux de près.
+function _lightPylon(i, k) {
+  if (k <= _pylonLight.intensity) return;
+  _pylonLight.intensity = k;
+  _pylonLight.position.copy(_pylonMeshes[i].group.position); _pylonLight.position.y += 5;
+}
+
 export function updateDesertQuest(playerPos) {
   _playerPos = playerPos;
 }
 
 export function animateDesert(dt) {
-  if (!_moonMesh) return;
-
-  // Moon
-  const phase     = dayTime / CYCLE;
-  const nightness = phase > 0.75
-    ? Math.min(1, (phase - 0.75) / 0.08)
-    : phase < 0.08
-      ? Math.min(1, (0.08 - phase) / 0.08)
-      : 0;
-
-  _moonLight.intensity  = nightness * 2.2;
-  _moonMesh.visible     = nightness > 0.01;
-  _moonMesh.material.opacity = nightness;
-
-  const t = _moonT(phase);
-  if (t >= 0) {
-    const mx = 140 * Math.cos(t * Math.PI);
-    const my = 18  + 85 * Math.sin(t * Math.PI);
-    const mz = -150;
-    _moonMesh.position.set(mx, my, mz);
-    _moonMesh.lookAt(0, 10, 0);
-    _moonLight.position.set(mx, my, mz);
-  }
+  if (!_cave) return;
 
   // ── Pylônes — révélation par ring sonar ────────────────────────────────────
   const rings        = getSonarRings();
@@ -658,6 +412,7 @@ export function animateDesert(dt) {
 
   // ── Pylônes — animation + activation ──────────────────────────────────────
   const now = performance.now() / 1000;
+  _pylonLight.intensity = 0;
   for (let i = 0; i < _pylonMeshes.length; i++) {
     const ps = _pylonState[i];
     const pm = _pylonMeshes[i];
@@ -665,7 +420,7 @@ export function animateDesert(dt) {
 
     if (ps.activated) {
       pm.mat.emissiveIntensity = 0.28 + Math.sin(now * 1.4 + i) * 0.08;
-      pm.glow.intensity        = 0.5  + Math.sin(now * 1.4 + i) * 0.15;
+      if (_playerPos && Math.hypot(_playerPos.x - _PYLONS[i].x, _playerPos.z - _PYLONS[i].z) < 30) _lightPylon(i, 0.5 + Math.sin(now * 1.4 + i) * 0.15);
       continue;
     }
 
@@ -675,12 +430,12 @@ export function animateDesert(dt) {
       ps.flashTimer -= dt;
       pm.mat.opacity           = Math.min(1, pm.mat.opacity + 8 * dt);
       pm.mat.emissiveIntensity = 1.0 + Math.sin(now * 9) * 0.6;
-      pm.glow.intensity        = 4.0;
+      _lightPylon(i, 4.0);
     } else {
       // Flash expiré sans activation — fondu et reset invisible
       pm.mat.opacity           = Math.max(0, pm.mat.opacity - 2.5 * dt);
       pm.mat.emissiveIntensity = Math.max(0, pm.mat.emissiveIntensity - 3 * dt);
-      pm.glow.intensity        = Math.max(0, pm.glow.intensity - 3 * dt);
+      _lightPylon(i, pm.mat.opacity);
       if (pm.mat.opacity <= 0) {
         pm.group.visible = false;
         ps.revealed      = false;
@@ -696,7 +451,6 @@ export function animateDesert(dt) {
         pm.mat.transparent       = false;
         pm.mat.opacity           = 1;
         pm.mat.emissiveIntensity = 0.28;
-        pm.glow.intensity        = 0.5;
         _pylonActivated++;
 
         if (_pylonActivated >= _PYLONS.length) {
@@ -713,13 +467,10 @@ export function animateDesert(dt) {
   }
 
   // ── Caverne — animation d'ouverture ───────────────────────────────────────
-  if (_caveDoors && _questPhase === 'cave_open') {
-    const [dL, dR] = _caveDoors;
-    const spd = Math.min(dt * 0.7, 1);
-    dL.position.x += (dL.userData.openX - dL.position.x) * spd;
-    dR.position.x += (dR.userData.openX - dR.position.x) * spd;
-    if (_caveLight) _caveLight.intensity = Math.min(_caveLight.intensity + dt * 1.5, 2.8);
-    for (const torch of _caveTorches) torch.intensity = Math.min(torch.intensity + dt * 1.2, 1.8);
+  _caveOpen = Math.min(1, _caveOpen + (_questPhase === 'cave_open' ? dt * 0.35 : 0));
+  setDesertCave(_pylonActivated, _caveOpen);
+  if (_questPhase === 'cave_open') {
+    _caveLight.intensity = Math.min(_caveLight.intensity + dt * 6, 16);
 
     if (_portalHole && !_portalHole.visible) _portalHole.visible = true;
     if (_portalGlow) {
@@ -740,6 +491,39 @@ export function animateDesert(dt) {
 
 export function load() {
   triggerMonologue(MONOLOGUES.l6_arrival, 'l6_arrival');
+  setDayTime(0.42 * CYCLE);
+  setArrivalView({ phi: .2, dist: 8, lift: 1.5 }); // regard relevé : le minaret entier dans le cadre
+  _origTerrainMat       = terrainMesh_.material;
+  terrainMesh_.material = new THREE.MeshBasicMaterial({ visible: false });
+
+  randStream('Rocks');          const rocks = placeRocks();
+  randStream('Cacti');          const cacti = placeCacti();
+  randStream('Palms');          const palms = placeOasisPalms();
+  randStream('ScatteredPalms'); palms.push(...placeScatteredPalms());
+  randStream('Oases');          const oases = OASES.map(o => ({ ...o, r: rr(2.8, 4.2) }));
+  for (const p of [...rocks, ...cacti, ...palms]) occupiedPositions.push({ x: p.x, z: p.z });
+  buildCaveEntrance();
+  buildPylons();
+  // Rien ne se pose dans l'eau, contre le minaret ou le dôme.
+  _zones = [...OASES.map(o => registerExclusionZone(o.x, o.z, 5.5)), registerExclusionZone(MINARET.x, MINARET.z, 8), registerExclusionZone(CAVE.x, CAVE.z, 9), registerExclusionZone(DOME.x, DOME.z, 11)];
+  randStream('pnj');
+  // Directeur proche du spawn, jukebox plus loin — règle du 28/09, appliquée
+  // à tous les niveaux (director.js/jukebox.js opts.near/opts.far).
+  _director = makeDirector(3, { near: true }); // circuit Désert
+  _jukebox  = makeJukebox(4, { far: true });
+  randStream('mecano');
+  _mecano   = makeMecano();
+
+  randStream('sphere');
+  let rbx, rbz;
+  do { rbx = rr(-55, 55); rbz = rr(-55, 55); } while (!isFreeSpot(rbx, rbz, 8));
+  _redBallNPC = makeRedBall(rbx, rbz, 4);
+  _redBallNPC.customOpen = openSphereRouge6Dialogue; // dialogue à choix — révélation de lore, voir sphereRouge.js
+
+  dressDesert({ heightFn, rawH: _rawH, spawn: { ...spawnPoint, yaw: spawnFacing }, oases, minaret: MINARET, dome: DOME, cave: _cave, palms, cacti, rocks, avoid: [...npcs.map(n => n.mesh.position), ..._PYLONS] });
+  initDesertWind();
+  // Points du sonar : au hasard, donc après tout le décor.
+  randStream('sonar');
   initSonar({
     heightFn,
     color: 0xFFAA44,
@@ -755,35 +539,10 @@ export function load() {
     onComplete: _onSonarComplete,
   });
   addSonarTextNodes(SONAR_NODES.desert);
-  setDayTime(0.42 * CYCLE);
-  _origTerrainMat       = terrainMesh_.material;
-  terrainMesh_.material = new THREE.MeshBasicMaterial({ visible: false });
-
-  buildTerrain();
-  buildRocks();
-  buildCacti();
-  buildPalms();
-  buildScatteredPalms();
-  buildOases();
-  buildMinaret();
-  buildCaveEntrance();
-  buildMoon();
-  buildPylons();
-  // Directeur proche du spawn, jukebox plus loin — règle du 28/09, appliquée
-  // à tous les niveaux (director.js/jukebox.js opts.near/opts.far).
-  _director = makeDirector(3, { near: true }); // circuit Désert
-  _jukebox  = makeJukebox(4, { far: true });
-  _mecano   = makeMecano();
-
-  let rbx, rbz;
-  do { rbx = rr(-55, 55); rbz = rr(-55, 55); } while (!isFreeSpot(rbx, rbz, 8));
-  _redBallNPC = makeRedBall(rbx, rbz, 4);
-  _redBallNPC.customOpen = openSphereRouge6Dialogue; // dialogue à choix — révélation de lore, voir sphereRouge.js
-
-  initDesertWind();
 }
 
 export function unload() {
+  setArrivalView(null);
   clearAmbientPool();
   disposeSonar();
   disposeSporeRain();
@@ -795,9 +554,10 @@ export function unload() {
   _pylonActivated    = 0;
   _pylonMeshes       = [];
   _pylonState        = [];
-  _caveDoors         = null;
+  _pylonLight        = null;
+  _cave              = null;
+  _caveOpen          = 0;
   _caveLight         = null;
-  _caveTorches       = [];
   _portalHole        = null;
   _portalGlow        = null;
   _portalLight       = null;
@@ -805,15 +565,15 @@ export function unload() {
   _portalUsed        = false;
 
   if (_origTerrainMat) { terrainMesh_.material = _origTerrainMat; _origTerrainMat = null; }
+  undressDesert();
   _objects.forEach(o => { _dispose(o); scene.remove(o); });
   _objects.length = 0;
   if (_director) { _director.dispose(); _director = null; }
   if (_jukebox)  { _jukebox.dispose();  _jukebox  = null; }
   if (_mecano)   { _mecano.dispose();   _mecano   = null; }
   occupiedPositions.length = 0;
+  _zones.forEach(z => z()); _zones = [];
 
-  if (_moonMesh)  { _moonMesh.geometry.dispose(); _moonMesh.material.dispose(); scene.remove(_moonMesh); _moonMesh = null; }
-  if (_moonLight) { scene.remove(_moonLight); _moonLight = null; }
 
   if (_redBallNPC) {
     race.dispose(_redBallNPC);
