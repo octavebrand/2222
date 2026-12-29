@@ -1,5 +1,5 @@
-// La pub HORIZONS de la séance du planétarium (cinematics/seance.js) : dessinée dans un canvas, plan
-// par plan, puis projetée sur l'écran courbe du dôme. Direction validée sur images de référence le
+// L'ancienne pub HORIZONS de la séance (remplacée le 30/12 par seancePub.js), gardée pour les affiches du rail
+// Espace (minigames/rail/affiches.js) : dessinée dans un canvas, plan par plan. Direction validée sur images de référence le
 // 13/11 : synthwave dosée (couchant, néons, trois rayures au soleil), typo à empattements et fond
 // crème du film d'accueil, données et orbites au trait du film de mission. L'effet vidéo (couleurs
 // décalées, lignes, grain, tracking) est dans le shader de l'écran, pas ici.

@@ -66,24 +66,35 @@ export const VESTIGES = {
 export const SPHERE_ROUGE = ['On fait la course ? On parlera au prochain niveau, j\'ai des choses à te dire.'];
 
 // ── LA SÉANCE — cinématique de la première arrivée (cinematics/seance.js) : la pub HORIZONS projetée
-// sur le dôme (cinematics/seanceAd.js). PLACEHOLDER, tout le bloc. Les noms des planètes viennent de
-// l'Observatoire (OBSERVATOIRE.sources, dialogues/antenna.js) ; ARIA ouvre avec ARIA.opening.
+// sur le dôme (cinematics/seancePub.js). ARIA ouvre avec ARIA.opening.
 export const SEANCE = {
-  // Voix off de la pub, plan par plan (sous-titres + fichiers public/audio/voix/seance-<plan>-<n>). Une liste =
-  // plusieurs répliques qui se partagent le plan au prorata de leur longueur ; avec un fichier de voix, la
-  // suivante attend qu'il ait fini. Le fil : notre monde s'épuise → les voisines, exploitées, ne sont pas
-  // habitables → on en a trouvé une, plus loin → elle est à vous.
+  // Voix off de la pub, plan par plan (sous-titres + fichiers public/audio/voix/seance-<plan>-<n>). L'heure de
+  // chaque réplique est dans LINES (cinematics/seance.js) : en ajouter une ici demande de l'y placer aussi.
   voice: {
-    ouverture:   ['« Notre planète est à bout de souffle. »', '« J\'ai donc l\'immense honneur de vous présenter le programme HORIZONS. »'],
-    voisines:    ['« Autour de nous, huit planètes. Aucune n\'est habitable. »', '« Elles nous ont donné tout ce qu\'elles avaient. DRILL BABY DRILL. »'],
-    eldorado:    ['« Nous avons donc cherché plus loin, et nous l\'avons trouvée : l\'eldorado, un monde parfait. »', '« Un ciel bleu. Deux soleils. Et toute la place qu\'il nous faut. »'],
-    destination: '« home-XB_089. Votre nouvelle maison. »',
-    packshot:    '« HORIZONS. Places limitées. »',
+    terrasse: ['« Et si on déjeunait dehors ? »', '« Ce n\'est plus un rêve. »'],
+    vallee:   ['« C\'est une réalité. »', '« Avec HORIZONS, votre nouvelle maison vous attend. »'],
+    ville:    ['« Places limitées. »', '« Achetez le vôtre. »'],
+    depart:   '« Envolez-vous pour home-XB_089. »',
+    arrivee:  '« Qu\'attendez-vous ? »',
   },
   speakers: { aria: 'ARIA' },
-  // Voix off de la sonde (triggerMonologue), image arrêtée sur les petites lignes.
-  fissure: 'Ces coordonnées… c\'est l\'adresse de mes transmissions. Coïncidence. Note ignorée.',
-  // Ce qui est écrit dans la pub.
+  // La fissure, voix off de la sonde : elle remarque les coordonnées, comprend (son journal s'écrit entre les deux),
+  // puis écarte.
+  fissure: ['Ces coordonnées… Je les connais.', 'C\'est l\'adresse de mes transmissions.', 'Coïncidence. Note ignorée.'],
+  // Son journal, écrit sous les petites lignes de la pub, avec la même adresse (ad.coords) à chaque ligne.
+  journal: { title: 'MES TRANSMISSIONS', row: n => `TRANSMISSION ${n}` },
+  // Ce qui est écrit dans la pub, en plus du nom, du billet et des petites lignes (dans ad, juste dessous).
+  pub: {
+    dream:   'Ce n’est plus un rêve.',
+    reality: 'C’est une réalité.',
+    shop:    'BILLETS',
+    dry:     ['EAU', 'COUPÉE'],  // la fontaine de la ville
+    seats:   'Places limitées.',
+    buy:     'Achetez le vôtre.',
+    wait:    'Qu’attendez-vous ?',
+  },
+  // Partagé par la pub (brand, destName, pass, oneWay, fine, coords, play, pause) et par les affiches du rail Espace
+  // (minigames/rail/affiches.js), seules à utiliser le reste.
   ad: {
     brand:          'HORIZONS',
     tagline:        'Il est temps de voir plus loin.',

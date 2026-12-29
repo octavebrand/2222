@@ -68,6 +68,8 @@ Le niveau `space` devient **le planétarium**, la salle des mondes : l'endroit o
 
 ### La séance
 
+> Refaite le 30/12 (pub télé classique, fissure avec le journal des transmissions) : la description à jour est dans RULES.md, « Planétarium — la séance ». Ce qui suit est le premier plan.
+
 À la première arrivée, le planétarium joue sa séance : une présentation d'époque, sur le ton d'une publicité. **Pas de spectateurs.** Environ une minute. On peut la revoir en le demandant à ARIA.
 
 Elle a **son propre morceau**, que l'utilisateur composera après avoir vu la cinématique. Elle est donc d'abord réglée au chrono, sans musique.
