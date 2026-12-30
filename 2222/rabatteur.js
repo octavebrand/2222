@@ -7,9 +7,9 @@ import { npcs, openDialogue } from './npc.js';
 import { buildDroid } from './levels/plateau.js';
 import { makeWorldHint } from './worldHint.js';
 import { getVisitedLevels, isSonarCollected, markSonarCollected } from './idle.js';
-import { isCinematicPlaying } from './cinematics/index.js';
+import { isScreenFree } from './screenText.js';
 import { announceTravel } from './worldMap.js';
-import { currentLevel, isLevelLoading } from './levelManager.js';
+import { currentLevel } from './levelManager.js';
 import { save } from './saveManager.js';
 import { LV } from './levelIds.js';
 import { RABATTEUR } from './dialogues.js';
@@ -55,7 +55,7 @@ export function placeBarker(H, x, z, lookX = 0, lookZ = 0) {
     if (!isSonarCollected(KEY)) { markSonarCollected(KEY); announceTravel(LV.PLATEAU); save(currentLevel); }
   };
   npcs.push(npc);
-  const hint = makeWorldHint(() => _hintPos.set(g.position.x, g.position.y + 3.6, g.position.z));
+  const hint = makeWorldHint(() => _hintPos.set(g.position.x, g.position.y + 3.6, g.position.z), { edge: true });
   hint.setText(RABATTEUR.call);
   _b = { d, g, npc, hint, t: 0, H };
   return g;
@@ -68,7 +68,7 @@ export function updateBarker(dt, p) {
   _b.t += dt;
   const dx = p.x - g.position.x, dz = p.z - g.position.z, dist = Math.hypot(dx, dz);
   const calling = !isSonarCollected(KEY) && dist < 18;
-  if (calling && !isCinematicPlaying() && !isLevelLoading() && !document.getElementById('dialogue')?.classList.contains('visible')) _b.hint.show();
+  if (calling && isScreenFree()) _b.hint.show();
   else _b.hint.hide();
   if (dist < 16) {
     let df = Math.atan2(dx, dz) - g.rotation.y;

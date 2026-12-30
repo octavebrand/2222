@@ -9,7 +9,11 @@ import { getPlayer } from './player.js';
 const _v = new THREE.Vector3();
 export const aboveProbe = () => { const p = getPlayer().position; return _v.set(p.x, p.y + 2.1, p.z); };
 
-export function makeWorldHint(getPos = aboveProbe) {
+const _shown = new Set(); // bulles visibles, sauf celles qui appellent
+export const isHintShowing = own => [..._shown].some(h => h !== own);
+
+// edge : retenue au bord de l'écran quand son point en sort sur le côté (quelqu'un qui appelle).
+export function makeWorldHint(getPos = aboveProbe, { edge = false } = {}) {
   const el = document.createElement('div');
   Object.assign(el.style, {
     position: 'fixed', left: '0', top: '0', zIndex: '60', pointerEvents: 'none', whiteSpace: 'nowrap',
@@ -25,16 +29,19 @@ export function makeWorldHint(getPos = aboveProbe) {
     const p = getPos().project(camera);
     // Derrière la caméra : la projection se retourne, on masque plutôt que d'afficher à l'envers.
     el.style.visibility = p.z > 1 ? 'hidden' : 'visible';
-    const x = (p.x * 0.5 + 0.5) * innerWidth, y = (-p.y * 0.5 + 0.5) * innerHeight;
+    let x = (p.x * 0.5 + 0.5) * innerWidth;
+    if (edge) { const m = el.offsetWidth / 2 + 14; x = Math.max(m, Math.min(innerWidth - m, x)); }
+    const y = (-p.y * 0.5 + 0.5) * innerHeight;
     el.style.transform = `translate(${x}px, ${y}px) translate(-50%, -100%)`;
     raf = requestAnimationFrame(track);
   }
 
-  return {
+  const hint = {
     setText(t) { el.textContent = t; },
     show() {
       if (shown) return;
       shown = true;
+      if (!edge) _shown.add(hint);
       cancelAnimationFrame(raf);
       track();
       requestAnimationFrame(() => { if (shown) el.style.opacity = '1'; });
@@ -42,9 +49,12 @@ export function makeWorldHint(getPos = aboveProbe) {
     hide() {
       if (!shown) return;
       shown = false;
+      _shown.delete(hint);
       el.style.opacity = '0';
       setTimeout(() => { if (!shown) cancelAnimationFrame(raf); }, 500);
     },
-    dispose() { cancelAnimationFrame(raf); el.remove(); },
+    isShown: () => shown,
+    dispose() { _shown.delete(hint); cancelAnimationFrame(raf); el.remove(); },
   };
+  return hint;
 }

@@ -10,6 +10,7 @@
 import { upgrades, setShopOpen, isSonarCollected } from './idle.js';
 import { isExplorationMode } from './saveManager.js';
 import { addMaterial, getObservatory, setObservatory, hasMetMecano } from './inventory.js';
+import { toastMaterials } from './materialToast.js';
 import { OBSERVATOIRE as T, INVENTORY as I } from './dialogues.js';
 import { setWatchActive } from './worldClock.js';
 import { playHoverClick, playValidateClick, playConfirmClick, getSfxContext, playTone } from './audio/sfx.js';
@@ -81,6 +82,7 @@ function _collect() {
   // Conjonction : seulement la première récolte, sinon garder la visée la rendrait permanente.
   if (o.conj) { for (const m in got) got[m] *= 2; o.conj = false; }
   for (const m in got) addMaterial(m, got[m]);
+  toastMaterials(got);
   o.pile = 0;
   _seen = 0;
   _note(T.collected(Object.entries(got).map(([m, n]) => [n, _matName(m)])));

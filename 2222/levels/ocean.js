@@ -16,9 +16,9 @@ import { scatterRocks, scatterGrass,
          scatterAmphoras, scatterFilaments,
          scatterSeaweed, scatterBubbles, scatterPlankton } from '../vegetation.js';
 import { MONOLOGUES, VESTIGES, SONAR_NODES, SONAR_FIXED, SONAR_COMPLETION, VISITE } from '../dialogues.js';
-import { unlockLevel, isPrologueOver, endPrologue } from '../idle.js';
+import { unlockLevel, isPrologueOver, endPrologue, isSonarCollected, getTransmissionCount } from '../idle.js';
 import { queueOceanDive } from '../cinematics/oceanDive.js';
-import { queueTour } from '../cinematics/tour.js';
+import { queueGlance } from '../cinematics/tour.js';
 import { placeBarker, disposeBarker } from '../rabatteur.js';
 import { queueOceanMonolith } from '../cinematics/monolithOcean.js';
 import { isCinematicQueued } from '../cinematics/index.js';
@@ -27,7 +27,7 @@ import { findWreckSpot, placeWreck } from '../wreck.js';
 import { clearColliders, addCircleCollider } from '../collision.js';
 import { announceTravel } from '../worldMap.js';
 import { currentLevel } from '../levelManager.js';
-import { save } from '../saveManager.js';
+import { save, isExplorationMode } from '../saveManager.js';
 import { LV, storyNext } from '../levelIds.js';
 
 // Complétion sonar → débloque le niveau suivant de l'histoire (STORY_ORDER).
@@ -382,12 +382,14 @@ export function load(_scene) {
     _ambientLights.push(pl);
   }
   randStream('rabatteur');
-  // Le rabatteur, près de l'arrivée, devant la vue de la sonde (elle regarde vers -Z).
+  // Le rabatteur, près de l'arrivée, devant la vue de la sonde (elle regarde vers -Z). Absent jusqu'au retour de la
+  // deuxième transmission (30/12) ; sa place reste réservée.
+  const barker = isExplorationMode() || getTransmissionCount() >= 2 || isSonarCollected('rabatteur');
   for (let i = 0; i < 60; i++) {
     const a = rr(-0.75, -0.25) * Math.PI, r = rr(9, 14), x = Math.cos(a) * r, z = Math.sin(a) * r;
     if (!isFreeSpot(x, z, 3) && i < 59) continue;
     occupiedPositions.push({ x, z });
-    placeBarker(H4, x, z);
+    if (barker) placeBarker(H4, x, z);
     break;
   }
   // Après tout le décor : les points du sonar sont tirés au hasard à chaque visite, avant lui ils le décaleraient.
@@ -410,15 +412,19 @@ export function load(_scene) {
                props: [_grassMesh, ..._amphoraMeshes], decor: _decorObjects, wreck: _wreck });
   // Les algues de scatterSeaweed n'ont fourni que leurs places et leurs couleurs.
   disposeObject(weeds.mesh); scene.remove(weeds.mesh);
-  queueTour(LV.OCEAN); // après la plongée, mise en file avant elle
+  // Le mécano appelle (mecano.js) ; son tuto fini, un regard sur le jardin dont il vient de parler.
+  _mecano.npc.afterTuto = () => queueGlance('ocean-jardin', _gardenStop);
 }
 
-// Visite guidée (cinematics/tour.js). Le jardin vu de haut et de loin : le champ fait 14 u de rayon.
+// Le jardin vu de haut et de loin : le champ fait 14 u de rayon.
+const _gardenStop = () => ({ at: new THREE.Vector3(FIELD_CX, H4(FIELD_CX, FIELD_CZ), FIELD_CZ), h: 0.5, d: 20, elev: 0.75, ...VISITE.ocean.jardin });
+
+// Visite guidée (cinematics/tour.js) : depuis le menu Tab seulement (30/12), c'est le mécano qui appelle à l'arrivée.
 export function tour() {
   const V = VISITE.ocean;
   return [
     _mecano      && { obj: _mecano.npc.mesh, h: 1.4, ...V.mecano },
-    { at: new THREE.Vector3(FIELD_CX, H4(FIELD_CX, FIELD_CZ), FIELD_CZ), h: 0.5, d: 20, elev: 0.75, ...V.jardin },
+    _gardenStop(),
     _monolithNPC && { obj: _monolithNPC.mesh, h: 1.8, ...V.stele },
     _director    && { obj: _director.npc.mesh, h: 1.4, ...V.directeur },
     _jukebox     && { obj: _jukebox.npc.mesh, h: 1.2, ...V.dock },

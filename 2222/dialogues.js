@@ -52,6 +52,8 @@ export const SONAR_COMPLETION = Object.fromEntries(Object.entries(SONAR_LEVELS).
 export const SPHERE_ROUGE_LINES = [];
 for (const [name, l] of Object.entries(LEVELS)) SPHERE_ROUGE_LINES[LV[name.toUpperCase()]] = l.SPHERE_ROUGE;
 for (const lv of [LV.RUNNER, LV.CAVE, LV.ANTENNA, LV.RESTAURANT]) SPHERE_ROUGE_LINES[lv] = null;
+export const SPHERE_CADEAU = { [LV.FOREST]: forest.SPHERE_CADEAU }; // réplique du cadeau, par niveau
+export const SPHERE_DEPART = forest.SPHERE_DEPART;
 
 // ── RELEVÉS PHOTO — island et mountains (minigames/photo.js) ─────────────────
 export const RELEVE = { ...mountains.RELEVE, ...island.RELEVE, ui: common.RELEVE_UI };

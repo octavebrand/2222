@@ -368,7 +368,7 @@ export function startIslandShooter({ heightFn, waterY, mission = 1, onClose, hid
   _lastPos.copy(getPlayer().position);
   Object.assign(G, { H: heightFn, waterY, t: 0, phase: 'play', vel: _vel, spawned: 0, killed: 0, kills: {}, texts: _TM, said: new Set(),
     hurt: () => { if (_phase === 'play' && _inv <= 0) _hurt(); }, say: _say, dropItem: _dropItem, queueSquad: _queueSquad,
-    dropLoot, lootPicked: (name, col) => flashJudge(`+1 ${name}`, col),
+    dropLoot,
     ring: _ring, spawnMerc: (kind, x, z, y0) => _spawnMerc(kind, x, z, 0.3, y0),
     bound, gates, pads, react, floor, drift, impact, rocks, surface, hole, extraTargets, top: topDown,
     canOpenWave, waveCleared: onWaveCleared, banItems, newLoop,

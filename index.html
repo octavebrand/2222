@@ -271,6 +271,12 @@
   }
   .fts-title { font-size: 15px; letter-spacing: .15em; margin-bottom: 20px; text-align: center; }
   .fts-sub-title { font-size: 10px; opacity: .35; letter-spacing: .3em; }
+  /* Table guidée (quête du mécano, symbiose.js) */
+  .fts-guide { display: flex; flex-direction: column; align-items: center; gap: 12px; margin-bottom: 16px; text-align: center; font-size: 14px; line-height: 1.6; color: #FFF6E0; }
+  .fts-guided > * { opacity: .3; }
+  .fts-guided > .fts-title, .fts-guided > .fts-guide, .fts-guided > .fts-slots, .fts-guided > .fts-close, .fts-guided > :has(.fts-go) { opacity: 1; }
+  .fts-guided .fts-inv-mini, .fts-guided .fts-clear, .fts-guided [data-accel] { display: none; }
+  .fts-go { outline: 2px solid #5FF2E0 !important; box-shadow: 0 0 18px rgba(95,242,224,.5); opacity: 1 !important; }
   .fts-section-label { font-size: 9px; letter-spacing: .4em; text-transform: uppercase; opacity: .3; margin: 14px 0 8px; }
   .fts-inv { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 4px; }
   .fts-spore {

@@ -2,7 +2,6 @@
 // (tabMenu.js). Noms et provenances dans dialogues/common.js (INVENTORY).
 // col : couleur de l'icône. Les organiques vont du froid au chaud pour marquer leur
 // puissance ; stellaires et butin prennent la couleur de leur famille.
-import { INVENTORY } from './dialogues.js';
 
 export const FAMILIES = ['org', 'ste', 'but'];
 export const MATERIALS = [
@@ -37,10 +36,9 @@ let _meteo = 'soleil';
 export function getMaterial(id)    { return _inv[id] ?? 0; }
 export function addMaterial(id, n) { _inv[id] = getMaterial(id) + n; }
 
-// gift : { id: quantité } → ajouté à l'inventaire. Renvoie le libellé « 3 Macrospore · 2 Bactérie simple ».
+// gift : { id: quantité } → ajouté à l'inventaire. L'annonce à l'écran est à part (materialToast.js).
 export function giveGift(gift) {
   for (const [id, n] of Object.entries(gift)) addMaterial(id, n);
-  return Object.entries(gift).map(([id, n]) => `${n} ${INVENTORY.materials[id].name}`).join(' · ');
 }
 
 // rec : { id: quantité }. Tout ou rien.

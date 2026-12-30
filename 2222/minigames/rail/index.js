@@ -25,6 +25,7 @@ import { getPlayer } from '../../player.js';
 import { setBeatAmp } from '../../beat.js';
 import { addDataFlat } from '../../idle.js';
 import { addMaterial } from '../../inventory.js';
+import { toastMaterials } from '../../materialToast.js';
 import { lockDayTime, unlockDayTime, CYCLE, skyMat } from '../../sky.js';
 import { audioManager } from '../../audio/AudioManager.js';
 import { cueManager, registerCueHandler, unregisterCueHandler, barToTime } from '../../audio/CueManager.js';
@@ -334,7 +335,7 @@ function _end(abandon = false) {
   const gain    = Math.round(perf * BASE_DATA_RATE);
   const carbone = Math.round(perf * CARBONE_PER_PAR);
   addDataFlat(gain);
-  if (carbone > 0) addMaterial('carbone', carbone);
+  if (carbone > 0) { addMaterial('carbone', carbone); toastMaterials({ carbone }); }
   renderer.domElement.style.cursor = '';
   showRailResult({ defeat, points: s.points, s, perf, newScore, gain, carbone }, () => { isRailOver = true; });
 }

@@ -4,10 +4,15 @@ import { scene, rr } from '../world.js';
 import { npcs }       from '../npc.js';
 import { showFlash, setShopOpen, activateSpeedBuff, activateJumpBuff, activateGardenFx, hasGardenFx } from '../idle.js';
 import { giveGift } from '../inventory.js';
+import { toastItem, toastMaterials } from '../materialToast.js';
 import { setGardenFogTint } from '../gardenFx.js';
 import { GARDEN, INVENTORY } from '../dialogues.js';
 import { playHoverClick, playValidateClick, playSfxVariant } from '../audio/sfx.js';
 import { makeWorldHint } from '../worldHint.js';
+import { isScreenFree } from '../screenText.js';
+import { isMecanoGreeting } from '../mecano.js';
+import { questStage, setQuestStage, QUEST_SPORES, QUEST_GROW } from '../symbiose.js';
+import { isExplorationMode } from '../saveManager.js';
 
 // Hover sur les boutons de la table de ferme — panel.innerHTML est réécrit à
 // chaque _renderTable(), mais le conteneur #farm-table survit, donc un seul
@@ -302,7 +307,9 @@ const _catalogue   = {};
 let _fieldMesh     = null;
 let _fieldUniforms = null;
 let _hint          = null;
-const _hintPos     = new THREE.Vector3();
+let _questHint     = null;
+let _guideEnd      = false; // table guidée : planté, dernière ligne
+const _hintPos     = new THREE.Vector3(), _questPos = new THREE.Vector3();
 
 const COLLECT_R = 1.5;
 const HARVEST_R = 2.5;
@@ -320,17 +327,20 @@ const DISTIL_TIERS = [
 ];
 
 // ── PERSISTANCE ───────────────────────────────────────────────────────────────
-function _saveInv()  { localStorage.setItem('spore_inv',   JSON.stringify(_inventory)); }
-function _loadInv()  { try { Object.assign(_inventory, JSON.parse(localStorage.getItem('spore_inv') || '{}')); } catch(_) {} }
+// Hors de la sauvegarde (saveManager.js) : l'exploration a ses propres clés, sinon elle viderait le jardin de l'histoire.
+const _key = name => (isExplorationMode() ? 'explo_' : '') + name;
+const _read = name => { try { return JSON.parse(localStorage.getItem(_key(name))) ?? {}; } catch (_) { return {}; } };
+function _saveInv()  { localStorage.setItem(_key('spore_inv'), JSON.stringify(_inventory)); }
+function _loadInv()  { Object.assign(_inventory, _read('spore_inv')); }
 function _saveSlots() {
   const data = _creatures.map(c => c.slots.map(s =>
     s.combo ? { combo: s.combo, growStart: s.growStart, growDuration: s.growDuration, reward: s.reward, accelCount: s.accelCount || 0 } : null
   ));
-  localStorage.setItem('spore_slots', JSON.stringify(data));
+  localStorage.setItem(_key('spore_slots'), JSON.stringify(data));
 }
 function _loadSlots() {
   try {
-    const data = JSON.parse(localStorage.getItem('spore_slots') || 'null');
+    const data = JSON.parse(localStorage.getItem(_key('spore_slots')) || 'null');
     if (!data) return;
     data.forEach((slots, ci) => {
       if (!_creatures[ci]) return;
@@ -348,9 +358,16 @@ function _loadSlots() {
 }
 
 // ── CATALOGUE ─────────────────────────────────────────────────────────────────
-function _saveCatalogue() { localStorage.setItem('spore_catalogue', JSON.stringify(_catalogue)); }
-function _loadCatalogue() { try { Object.assign(_catalogue, JSON.parse(localStorage.getItem('spore_catalogue') || '{}')); } catch(_) {} }
+function _saveCatalogue() { localStorage.setItem(_key('spore_catalogue'), JSON.stringify(_catalogue)); }
+function _loadCatalogue() { Object.assign(_catalogue, _read('spore_catalogue')); }
 export function getCatalogue() { return { ..._catalogue }; }
+export const hasHarvested = () => Object.keys(_read('spore_catalogue')).length > 0;
+// Nouvelle partie : spores, cultures et découvertes vivent hors de la sauvegarde.
+export function resetSpores() {
+  for (const o of [_inventory, _catalogue]) for (const k of Object.keys(o)) delete o[k];
+  for (const c of _creatures) for (const s of c.slots) { if (s.excMesh) _disposeExc(s.excMesh); Object.assign(s, _emptySlot()); }
+  for (const k of ['spore_inv', 'spore_slots', 'spore_catalogue']) localStorage.removeItem(k);
+}
 
 // ── INVENTAIRE ────────────────────────────────────────────────────────────────
 export function getSporeInventory() { return { ..._inventory }; }
@@ -371,7 +388,13 @@ function _availableCount(typeId) {
 function _addSpore(typeId) {
   _inventory[typeId] = (_inventory[typeId] || 0) + 1;
   _saveInv();
-  showFlash(SPORE_TYPES[typeId].name + ' ·', true);
+  toastSpore(typeId);
+}
+// Bulle d'une spore gagnée, déjà créditée.
+export function toastSpore(typeId, compact = false) {
+  const t = SPORE_TYPES[typeId], col = '#' + new THREE.Color(t.color).lerp(new THREE.Color(0xFFFFFF), 0.25).getHexString();
+  toastItem({ key: `spore-${typeId}`, col, name: t.name, n: 1, total: _inventory[typeId],
+    icon: `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="${col}"/><circle cx="9" cy="9" r="2.6" fill="#fff" opacity=".6"/></svg>` }, compact);
 }
 function _spendCombo(combo) {
   const counts = {};
@@ -394,6 +417,7 @@ function _randomType() {
 export function pickRandomSporeType() { return _randomType(); }
 export function grantSpore(typeId) {
   if (!SPORE_TYPES[typeId]) return;
+  if (!_creatures.length) _loadInv(); // hors de l'océan, le stock n'est pas encore lu
   _inventory[typeId] = (_inventory[typeId] || 0) + 1;
   _saveInv();
 }
@@ -628,7 +652,7 @@ function _fallbackDef(combo) {
 function _applyReward(reward) {
   switch (reward.type) {
     case 'matter':
-      if (reward.mats) showFlash(giveGift(reward.mats), true);
+      if (reward.mats) { giveGift(reward.mats); toastMaterials(reward.mats); }
       break;
     case 'accel': {
       // Les autres cultures en cours gagnent pct de ce qu'il leur reste à pousser.
@@ -662,7 +686,7 @@ function _applyReward(reward) {
       break;
     }
     case 'sporeRare':
-      _addSpore(reward.typeId); showFlash(SPORE_TYPES[reward.typeId].name + ' · rare', true); break;
+      _addSpore(reward.typeId); break;
   }
 }
 
@@ -673,6 +697,7 @@ function _harvest(ci, si) {
   const catKey = [...slot.combo].sort((a, b) => a - b).join(',');
   if (!_catalogue[catKey]) { _catalogue[catKey] = { combo: slot.combo, reward: slot.reward, ts: Date.now() }; _saveCatalogue(); }
   _applyReward(slot.reward);
+  if (questStage() === 'grow') setQuestStage('back');
   if (slot.excMesh) { _disposeExc(slot.excMesh); slot.excMesh = null; }
   Object.assign(slot, { combo: null, growStart: null, growDuration: null, reward: null, mature: false, accelCount: 0 });
   _saveSlots();
@@ -684,8 +709,9 @@ function _plant(ci, si) {
   if (!_spendCombo(combo)) return;
   const def  = COMBOS[[...combo].sort((a, b) => a - b).join(',')] || _fallbackDef(combo);
   const reward = def.reward.type === 'matter' ? { type: 'matter', mats: _matterFor(combo, def.reward.mult) } : def.reward;
-  const slot = _creatures[ci].slots[si];
-  Object.assign(slot, { combo, growStart: Date.now(), growDuration: def.grow, reward, mature: false, accelCount: 0 });
+  const slot = _creatures[ci].slots[si], quest = questStage() === 'plant';
+  if (quest) { setQuestStage('grow'); _guideEnd = true; }
+  Object.assign(slot, { combo, growStart: Date.now(), growDuration: quest ? QUEST_GROW : def.grow, reward, mature: false, accelCount: 0 });
   _building[key] = [];
   _spawnExc(ci, si);
   _saveSlots();
@@ -740,10 +766,25 @@ function _fmtTime(s) {
   return `${Math.floor(s/3600)}h ${Math.floor((s%3600)/60)}m`;
 }
 
+// La table guidée de la quête (symbiose.js), comme le tuto du mécano : une ligne, une chose entourée (.fts-go), le
+// reste ne répond pas. L'étape se déduit de la table. Sans les deux spores ou sans place libre, la table est normale.
+function _guide() {
+  if (!_tableOpen) return null;
+  if (_guideEnd) return ['grow', '[data-guide]'];
+  if (questStage() !== 'plant') return null;
+  const si = _creatures[_tableCi].slots.findIndex(s => !s.combo);
+  if (si < 0 || QUEST_SPORES.some(id => !_inventory[id])) return null;
+  const n = (_building[`${_tableCi}_${si}`] || []).length;
+  return n < 2 ? [n ? 'second' : 'first', `[data-fts="${QUEST_SPORES[n]}"]`] : ['plant', `[data-plant="${_tableCi}_${si}"]`];
+}
+document.getElementById('farm-table')?.addEventListener('click', e => {
+  if (_guide() && !e.target.closest('.fts-go')) { e.stopPropagation(); e.preventDefault(); }
+}, true);
+
 function _renderTable(ci) {
   const panel = document.getElementById('farm-table-panel');
   if (!panel || !_creatures[ci]) return;
-  const c = _creatures[ci];
+  const c = _creatures[ci], guide = _guide(), G = GARDEN.quest.table;
 
   const invHtml = SPORE_TYPES.map(t => {
     const cnt = _availableCount(t.id);
@@ -835,6 +876,7 @@ function _renderTable(ci) {
 
   panel.innerHTML = `
     <div class="fts-title">${c.npc.name}<span class="fts-sub-title"> · symbiose</span></div>
+    ${guide ? `<div class="fts-guide">${G[guide[0]]}${guide[0] === 'grow' ? `<button class="fts-btn" data-guide>${G.next}</button>` : ''}</div>` : ''}
     <div class="fts-section-label">inventaire (disponible)</div>
     <div class="fts-inv">${invHtml}</div>
     <div class="fts-section-label">cultures</div>
@@ -843,8 +885,15 @@ function _renderTable(ci) {
     <div class="fts-distil-grid">${distilHtml}</div>
     <div class="fts-section-label">découvertes (${catEntries.length})</div>
     <div class="fts-cat-list">${catHtml}</div>
-    <div class="fts-close" id="fts-close-btn">· fermer (E) ·</div>
+    <div class="fts-close" id="fts-close-btn">${guide ? G.help : '· fermer (E) ·'}</div>
   `;
+  panel.classList.toggle('fts-guided', !!guide);
+  if (guide) {
+    const go = panel.querySelector(guide[1]);
+    go.classList.add('fts-go');
+    go.scrollIntoView({ block: 'nearest' });
+    panel.querySelector('[data-guide]')?.addEventListener('click', closeFarmTable);
+  }
 
   panel.querySelectorAll('[data-fts]').forEach(el =>
     el.addEventListener('click', () => {
@@ -899,7 +948,7 @@ export function openFarmTable(ci) {
   setShopOpen(true);
 }
 export function closeFarmTable() {
-  _tableOpen = false; _tableCi = -1; _building = {};
+  _tableOpen = false; _tableCi = -1; _building = {}; _guideEnd = false;
   const el = document.getElementById('farm-table');
   if (el) el.style.display = 'none';
   setShopOpen(false);
@@ -909,7 +958,11 @@ function _onKey(e) {
     e.stopImmediatePropagation(); closeFarmTable(); return;
   }
   if (e.code === 'KeyE') {
-    if (_tableOpen) { e.stopImmediatePropagation(); closeFarmTable(); return; }
+    if (_tableOpen) {
+      e.stopImmediatePropagation();
+      if (_guide()) { if (!e.repeat) document.querySelector('#farm-table .fts-go')?.click(); } else closeFarmTable();
+      return;
+    }
     if (!_lastPlayerPos) return;
     // Récolte la plante mûre la plus proche dans le rayon
     let bestCi = -1, bestSi = -1, bestDist = HARVEST_R;
@@ -952,6 +1005,7 @@ export function initSpores(heightFn) {
   _loadCatalogue();
   _loadSlots();
   _hint = makeWorldHint(() => _hintPos);
+  _questHint = makeWorldHint(() => _questPos, { edge: true });
   window.addEventListener('keydown', _onKey, true);
 }
 
@@ -965,7 +1019,7 @@ export function setSporesHidden(on) {
 export function disposeSpores() {
   window.removeEventListener('keydown', _onKey, true);
   if (_tableOpen) closeFarmTable();
-  if (_hint) { _hint.dispose(); _hint = null; }
+  if (_hint) { _hint.dispose(); _hint = null; _questHint.dispose(); _questHint = null; }
   if (_fieldMesh) { _fieldMesh.geometry.dispose(); _fieldMesh.material.dispose(); scene.remove(_fieldMesh); _fieldMesh = null; _fieldUniforms = null; }
   for (const s of _floating) { s.mesh.geometry.dispose(); s.mesh.material.dispose(); scene.remove(s.mesh); }
   _floating.length = 0;
@@ -978,6 +1032,26 @@ export function disposeSpores() {
   }
   _saveSlots();
   _creatures.length = 0;
+}
+
+// Quête du mécano : la première créature appelle, puis la pousse compte les secondes et dit quand elle est mûre.
+const CALL_R = 45;
+function _callToGarden(near, p) {
+  const stage = questStage();
+  let text = '';
+  if (stage === 'plant') {
+    const { x, z } = _creatures[0];
+    text = GARDEN.quest.call;
+    _questPos.set(x, _heightFn(x, z) + 6, z);
+  } else if (stage === 'grow' && !near) {
+    const slot = _creatures.flatMap(c => c.slots).filter(s => s.combo).sort((a, b) => b.mature - a.mature || b.growStart - a.growStart)[0];
+    if (slot) {
+      text = slot.mature ? GARDEN.quest.ripe : GARDEN.quest.growing(Math.max(1, Math.ceil(slot.growDuration - (Date.now() - slot.growStart) / 1000)));
+      _questPos.set(slot.excX, slot.excY + 2.4, slot.excZ);
+    }
+  }
+  if (text && Math.hypot(p.x - _questPos.x, p.z - _questPos.z) < CALL_R && !isMecanoGreeting() && isScreenFree()) { _questHint.setText(text); _questHint.show(); }
+  else _questHint.hide();
 }
 
 // ── UPDATE ────────────────────────────────────────────────────────────────────
@@ -1029,6 +1103,8 @@ export function updateSpores(dt, playerPos) {
     if (near) { _hintPos.set(near.excX, near.excY + 2.4, near.excZ); _hint.setText(GARDEN.harvestHint(rewardDesc(near.reward))); _hint.show(); }
     else _hint.hide();
   }
+
+  if (_questHint) _callToGarden(near, playerPos);
 
   if (_tableOpen && Math.floor(t) !== Math.floor(t - dt)) _renderTable(_tableCi);
 }

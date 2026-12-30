@@ -11,7 +11,8 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { scene } from '../../world.js';
 import { burst } from '../railshooter/shots.js';
 import { addMaterial } from '../../inventory.js';
-import { SPORE_TYPES, grantSpore } from '../spores.js';
+import { toastMaterials } from '../../materialToast.js';
+import { SPORE_TYPES, grantSpore, toastSpore } from '../spores.js';
 import { INVENTORY } from '../../dialogues.js';
 import { G, rr } from './state.js';
 
@@ -112,15 +113,14 @@ function _spawn(pos, spore = null) {
   const it = { kind: 'item', col, hull: 1, value: 5, alive: true, slot: _free.pop(), life: LOOT_LIFE,
     pos: new THREE.Vector3(x, Math.max(G.H(x, z), G.waterY) + 1.4, z), baseY: 0 };
   it.baseY = it.pos.y;
-  const css = '#' + col.toString(16).padStart(6, '0');
   if (spore != null) {
     _meshes[0].setColorAt(it.slot, new THREE.Color(col)); _meshes[0].instanceColor.needsUpdate = true;
     it.onKill = () => {
       const n = 1;
       for (let k = 0; k < n; k++) grantSpore(spore);
-      _picked += n; _spores[spore] = (_spores[spore] ?? 0) + n; G.lootPicked?.(SPORE_TYPES[spore].name, css);
+      _picked += n; _spores[spore] = (_spores[spore] ?? 0) + n; toastSpore(spore, true);
     };
-  } else it.onKill = () => { const n = 1; addMaterial(_mat, n); _picked += n; G.lootPicked?.(INVENTORY.materials[_mat].name, '#F0A14E'); };
+  } else it.onKill = () => { const n = 1; addMaterial(_mat, n); _picked += n; toastMaterials({ [_mat]: n }, true); };
   _loot.push(it);
 }
 

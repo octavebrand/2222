@@ -1,5 +1,5 @@
 import { getData, upgrades, _restoreFromSave, getUnlockedLevels, getVisitedLevels,
-         unlockLevel, isLevelUnlocked,
+         unlockLevel, isLevelUnlocked, markSonarCollected,
          getGauge, getGaugeMax, getTransmissionCount, getSonarCollected, getSphereLoreSeen,
          isPrologueOver, getDiscoveredInedits } from './idle.js';
 import { getAllRecords, setAllRecords } from './minigames/runner/circuits.js';
@@ -11,7 +11,9 @@ import { getIslandShooterSave, setIslandShooterSave } from './minigames/islandSh
 import { getDirectorSave, setDirectorSave } from './raceLobby.js';
 import { STORY_ORDER } from './levelIds.js';
 import { getLevelSeeds, restoreLevelSeeds } from './levelManager.js';
-import { getInventorySave } from './inventory.js';
+import { getInventorySave, hasMetMecano } from './inventory.js';
+import { hasHarvested } from './minigames/spores.js';
+import { questStage } from './symbiose.js';
 import { getSondeSave, restoreSondeSave } from './avatar/index.js';
 
 const KEY     = 'softbody_save';
@@ -79,6 +81,8 @@ export function applyLoad(data) {
   // voyage au milieu de sa progression.
   const last = STORY_ORDER.findLastIndex(lv => isLevelUnlocked(lv));
   for (let i = 0; i < last; i++) unlockLevel(STORY_ORDER[i]);
+  // Partie d'avant la quête du mécano (30/12), jardin déjà récolté : elle n'est plus proposée, son objectif compte comme fait.
+  if (hasMetMecano() && !questStage() && hasHarvested()) markSonarCollected('symbiose:done');
   initSeenMonologues(data.monologuesSeen);
   restoreLevelSeeds(data.levelSeeds);
   restoreWorldTime(data.worldTime, data.lastSeenTs);

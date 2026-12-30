@@ -26,7 +26,6 @@ export const G = {
   cinema: false,           // station : une bobine d'archive se joue (cinematics/stationReel.js)
   dropItem: null,          // (pos) — lâche un ravitaillement
   dropLoot: null,          // (pos, boss) — lâche parfois le butin de la mission (loot.js), toujours pour un boss
-  lootPicked: null,        // (n) — un morceau de butin ramassé
   queueSquad: null,        // (squad, maxGround) — renforts envoyés par un boss
   ring: null,              // (x, z, col, vitesse, rayon max, y?) — onde au sol, à sauter
   spawnMerc: null,         // (type, x, z, y0) — un ennemi au sol ou volant, là où le boss le crache

@@ -103,5 +103,19 @@ export const GARDEN = {
   matter:  list => list,
   accel:   pct => pct >= 1 ? 'fait mûrir les autres cultures' : `les autres cultures mûrissent de ${Math.round(pct * 100)} %`,
   accelDone: 'Les autres cultures grandissent d\'un coup.',
+  // PLACEHOLDER — la quête du mécano (symbiose.js). call, growing, ripe : bulles du jardin ; table : la table guidée.
+  quest: {
+    call:    'Des spores ? Par ici !',
+    growing: s => `Ça pousse · ${s} s`,
+    ripe:    'C\'est mûr !',
+    table: {
+      first:  'Voilà tes spores. Prends l\'Éther.',
+      second: 'Et la Mousse avec. Deux spores différentes, ou trois : chaque mélange donne autre chose.',
+      plant:  'Le mélange est prêt. Plante-le.',
+      grow:   'Ça pousse dans le jardin, et tu vois déjà ce que ça donnera. Va le récolter quand c\'est mûr.',
+      next:   'J\'Y VAIS',
+      help:   '[E] suite · [Échap] fermer',
+    },
+  },
   harvestHint: desc => desc ? `${desc} · [E] récolter` : '[E] récolter',
 };

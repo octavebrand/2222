@@ -894,7 +894,8 @@ const _GP_MENUS = [
     // Écran du mécano (mecano.js) : il capture lui-même Tab et Échap pour se fermer.
     id:     'mecano',
     isOpen: () => document.getElementById('mecano-screen')?.style.display === 'block',
-    items:  () => [...document.querySelectorAll('#mecano-screen .gs-tab, #mecano-screen .gs-card, #mecano-screen .gs-btn:not(:disabled)')],
+    items:  () => [...document.querySelectorAll(document.querySelector('#mecano-screen .gs-go') // tuto : le seul bouton utile
+      ? '#mecano-screen .gs-go' : '#mecano-screen .gs-tab, #mecano-screen .gs-card, #mecano-screen .gs-btn:not(:disabled)')],
     close:  () => window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Tab' })),
   },
   {
@@ -989,7 +990,7 @@ const _GP_MENUS = [
   {
     id:     'farmtable',
     isOpen: () => document.getElementById('farm-table')?.style.display === 'flex',
-    items:  () => [
+    items:  () => document.querySelector('#farm-table .fts-go') ? [document.querySelector('#farm-table .fts-go')] : [ // table guidée : la seule chose utile
       ...document.querySelectorAll('#farm-table-panel .fts-spore:not(.fts-empty)'),
       ...document.querySelectorAll('#farm-table-panel button.fts-btn:not([disabled])'),
     ],

@@ -7,13 +7,14 @@
 // À droite du globe, la fiche du lieu survolé (redessinée le 27/12) : diorama 3D, objectifs, personnages, ressources.
 import { STORY_ORDER, LV } from './levelIds.js';
 import { currentLevel, loadLevel, getAudioSlug, isLevelLoading } from './levelManager.js';
-import { isLevelUnlocked, getVisitedLevels, markLevelVisited, setShopOpen, isSonarCollected, markSonarCollected } from './idle.js';
+import { isLevelUnlocked, getVisitedLevels, markLevelVisited, setShopOpen, canTransmit, isSonarCollected, markSonarCollected } from './idle.js';
 import { getPlayer } from './player.js';
 import { camera } from './world.js';
 import { save } from './saveManager.js';
 import { playHoverClick, playValidateClick, playTone } from './audio/sfx.js';
-import { isCinematicPlaying } from './cinematics/index.js';
+import { isScreenFree } from './screenText.js';
 import { makeWorldHint } from './worldHint.js';
+import { isAntennaOverlayOpen } from './antenna.js';
 import { setWatchActive } from './worldClock.js';
 import { isLite } from './quality.js';
 import { TRAVEL as T, INVENTORY as I, VESTIGES, SONAR_COMPLETION } from './dialogues.js';
@@ -51,6 +52,10 @@ const _reachable = lv => SATELLITES.includes(lv) || isLevelUnlocked(lv);
 const _slug     = lv => lv === LV.TESTBED ? 'testbed' : lv === LV.PLATEAU ? 'plateau' : getAudioSlug(lv);
 const _name     = lv => T.places[_slug(lv)];
 
+// Jamais visité depuis son ouverture. Le plateau, ouvert d'office, n'est nouveau qu'une fois annoncé (rabatteur.js).
+const _fresh    = lv => !getVisitedLevels().includes(lv) &&
+  (lv === LV.PLATEAU ? isSonarCollected(`voyage:${lv}`) : !SATELLITES.includes(lv));
+
 // Mini-jeux qui retiennent la sonde sur place (course de la Sphère, pacte, sortie du restaurant…).
 export function setTravelBlocked(v) { _blocked = v; }
 export function isTravelBlocked()   { return _blocked; }
@@ -87,11 +92,24 @@ function _injectStyle() {
     .wm-star.antenna::before { inset: 15px; }
     .wm-star.on::before { transform: scale(1.3); }
     .wm-star.fresh:not(.on)::before { animation: wm-pulse 1.8s ease-in-out infinite; }
+    /* À remarquer : ondes autour d'un monde jamais visité, et de l'antenne, dorée comme la jauge du HUD, quand elle est pleine. */
+    .wm-star.signal { --c: #FFD27A !important; }
+    .wm-star.fresh, .wm-star.signal { z-index: 1; }
+    .wm-star i { display: none; position: absolute; inset: 11px; border-radius: 50%; border: 1.5px solid var(--c); opacity: 0; pointer-events: none; }
+    .wm-star:is(.fresh, .signal):not(.on, .lit) i { display: block; animation: wm-wave 2.6s ease-out infinite; }
+    .wm-star i:nth-child(2) { animation-delay: 1.3s !important; }
+    .wm-star b { display: none; position: absolute; left: 44px; top: 50%; transform: translateY(-50%); font-size: 24px; font-weight: 400;
+      color: #FFF6EA; text-shadow: 0 0 6px #0B0920, 0 0 3px #0B0920; pointer-events: none; }
+    .wm-star.fresh:not(.on, .lit) b { display: block; }
+    .wm-stage svg.wm-signal { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; fill: none; stroke: #FFD27A;
+      stroke-width: 4; stroke-linecap: round; stroke-dasharray: 0 16; animation: wm-flow .9s linear infinite; transition: opacity .2s ease; }
     .wm-star.here::after { content: ''; position: absolute; inset: 5px; border-radius: 50%; border: 1px solid #FFF6EA; }
     .wm-star.hid { opacity: 0; pointer-events: none; }
     .wm-star.locked { cursor: default; pointer-events: none; }
     .wm-star.locked::before { inset: 21px; background: #C9B8E8; opacity: .5; box-shadow: none; }
     .wm-star.lit::before { transform: scale(2.2); }
+    @keyframes wm-wave { 0% { transform: scale(1); opacity: .95; } 100% { transform: scale(3.6); opacity: 0; } }
+    @keyframes wm-flow { to { stroke-dashoffset: -16; } }
     @keyframes wm-pulse { 50% { transform: scale(1.35); } }
 
     /* La fiche, en planche d'atlas : le diorama en grand dans sa loupe (cercle et tangentes tracés par _lens vers
@@ -127,6 +145,7 @@ const DONE = {
   course: s => CIRCUIT[s] !== undefined && hasRecord(CIRCUIT[s]),
   releve: s => !!RELEVE[s]?.every(id => isSonarCollected(`releve:${id}`)),
   pluie:  () => isSonarCollected(RAIN_STOPPED),
+  symbiose: () => isSonarCollected('symbiose:done'),
   seance: () => isSonarCollected('cine:seance'),
   traque: () => isSonarCollected(FREED_KEY),
   sortie: () => isSonarCollected('sortie:reussie'),
@@ -174,12 +193,24 @@ export function makeConstellation(parent, { reachable, stateOf = () => '', onPic
     b.className = 'wm-star' + (SATELLITES.includes(lv) ? ' antenna' : '');
     b.dataset.lv = lv;
     b.style.setProperty('--c', PIN[lv]);
+    b.innerHTML = `<i></i><i></i><b>${T.fresh}</b>`;
     b.addEventListener('mouseenter', () => { if (c.focused !== lv) playHoverClick(); focus(lv); });
     b.addEventListener('gp-focus', () => focus(lv));
     b.addEventListener('click', () => onPick(lv));
     stage.appendChild(b);
     return b;
   });
+
+  // Jauge pleine : le signal monte en pointillé du lieu où l'on est jusqu'à l'antenne.
+  stage.insertAdjacentHTML('afterbegin', '<svg class="wm-signal" aria-hidden="true"><path/></svg>');
+  const signalPath = stage.querySelector('.wm-signal path');
+  let _from = null;
+  function _signal() {
+    const a = _from !== null && globe.project(_from), z = a && globe.project(LV.ANTENNA);
+    if (!z || !a[2] || !z[2]) { signalPath.setAttribute('d', ''); return; }
+    const dx = z[0] - a[0], dy = z[1] - a[1], k = dx > 0 ? .22 : -.22;
+    signalPath.setAttribute('d', `M${a[0]} ${a[1]}Q${a[0] + dx / 2 + dy * k} ${a[1] + dy / 2 - dx * k} ${z[0]} ${z[1]}`);
+  }
 
   // Les étoiles suivent le globe à chaque image ; cachées quand leur lieu passe derrière.
   const globe = makeGlobe(stage, {
@@ -192,6 +223,7 @@ export function makeConstellation(parent, { reachable, stateOf = () => '', onPic
         b.classList.toggle('hid', !p[2]);
         if (lv === c.focused) _lens(p);
       }
+      _signal();
     },
   });
 
@@ -215,12 +247,14 @@ export function makeConstellation(parent, { reachable, stateOf = () => '', onPic
 
   const c = {
     stage, focused: null, focus, dive: globe.dive,
-    refresh({ here = null, fresh = () => false } = {}) {
+    refresh({ here = null, fresh = () => false, signal = false } = {}) {
+      _from = signal && here !== LV.ANTENNA ? here : null;
       for (const b of stars) {
         const lv = +b.dataset.lv, ok = reachable(lv);
         b.classList.toggle('locked', !ok);
         b.classList.toggle('here', lv === here);
         b.classList.toggle('fresh', ok && fresh(lv));
+        b.classList.toggle('signal', lv === LV.ANTENNA && _from !== null);
         b.classList.remove('lit', 'on');
       }
       globe.refresh(reachable);
@@ -249,7 +283,7 @@ function _build() {
   const foot = _el.querySelector('.wm-foot');
   _map = makeConstellation(_el, {
     reachable: _reachable,
-    stateOf: lv => lv === currentLevel ? T.here : !getVisitedLevels().includes(lv) && !SATELLITES.includes(lv) ? T.fresh : '',
+    stateOf: lv => lv === currentLevel ? T.here : _fresh(lv) ? T.fresh : '',
     onPick: _go,
   });
   _el.appendChild(foot);
@@ -311,7 +345,7 @@ export function openWorldMap() {
   if (_open) return;
   if (!_el) _build();
   _open = true; _leaving = false;
-  _map.refresh({ here: currentLevel, fresh: lv => !SATELLITES.includes(lv) && !getVisitedLevels().includes(lv) });
+  _map.refresh({ here: currentLevel, fresh: _fresh, signal: canTransmit() });
   _el.querySelector('.wm-keys').textContent = T.keys(_hasPad());
   _el.style.display = 'flex';
   requestAnimationFrame(() => _el.classList.add('shown'));
@@ -341,7 +375,7 @@ async function _go(lv) {
   playValidateClick();
   const fill = _el.querySelector('.wm-fill');
   fill.style.background = WORLD_COLORS[lv];
-  for (const e of _el.querySelectorAll('.wm-title, .wm-fiche, .wm-foot')) e.style.opacity = '0';
+  for (const e of _el.querySelectorAll('.wm-title, .wm-fiche, .wm-foot, .wm-signal')) e.style.opacity = '0';
   for (const b of _map.stage.querySelectorAll('.wm-star')) b.style.opacity = +b.dataset.lv === lv ? '' : '0';
   _map.stage.querySelector(`.wm-star[data-lv="${lv}"]`).classList.add('lit');
   let toned = false;
@@ -356,7 +390,7 @@ async function _go(lv) {
   _el.classList.remove('shown');
   _el.style.display = 'none';
   fill.style.opacity = '';
-  for (const e of _el.querySelectorAll('.wm-title, .wm-fiche, .wm-foot')) e.style.opacity = '';
+  for (const e of _el.querySelectorAll('.wm-title, .wm-fiche, .wm-foot, .wm-signal')) e.style.opacity = '';
   for (const b of _map.stage.querySelectorAll('.wm-star')) b.style.opacity = '';
   setShopOpen(false);
   if (lv !== LV.TESTBED) markLevelVisited(lv);
@@ -416,20 +450,25 @@ export function announceTransmit() {
   if (!_pending.includes('transmit')) _pending.push('transmit');
 }
 
+// Première transmission envoyée : comment repartir de l'antenne.
+export function announceReturn() { _pending.push('back'); }
+
+export const isTravelHintShowing = () => !!_hint || _pending.length > 0;
 export function updateTravelHint(dt) {
   if (_hint) {
-    _hintT -= dt;
-    if (_hintT <= 0 || isLevelLoading()) { const h = _hint; _hint = null; h.hide(); setTimeout(() => h.dispose(), 600); }
+    // Elle s'efface devant le reste et reprend ensuite ; la carte ouverte, elle a fait son travail.
+    if (isScreenFree(_hint) && !isAntennaOverlayOpen()) { _hint.show(); _hintT -= dt; } else _hint.hide();
+    if (_hintT <= 0 || _open || isLevelLoading()) { const h = _hint; _hint = null; h.hide(); setTimeout(() => h.dispose(), 600); }
     return;
   }
-  if (!_pending.length || isLevelLoading() || isCinematicPlaying() || _open
-      || document.getElementById('dialogue')?.classList.contains('visible')) return;
+  if (!_pending.length || _open || isAntennaOverlayOpen() || !isScreenFree()) return;
   const lv = _pending.shift();
-  const transmit = lv === 'transmit';
-  markSonarCollected(`voyage:${transmit ? LV.ANTENNA : lv}`);
+  const transmit = lv === 'transmit', back = lv === 'back';
+  if ((back && currentLevel !== LV.ANTENNA) || (transmit && currentLevel === LV.ANTENNA)) return; // déjà reparti, déjà arrivé
+  if (!back) markSonarCollected(`voyage:${transmit ? LV.ANTENNA : lv}`);
   _hint = makeWorldHint();
-  _hint.setText(transmit ? T.transmit(_hasPad()) : T.unlocked(_name(lv), _hasPad()));
+  _hint.setText(transmit ? T.transmit(_hasPad()) : back ? T.back(_hasPad()) : T.unlocked(_name(lv), _hasPad()));
   _hint.show();
-  _hintT = transmit ? 8 : 6;
+  _hintT = transmit || back ? 8 : 6;
   playTone(660, { dur: 0.6, vol: 0.08, type: 'sine', to: 990 });
 }

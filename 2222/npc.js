@@ -4,11 +4,12 @@ import { activeHeightFn, currentLevel } from './levelManager.js';
 import { getPlayer } from './player.js';
 import * as race  from './minigames/race.js';
 import * as pacte from './minigames/pacte.js';
-import { isShopOpen, markSphereLoreSeen, isSphereLoreSeen, showFlash, markSonarCollected } from './idle.js';
+import { isShopOpen, markSphereLoreSeen, isSphereLoreSeen, markSonarCollected } from './idle.js';
 import { SPHERE_GIFT } from './mecano.js';
 import { giveGift } from './inventory.js';
+import { toastMaterials } from './materialToast.js';
 import { closeShop }  from './shop.js';
-import { DIALOGUES, SPHERE_ROUGE_LINES, INVENTORY } from './dialogues.js';
+import { DIALOGUES, SPHERE_ROUGE_LINES, SPHERE_CADEAU, MISC } from './dialogues.js';
 import { playHoverClick, playValidateClick } from './audio/sfx.js';
 import { LV } from './levelIds.js';
 import { isCinematicPlaying } from './cinematics/index.js';
@@ -18,7 +19,8 @@ const dialogueEl     = document.getElementById('dialogue');
 const dialogueNameEl = document.getElementById('dialogue-name');
 const dialogueTextEl = document.getElementById('dialogue-text');
 const proximityHint  = document.getElementById('proximity-hint');
-document.getElementById('dialogue-close').addEventListener('click', closeDialogue);
+const dialogueCloseEl = document.getElementById('dialogue-close');
+dialogueCloseEl.addEventListener('click', () => (_seq ? _seqNext() : closeDialogue()));
 
 // Hover sur les boutons de menus (Directeur, pacte, sphère rouge) — un seul
 // point de branchement puisque tous passent par openDialogueRaw().
@@ -39,6 +41,7 @@ let _dialogueCloseCallback = null;
 let _typewriterIv          = null;   // intervalle courant — stopé si closeDialogue() est appelé manuellement
 let _autoCloseTo           = null;   // fermeture différée — sinon un E manuel laisse un timer orphelin qui coupe le dialogue suivant
 let _dialogueOpenTime      = 0;
+let _seq                   = null;   // répliques enchaînées : { lines, i }
 export const npcs = [];
 
 // ── ÉTAT GLOBAL ───────────────────────────────────────────────────────────────
@@ -56,17 +59,45 @@ export function openDialogue(npc) {
   dialogueTextEl.textContent = '';
   dialogueEl.classList.add('visible');
   proximityHint.classList.remove('visible');
+  _type(npc.lines[npc.lineIndex++ % npc.lines.length], () => scheduleAutoClose(3000, npc.onDialogueEnd));
+}
+
+function _type(txt, onTyped) {
   let i = 0;
-  const txt = npc.lines[npc.lineIndex % npc.lines.length];
-  npc.lineIndex++;
+  dialogueTextEl.textContent = '';
   _typewriterIv = setInterval(() => {
     dialogueTextEl.textContent += txt[i++];
     if (i >= txt.length) {
       clearInterval(_typewriterIv);
       _typewriterIv = null;
-      scheduleAutoClose(3000, npc.onDialogueEnd);
+      onTyped();
     }
   }, 38);
+}
+
+// Plusieurs répliques d'affilée : chacune passe seule après un temps de lecture, ou avec E (qui finit d'abord d'écrire
+// celle en cours). onClose : une fois la boîte fermée, quelle que soit la façon.
+export function openDialogueSequence(name, lines, onClose) {
+  openDialogueRaw(name, '', onClose);
+  _seq = { lines, i: -1 };
+  _seqNext();
+}
+function _seqNext() {
+  _cancelAutoClose();
+  const s = _seq, last = () => s.i === s.lines.length - 1;
+  const typed = () => {
+    _autoCloseTo = setTimeout(_seqNext, Math.max(2400, s.lines[s.i].length * 45));
+  };
+  if (_typewriterIv) {
+    clearInterval(_typewriterIv); _typewriterIv = null;
+    dialogueTextEl.textContent = s.lines[s.i];
+    typed();
+    return;
+  }
+  if (last()) { closeDialogue(); return; }
+  s.i++;
+  dialogueCloseEl.textContent = last() ? MISC.dialogueClose : MISC.dialogueNext;
+  _type(s.lines[s.i], typed);
 }
 
 // Ouvre la boîte avec du HTML libre (pour les mini-jeux)
@@ -103,6 +134,7 @@ export function scheduleAutoClose(ms, onEnd) {
 export function closeDialogue() {
   _cancelAutoClose();
   if (_typewriterIv) { clearInterval(_typewriterIv); _typewriterIv = null; }
+  if (_seq) { _seq = null; dialogueCloseEl.textContent = MISC.dialogueClose; }
   dialogueEl.classList.remove('visible');
   dialogueOpen = false;
   const cb = _dialogueCloseCallback;
@@ -114,7 +146,7 @@ window.addEventListener('keydown', e => {
   if (e.code === 'KeyE' && !e.repeat) {
     if (isShopOpen) { closeShop(); return; }
     if (dialogueOpen) {
-      if (performance.now() - _dialogueOpenTime > 250) closeDialogue();
+      if (performance.now() - _dialogueOpenTime > 250) { if (_seq) _seqNext(); else closeDialogue(); }
       return;
     }
     if (nearbyNPC && !isCinematicPlaying()) {
@@ -223,10 +255,16 @@ export function makeRedBall(x, z, levelIndex) {
   // Rencontre comptée dès l'ouverture : onDialogueEnd ne part qu'à la fermeture
   // automatique, pas quand on ferme avec E (la forêt en dépend : cf. interception).
   // Première rencontre dans ce niveau : quelques spores pour le mécano (ECONOMIE.md).
+  // Créditées dès l'ouverture (une partie quittée au milieu ne les perd pas), annoncées une fois qu'elle a fini de parler.
   npc.customOpen    = () => {
-    openDialogue(npc);
-    if (!isSphereLoreSeen(levelIndex)) showFlash(INVENTORY.sphereGift(giveGift(SPHERE_GIFT)), true);
+    if (dialogueOpen) return;
+    if (isSphereLoreSeen(levelIndex)) { openDialogue(npc); return; }
     markSphereLoreSeen(levelIndex);
+    giveGift(SPHERE_GIFT);
+    const announce = () => { npc.paused = false; toastMaterials(SPHERE_GIFT); };
+    npc.paused = true;
+    if (SPHERE_CADEAU[levelIndex]) openDialogueSequence(npc.name, [...npc.lines, SPHERE_CADEAU[levelIndex]], announce);
+    else { openDialogue(npc); _dialogueCloseCallback = announce; }
   };
   npc.onDialogueEnd = () => {
     markSphereLoreSeen(levelIndex);

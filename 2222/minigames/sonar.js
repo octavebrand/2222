@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { scene, camera, isFreeSpot, occupiedPositions, BOUND } from '../world.js';
 import { triggerMonologue, isMonologueShowing } from '../monologue.js';
-import { MONOLOGUES } from '../dialogues.js';
+import { MONOLOGUES, SONAR_FIXED, SONAR_NODES } from '../dialogues.js';
 import { addData, getGauge, getGaugeMax, markSonarCollected, isSonarCollected } from '../idle.js';
+import { currentLevel } from '../levelManager.js';
 import { audioManager } from '../audio/AudioManager.js';
 import { track as HARDCORE } from '../audio/cues/sonar-hardcore.js';
 
@@ -313,6 +314,35 @@ function _removeHud() {
 }
 
 // ── NODES ─────────────────────────────────────────────────────────────────────
+// Clé de sauvegarde d'un indice : son texte, sauf s'il sert plusieurs fois (« Prélevement effectué. », dans un
+// même niveau et d'un niveau à l'autre) : sans son rang, un seul ramassé les donnait tous au chargement suivant.
+const _texts = [SONAR_FIXED, SONAR_NODES].flatMap(Object.values).flat();
+const _keyOf = text => _texts.indexOf(text) === _texts.lastIndexOf(text) ? text : `${text}#${currentLevel}.${_total}`;
+const _isFound = key => isSonarCollected(key) || (!!_completion && isSonarCollected(_completion.text)); // zone finie = tout trouvé
+
+// Rai vers le ciel, un instant à chaque passage de l'onde : se voit par-dessus la canopée
+// (fog: false) sans rester allumé, pour qu'on ne soit jamais bloqué sans rendre la recherche nulle.
+function _buildBeam(g, color) {
+  const beamMat = new THREE.MeshBasicMaterial({
+    color, transparent: true, opacity: 0, side: THREE.DoubleSide,
+    depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
+  });
+  const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.45, BEAM_H, 10, 1, true), beamMat);
+  beam.position.y = BEAM_H / 2;
+  beam.visible = false;
+  g.add(beam);
+  return { beam, beamMat, beamT: 0 };
+}
+
+function _fadeBeam(node, dt) {
+  if (node.beamT <= 0) return;
+  node.beamT = Math.max(0, node.beamT - dt);
+  const k = node.beamT / BEAM_T;
+  node.beamMat.opacity = 0.75 * k * k;
+  node.beam.scale.set(0.6 + 0.4 * k, 1, 0.6 + 0.4 * k);
+  node.beam.visible = node.beamT > 0;
+}
+
 function _buildNode(x, z, y) {
   const g = new THREE.Group();
 
@@ -340,21 +370,10 @@ function _buildNode(x, z, y) {
 
   const glow = _makeGlow(0x44FFCC, 5.5);
 
-  // Rai vers le ciel, un instant à chaque passage de l'onde : se voit par-dessus la canopée
-  // (fog: false) sans rester allumé, pour qu'on ne soit jamais bloqué sans rendre la recherche nulle.
-  const beamMat = new THREE.MeshBasicMaterial({
-    color: _color, transparent: true, opacity: 0, side: THREE.DoubleSide,
-    depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
-  });
-  const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.45, BEAM_H, 10, 1, true), beamMat);
-  beam.position.y = BEAM_H / 2;
-  beam.visible = false;
-  g.add(beam);
-
   g.position.set(x, y, z);
   scene.add(g);
 
-  return { group: g, core, coreMat, torus, torusMat, glow, beam, beamMat, beamT: 0 };
+  return { group: g, core, coreMat, torus, torusMat, glow, ..._buildBeam(g, _color) };
 }
 
 // ── TARGET NODE (plus grand, couleur distincte) ───────────────────────────────
@@ -378,7 +397,7 @@ function _buildTargetNode(x, z, y) {
   g.position.set(x, y, z);
   scene.add(g);
 
-  return { group: g, core, coreMat, torus, torusMat, glow };
+  return { group: g, core, coreMat, torus, torusMat, glow, ..._buildBeam(g, color) };
 }
 
 // ── RINGS — LineLoop terrain-following ───────────────────────────────────────
@@ -440,6 +459,7 @@ function _spawnCompletion() {
     collected: false, pingCooldown: 0,
     revealed: true, revealTimer: 999,
     isTarget: true, isCompletion: true,
+    beamT: BEAM_T, // et un premier rai à son apparition
   });
 }
 
@@ -459,7 +479,7 @@ function _collect(node, text, reward, isTarget, silent = false) {
     if (text) { markSonarCollected(text); if (!silent) triggerMonologue(text); }
     addData(reward * SONAR_GAIN);
   } else {
-    markSonarCollected(node.text);
+    markSonarCollected(node.key);
     if (!silent) triggerMonologue(node.text);
     addData(node.reward * SONAR_GAIN);
     _collected++;
@@ -506,16 +526,18 @@ export function initSonar({ nodes, heightFn, color = 0x44FFCC, completion = null
   _color     = color;
   _collected = 0;
   _total     = 0;
+  _completion = completion;
 
   for (const n of nodes) {
+    const key = _keyOf(n.text);
     _total++;
-    if (isSonarCollected(n.text)) { _collected++; continue; }
+    if (_isFound(key)) { _collected++; continue; }
     const { x, z } = _randomFreePos();
     const y = heightFn(x, z);
     _nodes.push({
       ..._buildNode(x, z, y),
       x, z, y,
-      text: n.text,
+      text: n.text, key,
       reward: n.reward ?? 600,
       collected: false,
       pingCooldown: 0,
@@ -525,7 +547,6 @@ export function initSonar({ nodes, heightFn, color = 0x44FFCC, completion = null
     });
   }
 
-  _completion        = completion;
   _onComplete        = onComplete;
   _completionSpawned = false;
   if (_completion) {
@@ -599,17 +620,17 @@ export function updateSonar(dt, px, pz, py = 0) {
     }
 
     for (const node of _nodes) {
-      // La cible (complétion) est toujours visible
-      if (node.collected || node.pingCooldown > 0 || node.isTarget) continue;
+      if (node.collected || node.pingCooldown > 0) continue;
       const dx   = node.x - r.px;
       const dz   = node.z - r.pz;
       const dist = Math.sqrt(dx * dx + dz * dz);
       if (Math.abs(dist - r.radius) < 2.2) {
         node.pingCooldown  = 1.8;
+        node.beamT         = BEAM_T;
+        if (node.isTarget) continue; // toujours visible : l'onde ne lui rend que son rai
         node.revealed      = true;
         node.revealTimer   = 3.0;
         node.glow.intensity = 3.5;
-        node.beamT          = BEAM_T;
         _emitPing(node.x, node.y, node.z);
       }
     }
@@ -639,6 +660,7 @@ export function updateSonar(dt, px, pz, py = 0) {
   for (const node of _nodes) {
     if (node.collected) continue;
     node.pingCooldown = Math.max(0, node.pingCooldown - dt);
+    _fadeBeam(node, dt);
 
     if (node.isTarget) {
       // Target toujours visible — animation urgente
@@ -656,14 +678,6 @@ export function updateSonar(dt, px, pz, py = 0) {
         _collect(node, node.text, node.reward, true);
       }
       continue;
-    }
-
-    if (node.beamT > 0) {
-      node.beamT = Math.max(0, node.beamT - dt);
-      const k = node.beamT / BEAM_T;
-      node.beamMat.opacity = 0.75 * k * k;
-      node.beam.scale.set(0.6 + 0.4 * k, 1, 0.6 + 0.4 * k);
-      node.beam.visible = node.beamT > 0;
     }
 
     if (!node.revealed) {
@@ -710,15 +724,16 @@ export function addSonarTextNodes(textsOrEntries, defaultReward = 300) {
     const text   = isStr ? entry : entry.text;
     const reward = isStr ? defaultReward : (entry.reward ?? defaultReward);
 
+    const key = _keyOf(text);
     _total++;
-    if (isSonarCollected(text)) { _collected++; return; }
+    if (_isFound(key)) { _collected++; return; }
 
     const { x, z } = _randomFreePos();
     const y         = _heightFn(x, z);
     const built = _buildNode(x, z, y);
 
     _nodes.push({
-      ...built, x, z, y, text, reward,
+      ...built, x, z, y, text, key, reward,
       collected: false, pingCooldown: 0, revealed: false, revealTimer: 0,
       isTarget: false,
     });
@@ -730,7 +745,8 @@ export function addSonarTextNodes(textsOrEntries, defaultReward = 300) {
 // alors ce qu'il branche sur onComplete (monde suivant, cinématiques…). Sans voix off : neuf
 // lignes d'affilée empileraient la file des monologues.
 export function hasSonar() { return _heightFn !== null; }
-export const getSonarCollected = () => _collected; // fil de la forêt : la Sphère rouge vient à mi-collecte
+export const getSonarCollected = () => _collected; // fil de la forêt (levels/forest.js)
+export const getSonarLeft = () => _total - _collected;
 export function devCompleteSonar() {
   if (!_heightFn) return;
   for (const n of [..._nodes]) if (!n.collected && !n.isCompletion) _collect(n, n.text, n.reward, false, true);

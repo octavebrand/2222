@@ -12,6 +12,7 @@ import { ANTENNA_TRANSMISSIONS, TRANSMISSION_SCENES, TRANSMISSION_UI as UI, SEAN
 import { getGauge, getGaugeMax, getTransmissionCount, canTransmit, transmit } from './idle.js';
 import { playMonologueVoice, fadeMonologueVoice } from './monologue.js';
 import { playHoverClick, playValidateClick } from './audio/sfx.js';
+import { announceReturn } from './worldMap.js';
 
 const TYPE_MS    = 26;  // mêmes vitesse / temps de lecture que monologue.js
 const STILL_SECS = 7;   // ralentissement de la spirale jusqu'à l'arrêt (flag 'still')
@@ -137,6 +138,7 @@ function _build() {
   document.getElementById('tx-send').addEventListener('click', () => {
     const n = transmit(); // 1-10, 0 si jauge pas pleine
     if (n) _playScene(n);
+    if (n === 1) announceReturn();
   });
   document.getElementById('tx-back').addEventListener('click', _close);
   _el.addEventListener('click', () => { if (_inScene) _skip(); });

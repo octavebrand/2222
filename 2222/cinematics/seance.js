@@ -279,7 +279,7 @@ export function queueSeance(rig) {
       document.body.appendChild(ui);
       // Pendant la fissure, la sonde parle sous son journal : en haut, le texte tomberait sur l'image.
       css = document.createElement('style');
-      css.textContent = 'body.seance-fissure #probe-monologue { top: auto; bottom: 7%; font-size: 17px; max-width: 760px; }';
+      css.textContent = 'body.seance-fissure #probe-monologue { top: auto; bottom: 7%; font-size: 17px; max-width: 760px; background: none; border: 0; box-shadow: none; }';
       document.head.appendChild(css);
       voiceWho = ui.firstElementChild; voice = ui.lastElementChild;
 

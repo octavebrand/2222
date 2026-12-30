@@ -26,7 +26,7 @@ import { updateOceanLook }                               from './levels/oceanLoo
 import { updateMountainsLook }                           from './levels/mountainsLook.js';
 import { updateSpaceLook }                               from './levels/spaceLook.js';
 import { updateDesertLook }                              from './levels/desertLook.js';
-import { updateSpores }                                  from './minigames/spores.js';
+import { updateSpores, resetSpores }                     from './minigames/spores.js';
 import { updateSporeRain }                               from './minigames/sporeRain.js';
 import { animateCity, animatePetals, updateRestaurantDoor } from './levels/city.js';
 import { animateDesert, updateDesertQuest }              from './levels/desert.js';
@@ -57,6 +57,7 @@ import { updateScenery } from './levels/forestScenery.js';
 import { updateForest } from './levels/forest.js';
 import { updateForestLook, finishForestLook } from './levels/forestLook.js';
 import { updateBarker } from './rabatteur.js';
+import { updateMecanoHint } from './mecano.js';
 import { cueManager }                            from './audio/CueManager.js';
 import { playHoverClick, playValidateClick, playConfirmClick } from './audio/sfx.js';
 import { animateVegetation }                     from './vegetation.js';
@@ -71,6 +72,7 @@ import { initShop, closeShop }                       from './shop.js';
 import { openTabMenu, closeTabMenu, isTabMenuOpen }  from './tabMenu.js';
 import { updateObservatory } from './observatory.js';
 import { addMaterial, MATERIALS }                    from './inventory.js';
+import { toastMaterials }                           from './materialToast.js';
 import { updateGardenFx, applyGardenAtmosphere }   from './gardenFx.js';
 import { hasSave, loadSave, applyLoad, save, deleteSave,
          setExplorationMode, isExplorationMode }       from './saveManager.js';
@@ -78,6 +80,7 @@ import { MONOLOGUES, GARDEN, TRAVEL } from './dialogues.js';
 import { tickWorldClock, resetWorldTime, setWatchActive } from './worldClock.js';
 import { startIntroVortex } from './introVortex.js';
 import { startTutorial, updateTutorial } from './tutorial.js';
+import { isScreenFree } from './screenText.js';
 import { updateRain, updateRainAtmosphere, startRain, stopRain, isRaining, setDrizzle, setStorm,
          getRainOverride, clearRainOverride } from './rain.js';
 import { isEventActive, getRainEventForLevel, getMusicRainTrack, getMountainWeather, mountainRains } from './calendar.js';
@@ -279,6 +282,7 @@ function _startNewGame() {
   openCreator({ mode: 'new', onDone: () => {
     deleteSave();
     clearAlbum();
+    resetSpores();
     resetGame();
     resetWorldTime();
     initSeenMonologues([]);
@@ -407,7 +411,7 @@ if (_devSonar) _devSonar.style.display = 'none';
 // Crédite de la data (la monnaie du shop, pas la jauge de signal : elle est plafonnée à 800 au départ).
 if (import.meta.env.DEV) _devButton('+1500 data', 52, () => addDataFlat(1500));
 // Remplit l'inventaire pour tester le menu Tab et, plus tard, le mécano (ECONOMIE.md).
-if (import.meta.env.DEV) _devButton('+ matériaux', 100, () => MATERIALS.forEach(m => addMaterial(m.id, 1 + Math.floor(Math.random() * 12))));
+if (import.meta.env.DEV) _devButton('+ matériaux', 100, () => MATERIALS.forEach(m => { const n = 1 + Math.floor(Math.random() * 12); addMaterial(m.id, n); toastMaterials({ [m.id]: n }); }));
 // Rejouer une cinématique sans nouvelle partie (import dynamique : absent du build de prod).
 if (import.meta.env.DEV) _devButton('▶ cinématiques', 76, () => import('./devCinematics.js').then(m => m.toggleDevCinematics()));
 let _devPosT = 0;
@@ -439,7 +443,7 @@ function loop(t) {
   // buffs) continue sur le vrai dt, sinon un déroulé de 3s ferait aussi
   // tourner les timers de buffs 100x plus vite.
   const timeDt = tickWorldClock(dt);
-  updateMonologue(dt);
+  updateMonologue(dt, isScreenFree);
   updateTutorial(dt);
   // Le morceau du spam de sonar passe par-dessus la musique du niveau (qui tourne en sourdine)
   updateBeat(dt, getHardcorePhase() ?? (cueManager.isBeatCalibrated() ? cueManager.getBeatPhase() : null));
@@ -532,6 +536,7 @@ function loop(t) {
   if (currentLevel === LV.OCEAN) { animateFilaments(); animateOceanFloor(now); updateSpores(dt, playerPos); updateSonar(dt, playerPos.x, playerPos.z, playerPos.y); }
   updateCreature(dt);
   updateBarker(dt, playerPos);
+  updateMecanoHint(dt, playerPos);
   if (currentLevel === LV.SPACE) { updateLevel2(dt, playerPos); updateSonar(dt, playerPos.x, playerPos.z, playerPos.y); }
   if (currentLevel === LV.MOUNTAINS) { animateBirds(dt); animateMoutons(dt, now); animateStation(dt, now); }
   if (currentLevel === LV.DESERT) { animateDesert(dt); updateDesertQuest(playerPos); updateSporeRain(dt, playerPos); updateSonar(dt, playerPos.x, playerPos.z, playerPos.y); updateDesertWind(dt); }

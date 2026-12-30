@@ -3,16 +3,16 @@
 // pour utiliser le module photo »), validée quand le joueur fait l'action. Pas persisté : un joueur
 // qui quitte en cours de tuto ne le revoit pas en "Continuer".
 import { getPlayer, isGliding, isSprinting } from './player.js';
-import { activeHeightFn, currentLevel, isLevelLoading } from './levelManager.js';
-import { upgrades, isPrologueOver, isShopOpen } from './idle.js';
+import { activeHeightFn, currentLevel } from './levelManager.js';
+import { upgrades, isPrologueOver } from './idle.js';
 import { LV } from './levelIds.js';
 import { TUTORIAL } from './dialogues.js';
 import { makeWorldHint } from './worldHint.js';
-import { isCinematicPlaying } from './cinematics/index.js';
+import { isScreenFree } from './screenText.js';
 
 // Le déplacement seulement : la stèle (« E pour lire ») et le sonar viennent avec le fil de la forêt (forest.js).
 const STEPS       = ['move', 'jump', 'multi', 'glide', 'sprint'];
-const FIRST_DELAY = 7;    // après le monologue d'arrivée, pour ne pas le chevaucher
+const FIRST_DELAY = 3.5;  // compté une fois le monologue d'arrivée effacé
 const MIN_SHOW    = 1.2;  // une consigne déjà "faite" ne doit pas juste clignoter
 const GAP         = 0.9;  // pause entre deux consignes (fondu compris)
 
@@ -53,8 +53,7 @@ export function startTutorial() {
 function _hide() { _hint?.hide(); }
 
 function _blocked() {
-  return currentLevel !== LV.FOREST || isLevelLoading() || isShopOpen || isCinematicPlaying() ||
-         document.getElementById('dialogue')?.classList.contains('visible');
+  return currentLevel !== LV.FOREST || !isScreenFree(_hint);
 }
 
 function _done(id, dt) {

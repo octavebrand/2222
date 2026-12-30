@@ -9,8 +9,7 @@
 import * as THREE from 'three';
 import { scene, rr } from '../world.js';
 import { activeHeightFn } from '../levelManager.js';
-import { showFlash } from '../idle.js';
-import { SPORE_TYPES, pickRandomSporeType, grantSpore } from './spores.js';
+import { SPORE_TYPES, pickRandomSporeType, grantSpore, toastSpore } from './spores.js';
 import { isEventActive, getEventProgress } from '../calendar.js';
 import { playSfxVariant } from '../audio/sfx.js';
 
@@ -109,7 +108,7 @@ export function updateSporeRain(dt, playerPos) {
     const withinReach = d.rest > 0 || (p.y > playerPos.y - 0.5 && p.y < playerPos.y + REACH_UP);
     if (withinReach && dx * dx + dz * dz < CATCH_R * CATCH_R) {
       grantSpore(d.typeId);
-      showFlash(SPORE_TYPES[d.typeId].name + ' ·', true);
+      toastSpore(d.typeId);
       playSfxVariant('spore', 5, 0.5, '');
       _remove(i);
     }

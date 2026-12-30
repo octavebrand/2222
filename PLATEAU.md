@@ -85,13 +85,26 @@ Pas de règle stricte là-dedans (« je n'aime pas les règles strictes ») : de
 Décidé le 27/12, après avoir joué le bloc C : rabatteur, visite, tuto et les choses à faire du premier niveau se chevauchaient, « trop d'un coup ». La forêt devient un fil, une nouveauté à la fois, chacune ouverte par la précédente :
 
 1. Arrivée : le tuto ne garde que le déplacement (bouger, sauter, planer, courir).
-2. Le sonar : regard sur la sonde (cadre « Nouveau »), puis « Début du protocole de collecte » et la consigne du sonar jusqu'au premier ping.
-3. Au 2e indice, la Sphère rouge vient à la sonde (l'interception, avancée ; loin de la jauge pleine, qui tombe vers le 4e). Si on lui a déjà parlé, elle ne vient pas.
-4. Au 6e indice, regard sur la stèle si on ne l'a pas déjà lue (elle arrivait trop tôt juste après le tuto). Lisible à tout moment avant, « E pour lire » à portée.
-5. Zone finie : l'océan s'ouvre, le Directeur arrive (absent avant), regard sur lui.
-6. Le dock n'apparaît qu'une fois l'océan visité ; le rabatteur est à l'océan.
+2. Le sonar : la consigne du sonar jusqu'au premier ping, puis « Début du protocole de collecte » (30/12 : jamais les deux textes à la fois ; le regard sur la sonde, « Toi », est retiré, il ne servait à rien).
+3. Au 2e indice, la Sphère rouge vient à la sonde, une fois l'indice lu par la voix (l'interception, avancée ; loin de la jauge pleine, qui tombe vers le 4e). Si on lui a déjà parlé, elle ne vient pas.
+4. À l'avant-dernier indice, quelques secondes après, un texte rappelle la stèle si on ne l'a pas lue (30/12 : le regard de caméra est retiré). Lisible à tout moment avant, « E pour lire » à portée. Depuis le 30/12 elle est sur les bords du niveau, hors de la vue d'arrivée : devant le point d'apparition, on y allait droit pendant le tuto.
+   Entre-temps, jauge pleine : l'antenne ; la première transmission envoyée, une bulle dit comment repartir (« Touche M pour revenir à la carte et retourner à la forêt »).
+5. Zone finie : l'océan s'ouvre ; après la voix off, la Sphère rouge revient dire où aller (la carte, touche M), puis la bulle « Océan · touche M ». Rien d'autre (30/12 : l'arrivée du Directeur tombait en plein départ).
+6. Au retour, une fois l'océan visité : le Directeur (regard sur lui) et le dock ; le rabatteur est à l'océan.
 
 La forêt est ouverte et touffue : le **regard** (`queueGlance` de `cinematics/tour.js`, un arrêt de visite montré une fois quand il devient utile) dit où le fil continue sans imposer de chemin. Un repère d'objectif (losange et distance) a été essayé puis retiré le 27/12. La visite de la forêt ne part plus d'elle-même ; elle reste dans le menu Tab. Écarté : ouvrir des allées dans la forêt (changerait la forêt par défaut, cadrage de l'arrivée compris).
+
+### L'arrivée à l'océan
+
+Décidé le 30/12, pour étaler les choses et apprendre le mécano en le faisant :
+
+1. Après la plongée et ses voix off, le mécano appelle (« Hey ! Hey ! », bulle comme celle du rabatteur, retenue au bord de l'écran) tant qu'on ne l'a pas rencontré. Une bulle qui y emmenait la sonde a été essayée puis retirée le jour même.
+2. Quand on lui parle, son écran s'ouvre sur un tuto : une carte, sa recette, l'installation du Speed module I (ou, sans data, d'où elle vient), puis le jardin.
+3. L'écran fermé, un regard sur le jardin des spores, puis « Repasse quand tu veux ! » pendant 4 s (à chaque fermeture). La visite de l'océan ne part plus d'elle-même ; elle reste dans le menu Tab.
+4. **Sa quête, le tuto de la symbiose** (30/12, `symbiose.js`) : il donne deux spores (Éther, Mousse). Une créature du jardin appelle (« Des spores ? Par ici ! ») ; sa table est guidée, une chose entourée à la fois ; la pousse mûrit en 20 s au lieu de 4 min, une bulle compte les secondes puis dit « C'est mûr ! ». Récolte faite, le mécano appelle (« Alors, cette récolte ? ») et donne six bactéries, la recette du Planeur. Objectif « Symbiose » dans la fiche de l'océan.
+5. Le rabatteur n'est là qu'au retour de la deuxième transmission.
+
+**Un texte à la fois** (30/12) : tout ce qui s'affiche de soi-même demande d'abord à `isScreenFree()` (`screenText.js`).
 
 ### Les PNJ, dans l'ordre
 
@@ -102,7 +115,7 @@ Presque tous existent : il leur manque des rôles, pas des personnages. Premier 
 | 1 | Forêt | La sonde et son Protocole | voix oui, onglet non | Le but, le sonar |
 | 2 | Forêt | La stèle | oui | Le passé, les indices |
 | 3 | Océan | Le rabatteur | oui (27/12, déplacé de la forêt) | Le plateau télé, les combats |
-| 4 | Forêt | La Sphère rouge | oui | « Tu n'es pas la première » ; **rôle à ajouter** : le voyage (M) à la fin du scan |
+| 4 | Forêt | La Sphère rouge | oui | « Tu n'es pas la première » ; le voyage (M) à la fin du scan (30/12) |
 | 5 | Forêt | Le Directeur | oui | Les courses en rail |
 | 6 | Océan | Le mécano | oui | Il répare ce que la plongée a cassé, envoie au jardin, explique matériaux et modules |
 | 7 | Montagne | Le Vieillard | oui | La mémoire des habitants, le Vicieux, la tour |
@@ -205,5 +218,5 @@ D'abord un brainstorm avec l'utilisateur : les ordres de chaque monde, comment u
 - [x] 6. Les visites guidées (27/12) : `cinematics/tour.js` sur le socle des cinématiques (`done()` ajouté pour les scripts sans durée). Au rythme du joueur (E / Rond / Entrée / clic : arrêt suivant, Échap : tout passer), un cadre en bas d'écran (nom + ligne), caméra qui cherche un angle sans feuillage devant l'arrêt. Arrêts fournis par le niveau (`tour()`) : forêt (stèle, Directeur et dock une fois arrivés, Sphère rouge, la sonde et son sonar), seulement depuis le menu Tab depuis le fil de la forêt ; océan (mécano, jardin des spores, stèle, Directeur, dock) après la plongée ; plateau (présentateur, machine à capsules, mécano une fois rencontré) après la plongée depuis le grill. Revoir : « Visite du lieu » dans l'onglet Sonde du menu Tab. Textes : `VISITE` de `dialogues/forest.js` et `ocean.js`, `PLATEAU.visite`, `VISITE_UI` de `common.js`. Les autres lieux : à faire.
 - [x] Le fil de la forêt (27/12) : voir la section du même nom. `updateForest` (forest.js) déduit l'étape de la sauvegarde (stèle lue, `cine:fil-*`, `fil:sonar`, `fil:directeur`, océan ouvert) ; rien en exploration.
 - [ ] 7. La fiche du menu Tab
-- [ ] 8. Les rôles et les quêtes des PNJ
+- [ ] 8. Les rôles et les quêtes des PNJ, dans l'ordre de l'histoire. Faits le 30/12 : la Sphère rouge de la forêt, la quête du mécano à l'océan (tuto de la symbiose).
 - [ ] 9. Le journal du Protocole et le « Précédemment… »

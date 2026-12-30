@@ -9,14 +9,15 @@ import { queueCinematic, easeInOut, phase, placeCamera } from './index.js';
 
 const ARRIVE = 1.3, HOLD = 2.4, END = 3.4;
 
-export function queueSphereIntercept(key, npc, levelIndex) {
+// talk : ce qu'elle dit une fois là, à la place de la première rencontre (la forêt, en fin de zone : forest.js).
+export function queueSphereIntercept(key, npc, levelIndex, talk = null) {
   let rest, from, stop, shot, look;
   const pos = new THREE.Vector3(), tgt = new THREE.Vector3();
 
   queueCinematic({
     key, duration: END,
     start(r) {
-      if (isSphereLoreSeen(levelIndex) || !npc?.mesh.parent) return false;
+      if ((!talk && isSphereLoreSeen(levelIndex)) || !npc?.mesh.parent) return false;
       rest = r;
       const p = getPlayer().position;
       // Devant la sonde = dans l'axe caméra → sonde : elle reste dans le cadre au retour en vue de jeu.
@@ -51,7 +52,7 @@ export function queueSphereIntercept(key, npc, levelIndex) {
       npc.mesh.scale.set(1, 1, 1);
       npc.mesh.position.copy(stop);
       npc.targetX = stop.x; npc.targetZ = stop.z; // reste là le temps de parler
-      npc.customOpen();                           // ouvre le dialogue et compte la rencontre
+      if (talk) talk(); else npc.customOpen();    // customOpen : ouvre le dialogue et compte la rencontre
     },
   });
 }

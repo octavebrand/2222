@@ -47,24 +47,32 @@ function _inject() {
   style.textContent = `
     #probe-monologue {
       position: fixed;
-      top: 28px;
+      top: 7vh;
       left: 50%;
       transform: translateX(-50%);
-      max-width: 580px;
-      width: 90%;
+      box-sizing: border-box;
+      width: max-content;
+      max-width: min(580px, 90vw);
+      padding: 10px 20px;
+      background: rgba(8, 14, 26, 0.82);
+      border: 1px solid rgba(255, 214, 120, 0.8);
+      border-radius: 10px;
+      box-shadow: 0 0 34px rgba(255, 200, 90, 0.25);
       text-align: center;
       font-family: 'Courier New', Courier, monospace;
-      font-size: 13px;
+      font-size: 14px;
+      font-weight: 700;
       letter-spacing: 0.06em;
       line-height: 1.6;
-      color: rgba(230, 230, 220, 0.95);
-      text-shadow: 0 0 10px rgba(200, 200, 180, 0.35);
+      color: #FFF3D2;
       pointer-events: none;
       z-index: 9100;
       opacity: 0;
       transition: opacity 0.5s ease;
     }
-    #probe-monologue.visible { opacity: 1; }
+    #probe-monologue.visible { opacity: 1; animation: monologue-in .45s cubic-bezier(.2,1.5,.4,1); }
+    #probe-monologue i { visibility: hidden; font-style: normal; }
+    @keyframes monologue-in { from { transform: translateX(-50%) translateY(-18px) scale(.92); } }
   `;
   document.head.appendChild(style);
   _el = document.createElement('div');
@@ -74,13 +82,17 @@ function _inject() {
 
 function _show(text) {
   _busy = true;
-  _el.textContent = '';
+  // Le reste du texte est déjà là, invisible : le cadre ne bouge pas pendant qu'il s'écrit.
+  const said = document.createElement('span'), rest = document.createElement('i');
+  rest.textContent = text;
+  _el.replaceChildren(said, rest);
   _el.classList.add('visible');
   _playVoice();
 
   let i = 0;
   _typeTimer = setInterval(() => {
-    _el.textContent += text[i++];
+    said.textContent = text.slice(0, ++i);
+    rest.textContent = text.slice(i);
     if (i >= text.length) {
       clearInterval(_typeTimer);
       _typeTimer = null;
@@ -128,15 +140,6 @@ let _ambientPool    = [];
 let _ambientTimer   = 0;
 let _ambientUsed    = [];
 
-function _isBlocked() {
-  if (document.getElementById('dialogue')?.classList.contains('visible')) return true;
-  if (document.getElementById('terminus-overlay'))                        return true;
-  if (document.getElementById('shop')?.style.display === 'block')        return true;
-  if (document.getElementById('runner-shop')?.style.display !== 'none' &&
-      document.getElementById('runner-shop'))                             return true;
-  return false;
-}
-
 function _randomInterval() {
   return 120 + Math.random() * 60; // 2 à 3 minutes
 }
@@ -153,10 +156,9 @@ export function clearAmbientPool() {
   _ambientTimer = 0;
 }
 
-export function updateMonologue(dt) {
-  if (!_ambientPool.length) return;
-  if (_busy || _queue.length) return;
-  if (_isBlocked()) return;
+// isFree : isScreenFree, passé par main.js (screenText.js importe déjà ce fichier).
+export function updateMonologue(dt, isFree) {
+  if (!_ambientPool.length || !isFree()) return;
 
   _ambientTimer -= dt;
   if (_ambientTimer > 0) return;

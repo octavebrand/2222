@@ -27,6 +27,9 @@ export const RELEVE_UI = {
 
 // ── DIVERS ────────────────────────────────────────────────────────────────────
 export const MISC = {
+  // Sous un dialogue : « suite » tant qu'il reste une réplique dans un enchaînement (npc.js)
+  dialogueNext:  '· suite ·',
+  dialogueClose: '· fermer ·',
   // Jukebox — titres des morceaux « Inédits » (jukebox.js/INEDITS), par slug
   inedits: {},
   // Dock — la borne de chaque niveau (jukebox.js) : onglets Musique et Paysage (panneau de shop.js).
@@ -191,7 +194,7 @@ export const INVENTORY = {
   tour:         'Visite du lieu',
   tourOpen:     'REVOIR',
   tryOn:        'aperçu · à fabriquer',
-  sphereGift:   list => `La Sphère rouge te glisse : ${list}`,
+  stock:        n => `${n} en stock`, // bulle d'un matériau reçu (materialToast.js) — PLACEHOLDER
   data:     n => `${n} DATA`,
   help:     '[Tab] fermer',
 };
@@ -301,6 +304,7 @@ export const TRAVEL = {
   keys:     pad => pad ? 'Croix : partir · Rond : fermer' : 'Clic : partir · M : fermer',
   unlocked: (name, pad) => `${name} · ${pad ? 'Select' : 'touche M'}`, // bulle : un monde s'ouvre
   transmit: pad => `Jauge pleine · transmettre à l'antenne · ${pad ? 'Select' : 'touche M'}`, // PLACEHOLDER — bulle à chaque jauge pleine
+  back:     pad => `${pad ? 'Select' : 'Touche M'} pour revenir à la carte et retourner à la forêt`, // bulle à l'antenne, après la première transmission
   gaugeFull: pad => `TRANSMETTRE · ${pad ? 'SELECT' : 'M'}`, // PLACEHOLDER — sous la jauge du HUD tant qu'elle est pleine
   // Fiche du lieu, à droite du globe (planche du 25/12). PLACEHOLDER — listes rédigées d'après le code des niveaux.
   onPlanet: 'Sur la planète',
@@ -317,7 +321,7 @@ export const TRAVEL = {
     forest:    { goals: [['sonar', 'Sonar', 'sonar'], ['course', 'Circuit Forêt', 'course']],
                  chars: [['deesse', 'La Déesse'], ['sphere', 'La Sphère rouge'], ['directeur', 'Le Directeur'], ['creature', 'Une créature']],
                  mats: ['carbone'] },
-    ocean:     { goals: [['sonar', 'Sonar', 'sonar'], ['course', 'Circuit Océan', 'course']],
+    ocean:     { goals: [['sonar', 'Sonar', 'sonar'], ['spores', 'Symbiose', 'symbiose'], ['course', 'Circuit Océan', 'course']],
                  chars: [['creatureMarine', 'Un grand fada'], ['essaim', 'L\'essaim'], ['rabatteur', 'Un droïde du plateau télé'],
                          ['sphere', 'La Sphère rouge'], ['directeur', 'Le Directeur'], ['creature', 'Une créature']],
                  mats: ['macrospore', 'bacterie', 'bacterieComplexe', 'megabacterie', 'carbone'] },
@@ -391,8 +395,28 @@ export const MECANO = {
   data:      n => `${n} DATA`,
   help:      '[Entrée] installer · [E] fermer',
   done:      name => `${name} installé`,
+  // Bulles au-dessus de lui : tant qu'on ne l'a pas rencontré, puis 4 s quand on ferme son écran.
+  call:      'Hey ! Hey !',
+  bye:       'Repasse quand tu veux !',
   // Première rencontre : il remonte le Jump module I et donne quelques spores.
   hello:     'Te voilà ! La plongée t\'a coûté tes modules, hein ? Tiens, je te remonte des sauts, et voilà de quoi commencer.',
+  // PLACEHOLDER — tuto de la première rencontre, après `hello` : une ligne par étape, ce dont elle parle est entouré.
+  tuto: {
+    cards:   'Chaque carte est un module. Prends celui-là : la propulsion, tu l\'as laissée dans la chute aussi.',
+    recipe:  'Voilà sa recette : des matériaux, et un peu de data pour l\'installation. En rouge, ce qui te manque.',
+    install: 'Tu as tout ce qu\'il faut. Vas-y, installe.',
+    poor:    'Il te manque de la data. Elle vient du signal que tu transmets à l\'antenne : fais le plein, et reviens me voir.',
+    end:     'C\'est tout ! Les matériaux, eux, ça pousse au jardin des spores. Tiens, en voilà deux : va me les planter là-bas.',
+    next:    'SUIVANT',
+    help:    '[E] suite · [Échap] passer',
+  },
+  // PLACEHOLDER — sa quête à l'océan, le tuto de la symbiose (symbiose.js) : planter deux spores, récolter, revenir.
+  quest: {
+    give: 'Dis, tu as déjà essayé la symbiose ? Tiens, deux spores : va me les planter au jardin.', // s'il connaît déjà la sonde
+    wait: 'Alors, ces spores ? Le jardin est juste là, les créatures attendent.',
+    call: 'Alors, cette récolte ?',
+    back: 'Et voilà, tu sais faire pousser des matériaux ! Prends ces bactéries : c\'est la recette de ton planeur.',
+  },
   lines: [
     'Qu\'est-ce que je te monte aujourd\'hui ?',
     'Apporte-moi des matériaux, je fais le reste.',

@@ -3,6 +3,7 @@ import { scene, camera, terrainMesh_, setWireframe, currentAtmosphere } from '..
 import { getPlayer } from '../../player.js';
 import { upgrades, addDataFlat } from '../../idle.js';
 import { addMaterial } from '../../inventory.js';
+import { toastMaterials } from '../../materialToast.js';
 import { triggerMonologue } from '../../monologue.js';
 import { MONOLOGUES } from '../../dialogues.js';
 import { setDayTime, lockDayTime, unlockDayTime, CYCLE } from '../../sky.js';
@@ -615,7 +616,7 @@ function _endRace(abandon = false) {
   addDataFlat(gain);
   // Carbone pour le mécano (ECONOMIE.md, phase 4) : 6 au par, 12 au plafond de performance.
   const carbone = Math.round(perf * CARBONE_PER_PAR);
-  if (carbone > 0) addMaterial('carbone', carbone);
+  if (carbone > 0) { addMaterial('carbone', carbone); toastMaterials({ carbone }); }
   triggerMonologue(MONOLOGUES.runner_perf);
 
   if (_sporeMode) {

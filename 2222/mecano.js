@@ -14,11 +14,18 @@ import { MATERIALS, getMaterial, giveGift, hasMaterials, spendMaterials, materia
 import { addBoxCollider, removeCollider } from './collision.js';
 import { buildMecanoStand } from './mecanoMesh.js';
 import { dayTime, CYCLE } from './sky.js';
+import { LV } from './levelIds.js';
 import { isIslandShooterActive } from './minigames/islandShooter/index.js';
 import { MECANO as T, INVENTORY as I, MISC, LOOKS as L } from './dialogues.js';
 import { LOOKS as LOOK_LIST, LOOK_KINDS } from './cosmetics.js';
 import { startIntroVortex } from './introVortex.js';
 import { isLite } from './quality.js';
+import { isExplorationMode } from './saveManager.js';
+import { toastMaterials } from './materialToast.js';
+import { makeWorldHint } from './worldHint.js';
+import { isScreenFree } from './screenText.js';
+import { questStage, setQuestStage, QUEST_SPORES, QUEST_REWARD } from './symbiose.js';
+import { grantSpore, toastSpore, hasHarvested } from './minigames/spores.js';
 import { setWatchActive } from './worldClock.js';
 import { isUmbrellaEligible, RAIN_STOPPED } from './calendar.js';
 import { isRaining, toggleRainOverride } from './rain.js';
@@ -126,6 +133,23 @@ export function usesOf(matId) {
 const VIOLET = [0x8A, 0x4F, 0xE0].map(c => c / 255);
 const TABS = Object.keys(T.tabs);
 let _el = null, _stopVortex = null, _tab = 'modules', _sel = 'jump', _say = '', _lastHover = null;
+// Tuto de la première rencontre (30/12) : une chose à la fois, montrée sur l'écran. E, Entrée ou un clic sur ce qui est
+// entouré (.gs-go) fait l'étape ; Échap ou Tab ferme tout. [texte de T.tuto, ce qui est entouré, action].
+// Le Speed module : la recette tient dans le cadeau d'accueil, la data vient de la transmission de la forêt.
+const _button = '[data-act="tuto"]';
+const _tutoSteps = () => [
+  ['hello',  _button, () => toastMaterials(START_GIFT)], // après son bonjour, pas pendant
+  ['cards',  '[data-mod="speed"]', () => { _sel = 'speed'; }],
+  ['recipe', _button],
+  ...(_can('speed') ? [['install', '[data-act="install"]', () => { if (_install('speed')) playConfirmClick(); }]] : [['poor', _button]]),
+  ['end',    _button],
+];
+let _tuto = null; // { steps, i }
+function _tutoNext() {
+  _tuto.steps[_tuto.i][2]?.();
+  if (++_tuto.i >= _tuto.steps.length) { closeMecano(); return; }
+  _render();
+}
 
 function _injectStyle() {
   const s = document.createElement('style');
@@ -137,6 +161,10 @@ function _injectStyle() {
     #mecano-screen .gs { position: relative; max-width: 980px; margin: 0 auto; padding: 96px 24px 36px; display: flex; flex-direction: column; gap: 20px; }
     #mecano-screen .gs-title { text-align: center; letter-spacing: .4em; font-size: 14px; text-transform: uppercase; }
     #mecano-screen .gs-say { text-align: center; font-size: 10px; line-height: 2; color: rgba(255,240,200,.75); min-height: 20px; }
+    #mecano-screen .gs-tuto { align-self: center; max-width: 720px; text-align: center; font-size: 12px; line-height: 2; color: rgba(255,240,200,.95); display: flex; flex-direction: column; align-items: center; gap: 12px; }
+    #mecano-screen .gs-dim { opacity: .35; }
+    #mecano-screen .gs-go { outline: 2px solid #5FF2E0 !important; animation: gs-go 1.2s ease-in-out infinite; }
+    @keyframes gs-go { 50% { box-shadow: 0 0 22px rgba(95,242,224,.65); } }
     #mecano-screen .gs-tabs { display: flex; justify-content: center; gap: 32px; flex-wrap: wrap; }
     #mecano-screen .gs-tab { --c: 255,240,200; background: none; border: 0; border-bottom: 2px solid transparent; padding: 0 0 10px; font: inherit; font-size: 13px; letter-spacing: .15em; text-transform: uppercase; color: rgba(var(--c),.45); cursor: pointer; }
     #mecano-screen .gs-tab[data-tab="modules"] { --c: 127,200,255; }
@@ -206,15 +234,22 @@ function _render() {
   if (!ids.includes(_sel)) _sel = ids[0];
   _el.querySelector('.gs').innerHTML = `
     <div class="gs-title">${T.title}</div>
-    <div class="gs-say">${_say}</div>
+    ${_tuto ? `<div class="gs-tuto"><span>${_tutoText()}</span>${_tuto.steps[_tuto.i][1] === _button ? `<button class="gs-btn" data-act="tuto">${T.tuto.next}</button>` : ''}</div>`
+            : `<div class="gs-say">${_say}</div>`}
     <div class="gs-tabs">${TABS.map(k => `<button class="gs-tab${k === _tab ? ' active' : ''}" data-tab="${k}">${T.tabs[k]}</button>`).join('')}</div>
     <div class="gs-body">
       <div class="gs-list">${ids.map(id => `<button class="gs-card ${_state(id)}${id === _sel ? ' sel' : ''}" data-mod="${id}">
         <span class="gs-name">${_name(id)}</span><span class="gs-sub">${_sub(id)}</span></button>`).join('')}</div>
       <div class="gs-detail">${_detail(_sel)}</div>
     </div>
-    <div class="gs-foot"><span>${T.data(_fmt(getData()))}</span><span>${T.help}</span></div>`;
+    <div class="gs-foot"><span>${T.data(_fmt(getData()))}</span><span>${_tuto ? T.tuto.help : T.help}</span></div>`;
+  if (!_tuto) return;
+  const [id, target] = _tuto.steps[_tuto.i], dim = { hello: ['.gs-tabs', '.gs-body'], cards: ['.gs-tabs', '.gs-detail'], end: ['.gs-tabs', '.gs-body'] }[id] ?? ['.gs-tabs', '.gs-list'];
+  for (const s of dim) _el.querySelector(s).classList.add('gs-dim');
+  if (id === 'cards') _el.querySelector('.gs-card.sel').classList.remove('sel'); // une seule carte entourée
+  _el.querySelector(target).classList.add('gs-go');
 }
+const _tutoText = () => { const id = _tuto.steps[_tuto.i][0]; return id === 'hello' ? T.hello : T.tuto[id]; };
 
 function _act(a) {
   const id = _sel;
@@ -228,7 +263,9 @@ function _act(a) {
 function _onKey(e) {
   if (!isMecanoOpen()) return;
   const k = e.code;
-  if ((k === 'KeyE' && !e.repeat) || k === 'Tab' || k === 'Escape') closeMecano();
+  if (_tuto && (k === 'KeyE' || k === 'Enter')) { if (!e.repeat) _tutoNext(); }
+  else if (_tuto && k !== 'Tab' && k !== 'Escape') return;
+  else if ((k === 'KeyE' && !e.repeat) || k === 'Tab' || k === 'Escape') closeMecano();
   else if (k === 'Enter' && !e.repeat) _act('install');
   else if (k === 'ArrowLeft' || k === 'ArrowRight') {
     _tab = TABS[(TABS.indexOf(_tab) + (k === 'ArrowLeft' ? -1 : 1) + TABS.length) % TABS.length];
@@ -245,6 +282,7 @@ function _build() {
   _el.innerHTML = '<div class="gs"></div>';
   document.body.appendChild(_el);
   _el.addEventListener('click', e => {
+    if (_tuto) { if (e.target.closest('.gs-go')) { playValidateClick(); _tutoNext(); } return; }
     const tab = e.target.closest('[data-tab]'), card = e.target.closest('[data-mod]'), act = e.target.closest('[data-act]');
     if (tab) { _tab = tab.dataset.tab; playValidateClick(); }
     else if (card) { _sel = card.dataset.mod; playValidateClick(); }
@@ -271,7 +309,8 @@ function _openMecano() {
     if (!moduleLevel('jump')) MODULES.jump.set(1);
     giveGift(START_GIFT);
     _say = T.hello;
-  } else _say = T.lines[Math.floor(Math.random() * T.lines.length)];
+    if (!isExplorationMode()) { _tab = 'modules'; _sel = 'jump'; _tuto = { steps: _tutoSteps(), i: 0 }; }
+  } else _say = _questSay() ?? T.lines[Math.floor(Math.random() * T.lines.length)];
   _render();
   _el.style.display = 'block';
   setShopOpen(true);
@@ -286,11 +325,56 @@ function _openMecano() {
   }
 }
 
+function _giveQuest() {
+  setQuestStage('plant');
+  for (const id of QUEST_SPORES) { grantSpore(id); toastSpore(id); }
+}
+function _questSay() {
+  if (isExplorationMode()) return null;
+  const stage = questStage();
+  if (stage === 'back') {
+    giveGift(QUEST_REWARD);
+    setQuestStage('done'); // sauvegarde : après le don
+    toastMaterials(QUEST_REWARD);
+    _tab = 'modules'; _sel = 'glide';
+    return T.quest.back;
+  }
+  if (stage === 'plant' || stage === 'grow') return T.quest.wait;
+  // Partie commencée avant la quête : proposée à qui n'a encore rien récolté.
+  if (!stage && currentLevel === LV.OCEAN && !hasHarvested()) { _giveQuest(); return T.quest.give; }
+  return null;
+}
+
 export function closeMecano() {
+  if (_tuto) { if (currentLevel === LV.OCEAN && !questStage()) _giveQuest(); _stand?.npc.afterTuto?.(); }
+  _tuto = null;
+  _byeT = BYE;
   _el.style.display = 'none';
   setShopOpen(false);
   _stopVortex?.();
   _stopVortex = null;
+}
+
+// ── BULLE ─────────────────────────────────────────────────────────────────────
+// Au-dessus du stand : il appelle tant qu'on ne l'a pas rencontré (de loin, il est la première chose à faire à l'océan) et
+// quand on a récolté pour lui (symbiose.js),
+// puis salue quand on ferme son écran, une fois la caméra rendue au joueur.
+const CALL_DIST = 45, BYE = 4;
+let _stand = null; // { npc, hint }
+let _byeT = 0;
+export const isMecanoGreeting = () => _byeT > 0;
+const _hintPos = new THREE.Vector3();
+// main.js, chaque image.
+export function updateMecanoHint(dt, p) {
+  if (!_stand) return;
+  const { npc, hint } = _stand, m = npc.mesh.position;
+  const free = !isIslandShooterActive() && isScreenFree();
+  if (free && _byeT > 0) { _byeT -= dt; hint.setText(T.bye); hint.show(); }
+  else if (free && (!hasMetMecano() || questStage() === 'back') && Math.hypot(p.x - m.x, p.z - m.z) < CALL_DIST) {
+    hint.setText(hasMetMecano() ? T.quest.call : T.call);
+    hint.show();
+  }
+  else hint.hide();
 }
 
 // ── STAND ─────────────────────────────────────────────────────────────────────
@@ -359,10 +443,14 @@ export function makeMecano(opts = {}) {
     customOpen: () => { if (!isIslandShooterActive()) _openMecano(); },
   };
   npcs.push(npc);
+  _byeT = 0;
+  _stand = { npc, hint: makeWorldHint(() => _hintPos.set(g.position.x, g.position.y + 3.4, g.position.z), { edge: true }) };
 
   return {
     npc,
     dispose() {
+      _stand?.hint.dispose();
+      _stand = null;
       g.traverse(o => {
         if (!o.isMesh && !o.isSprite) return;
         if (o.isMesh) o.geometry?.dispose();
