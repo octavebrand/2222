@@ -214,8 +214,10 @@ export async function loadLevel(index) {
     if (upgrades.wireframe === 2) setWireframe(true);
 
     const player = getPlayer();
-    player.position.set(sp.x, activeHeightFn(sp.x, sp.z), sp.z);
-    snapCamera(currentModule.spawnFacing ?? 0);
+    // `arrival()` : entrée exceptionnelle (retour du restaurant en ville). À part de `sp`, qui place aussi la créature.
+    const at = currentModule.arrival?.() ?? { x: sp.x, z: sp.z, yaw: currentModule.spawnFacing ?? 0 };
+    player.position.set(at.x, activeHeightFn(at.x, at.z), at.z);
+    snapCamera(at.yaw);
 
     audioManager.stop();
     await playLevelMusic(index);

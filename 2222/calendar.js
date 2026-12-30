@@ -28,7 +28,7 @@ function _phase() { return (dayTime % CYCLE) / CYCLE; }
 // événement n'en a besoin pour l'instant.
 // Jours pluvieux partagés entre weatherRain et weatherRainDusk : les deux
 // tombent le même jour partout, seule la fenêtre dans la journée diffère
-// selon que le niveau a un soleil mobile ou figé (voir weatherRainDusk).
+// selon que le niveau a un cycle de jour ou non (voir weatherRainDusk).
 const RAIN_DAYS = { everyDays: 4, offset: 2 };
 
 const EVENTS = {
@@ -52,21 +52,16 @@ const EVENTS = {
   // (l'horloge du monde n'est pas calée sur le soleil visible) l'arrêtait à mi-pousse ou la lançait pour quelques secondes.
   desertRain: { everyDays: 3, offset: 1, from: 0.44, to: 0.64, whole: true },
 
-  // Même pluie, pour city (ville) — dont le ciel est figé en permanence au
-  // crépuscule (lockDayTime(DUSK_TIME) dans son load(), DUSK_TIME = 0.71×CYCLE,
-  // jamais libéré tant qu'on y est). Une fenêtre normale ne matcherait jamais :
-  // celle-ci n'a besoin que d'englober 0.71, sa largeur n'a pas de sens ici —
-  // la phase ne bouge pas pendant la visite, seul `getWorldDay()` continue
-  // d'avancer, donc la pluie dure jusqu'au bout du jour pluvieux, pas d'une
-  // fenêtre à l'autre.
-  weatherRainDusk: { ...RAIN_DAYS, from: 0.69, to: 0.73 },
+  // Même pluie, pour la ville : il n'y fait jamais jour (levels/cityLook.js tient sa propre horloge et fixe l'heure de sky.js
+  // entre 0,71 et 0,9). La fenêtre couvre tout : il y pleut du début à la fin du jour pluvieux.
+  weatherRainDusk: { ...RAIN_DAYS, from: 0.69, to: 0.92 },
 };
 
 // Niveaux où rain.js peut être piloté par le calendrier — Montagne
 // n'en fait partie : sa pluie est permanente, gérée dans son propre
 // load()/unload(), sans lien avec le calendrier ni avec le parapluie magique.
 const WEATHER_LEVELS      = new Set([LV.ISLAND]); // soleil mobile — forest suit sa musique, cf getMusicRainTrack
-const WEATHER_DUSK_LEVELS = new Set([LV.CITY]); // soleil figé, cf weatherRainDusk
+const WEATHER_DUSK_LEVELS = new Set([LV.CITY]); // jamais de jour, cf weatherRainDusk
 
 // Quel événement pluie s'applique à ce niveau, ou null si aucun. Point d'entrée
 // unique pour main.js (déclenchement) ET shop.js (le parapluie ne fait rien

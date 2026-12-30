@@ -1,13 +1,14 @@
 import * as THREE from 'three';
 import { scene, renderer, rr, rp, mat, enableShadows, occupiedPositions, terrainMesh_ } from '../world.js';
 import { npcs, openDialogueRaw, closeDialogue, scheduleAutoClose } from '../npc.js';
-import { makePortal } from '../objects.js';
 import { triggerMonologue, clearAmbientPool } from '../monologue.js';
 import { sun, ambLight, hemiLight, sunDisc, sunHalo, clouds, skyMat } from '../sky.js';
 import { setJumpBlocked, setOnJumpBlocked, getPlayer } from '../player.js';
-import { enterGtaView } from './city.js';
+import { enterGtaView, leaveRestaurant } from './city.js';
 import { DIALOGUES, MONOLOGUES, MISC } from '../dialogues.js';
 import { LV } from '../levelIds.js';
+import { addBoxCollider } from '../collision.js';
+import { playSfxOr, playGrumble } from '../audio/sfx.js';
 
 // LV.RESTAURANT = ce fichier. LV.CITY = city.js (ville, point d'entrée — porte
 // posée là-bas, et destination de l'Hôte : pas un niveau séparé, juste city
@@ -35,7 +36,11 @@ export const atmosphere = {
 
 // Salle carrée, réduite de moitié — plus dense, rien n'a été retiré.
 const HALF = 21;
-export const bound       = HALF;
+const DOOR_X = HALF - 0.1, DOOR_Z = 5.5; // la porte, mur est, entre deux lampadaires
+const DOOR_W = 1.7, DOOR_H = 4.05;       // demi-largeur et hauteur du passage
+export const spawnPoint  = { x: 13, z: DOOR_Z }; // on vient d'entrer, dos à la porte
+export const spawnFacing = Math.PI / 2;
+export const bound       = HALF + 5;     // jusque dans la rue : les murs sont des colliders
 export const boundCenter = { x: 0, z: 0 };
 export const boundShape  = 'square';
 
@@ -47,6 +52,7 @@ let _chefNPC        = null;
 let _chef2NPC       = null;
 let _hostNPC        = null;
 let _exitDoor       = null;
+let _exitPanels     = null;
 let _counterGlow    = null;
 let _origTerrainMat = null;
 let _waveTime       = null; // { value: number } — objet uniform partagé par les 4 murs
@@ -83,7 +89,7 @@ function _kanjiCanvas(char, hexCol) {
 
 // ── DÉCOR ─────────────────────────────────────────────────────────────────────
 function buildFloor() {
-  const size = HALF * 2 + 4;
+  const size = HALF * 2 + 20; // la caméra passe derrière les murs
   const geo  = new THREE.PlaneGeometry(size, size);
   geo.rotateX(-Math.PI / 2);
   const m = new THREE.Mesh(geo, new THREE.MeshPhongMaterial({ color: 0x3E3670, shininess: 16 }));
@@ -269,8 +275,10 @@ const LAMP_POSITIONS = [
 // mur à l'autre au lieu de montrer 4 fois le même écran isolé.
 const _WAVE_VERT = `
   varying vec2 vUv;
+  varying vec3 vW;
   void main() {
     vUv = uv;
+    vW = (modelMatrix * vec4(position, 1.0)).xyz;
     gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
   }
 `;
@@ -278,7 +286,9 @@ const _WAVE_FRAG = `
   varying vec2 vUv;
   uniform float uTime;
   uniform float uOffset;
+  varying vec3 vW;
   void main() {
+    if (vW.x > ${(HALF - 1).toFixed(1)} && abs(vW.z - ${DOOR_Z.toFixed(2)}) < ${DOOR_W.toFixed(2)} && vW.y < ${DOOR_H.toFixed(2)}) discard; // le passage de la porte
     float u = vUv.x + uOffset;
     float v = vUv.y;
     vec3 col = vec3(0.02, 0.012, 0.05);
@@ -306,10 +316,10 @@ const _WAVE_FRAG = `
   }
 `;
 
-function _makeWaveMaterial(offset) {
+function _makeWaveMaterial(offset, side) {
   return new THREE.ShaderMaterial({
     uniforms: { uTime: _waveTime, uOffset: { value: offset } },
-    side: THREE.DoubleSide,
+    side, // seulement vers la salle : une caméra passée derrière un mur voit toujours la sonde
     vertexShader: _WAVE_VERT,
     fragmentShader: _WAVE_FRAG,
   });
@@ -323,13 +333,13 @@ function buildWaveWalls() {
   const span    = HALF * 2 + 1;
 
   const walls = [
-    { x: 0, z: -HALF, rotY: 0 },
-    { x: 0, z:  HALF, rotY: 0 },
-    { x: -HALF, z: 0, rotY: Math.PI / 2 },
-    { x:  HALF, z: 0, rotY: Math.PI / 2 },
+    { x: 0, z: -HALF, rotY: 0, side: THREE.FrontSide },
+    { x: 0, z:  HALF, rotY: 0, side: THREE.BackSide },
+    { x: -HALF, z: 0, rotY: Math.PI / 2, side: THREE.FrontSide },
+    { x:  HALF, z: 0, rotY: Math.PI / 2, side: THREE.BackSide },
   ];
-  walls.forEach(({ x, z, rotY }, i) => {
-    const wall = new THREE.Mesh(new THREE.PlaneGeometry(span, wallH), _makeWaveMaterial(i));
+  walls.forEach(({ x, z, rotY, side }, i) => {
+    const wall = new THREE.Mesh(new THREE.PlaneGeometry(span, wallH), _makeWaveMaterial(i, side));
     wall.position.set(x, wallH * 0.5, z);
     wall.rotation.y = rotY;
     scene.add(wall);
@@ -436,7 +446,8 @@ function makeChef(x, z, rotY, name) {
 // (pickTarget/update, cf minigames/race.js) : ronde normale entre les tables
 // réellement placées (_tableSpots, rempli par scatterTables) ; quand
 // triggerWaiterScold() est appelé (saut bloqué, cf player.js/setOnJumpBlocked),
-// la cible devient le joueur jusqu'au cri, puis reprise de la ronde.
+// il crie tout de suite, vire au rouge et accourt, reste planté devant le
+// joueur, puis reprend sa ronde.
 const WAITER_SHOUT = MISC.waiterShout;
 
 const waiterModule = {
@@ -449,38 +460,42 @@ const waiterModule = {
     npc.nextDirChange = rr(4, 9);
   },
   update(npc, dt, playerPos) {
+    // Le marcheur générique (npc.js) flotte à 0,8 u et tourne sur lui-même, comme la Sphère rouge.
+    npc.mesh.position.y = 0;
+    npc.mesh.rotation.y = Math.atan2(npc.targetX - npc.mesh.position.x, npc.targetZ - npc.mesh.position.z);
+    npc.anger += ((npc.scolding ? 1 : 0) - npc.anger) * Math.min(1, dt * (npc.scolding ? 12 : 1.5));
+    for (const k of npc.skin) {
+      k.m.color.lerpColors(k.color, k.glow ? ANGRY_GLOW : ANGRY, npc.anger);
+      k.m.emissive?.setScalar(0).lerp(ANGRY, npc.anger * 0.45);
+    }
     if (!npc.scolding) return;
     npc.targetX = playerPos.x;
     npc.targetZ = playerPos.z;
-    if (!npc.hasShouted) {
-      const dx = playerPos.x - npc.mesh.position.x;
-      const dz = playerPos.z - npc.mesh.position.z;
-      if (Math.sqrt(dx * dx + dz * dz) < 2.2) {
-        npc.hasShouted    = true;
-        npc.scoldCooldown = 2.2;
-        openDialogueRaw('Serveur', `
-          <div style="font:700 20px/1.4 'Helvetica Neue',sans-serif;color:rgba(255,90,90,.95);letter-spacing:.03em;text-align:center;text-transform:uppercase;">
-            ${WAITER_SHOUT}
-          </div>
-        `, null);
-        scheduleAutoClose(2200);
-      }
-    } else {
-      npc.scoldCooldown -= dt;
-      if (npc.scoldCooldown <= 0) {
-        npc.scolding   = false;
-        npc.hasShouted = false;
-        this.pickTarget(npc);
-      }
+    const p = npc.mesh.position, dx = playerPos.x - p.x, dz = playerPos.z - p.z, d = Math.hypot(dx, dz);
+    if (d > 1.9) { const k = Math.min(d - 1.8, 7.5 * dt) / d; p.x += dx * k; p.z += dz * k; }
+    else npc.scoldCooldown -= dt;
+    if (npc.scoldCooldown <= 0) {
+      npc.scolding = npc.paused = false;
+      this.pickTarget(npc);
     }
   },
 };
 
+const ANGRY = new THREE.Color(0xD01818), ANGRY_GLOW = new THREE.Color(0xFFE070);
+let _lastShout = 0;
+
+// À chaque saut. `paused` : npc.js ne le promène plus, update() ci-dessus le fait courir.
 function triggerWaiterScold() {
-  if (!_waiterNPC || _waiterNPC.scolding) return;
-  _waiterNPC.scolding   = true;
-  _waiterNPC.hasShouted = false;
-  _waiterNPC.speed      = 7.5;
+  if (!_waiterNPC) return;
+  _waiterNPC.scolding = _waiterNPC.paused = true;
+  _waiterNPC.scoldCooldown = 2.2;
+  openDialogueRaw('Serveur', `
+    <div style="font:700 20px/1.4 'Helvetica Neue',sans-serif;color:rgba(255,90,90,.95);letter-spacing:.03em;text-align:center;text-transform:uppercase;">
+      ${WAITER_SHOUT}
+    </div>
+  `, null);
+  scheduleAutoClose(2200);
+  if (performance.now() - _lastShout > 1200) { _lastShout = performance.now(); playSfxOr('serveur-grogne', playGrumble, 0.8); }
 }
 
 function makeWaiter(x, z) {
@@ -499,7 +514,8 @@ function makeWaiter(x, z) {
     lines: DIALOGUES.lr_serveur,
     lineIndex: 0, type: 'wanderer', visible: true, hitR: 0.5, gameModule: waiterModule,
     targetX: x, targetZ: z, speed: rr(1.2, 2.0), nextDirChange: rr(2, 4),
-    scolding: false, hasShouted: false, scoldCooldown: 0,
+    scolding: false, scoldCooldown: 0, anger: 0,
+    skin: g.children.map(o => ({ m: o.material, color: o.material.color.clone(), glow: !o.material.emissive })),
     raceState: null, pacteState: null,
   };
   npcs.push(npc);
@@ -540,13 +556,59 @@ function makeHost(x, z) {
   return npc;
 }
 
-function makeExitDoor(x, z) {
-  const { group } = makePortal(x, z, 0xFF8833, heightFn);
+// La porte de la façade (cityLook.js) vue de l'intérieur : bois, papier ambre, rideau rouge. Les deux battants coulissent à
+// l'approche et on la traverse : un bout de rue de nuit derrière, le temps du fondu.
+
+// La rue derrière la porte : [x, y, z, largeur, hauteur, profondeur, couleur]. Sous 6,8 u, pour ne pas dépasser des murs.
+function _street() {
+  const L = [[0, -0.015, -4, 16, 0.06, 8, 0x1C1440], [0, 3.4, -8, 26, 6.8, 0.1, 0x3A1C78]];
+  for (let i = 0; i < 5; i++) L.push([-3.2 + i * 1.6, 0.025, -3.6, 0.8, 0.02, 2.6, 0x6A62A0]);
+  for (const s of [-1, 1]) L.push([s * 5.4, 3.4, -4, 4, 6.8, 7.6, 0x0E0828]);
+  [[-7.5, 6.6], [-5.2, 5.2], [-3.1, 6.7], [-1.1, 4.4], [0.9, 6], [3, 4.9], [5.1, 6.6], [7.4, 5.8]].forEach(([x, h], i) => {
+    L.push([x, h / 2, -7.6 + (i % 2) * 0.5, 1.9, h, 0.3, i % 2 ? 0x150C36 : 0x22124E]);
+    for (let y = 0.9; y < h - 0.5; y += 0.8) for (const u of [-0.55, 0, 0.55])
+      if ((i * 7 + Math.round(y * 5) + Math.round(u * 9)) % 3 === 0) L.push([x + u, y, -7.4 + (i % 2) * 0.5, 0.3, 0.38, 0.06, i % 3 ? 0xFFB858 : 0x7FD8E8]);
+  });
+  for (const [x, y, h, c] of [[-2.3, 3.4, 2.4, 0x2AE0C0], [2.1, 2.6, 1.8, 0xFF3A90]]) L.push([x, y, -6.7, 0.5, h, 0.1, c]);
+  const o = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ fog: false }), L.length), m = new THREE.Matrix4(), c = new THREE.Color();
+  L.forEach(([x, y, z, w, h, d, k], i) => { o.setMatrixAt(i, m.makeScale(w, h, d).setPosition(x, y, z)); o.setColorAt(i, c.setHex(k)); });
+  o.frustumCulled = false;
+  return o;
+}
+
+function leave() { leaveRestaurant(); window._loadLevel(LV.CITY); }
+
+function makeExitDoor() {
+  const g = new THREE.Group(), wood = mat(0x5A3228), paper = new THREE.MeshBasicMaterial({ color: ACCENT_COL }), red = new THREE.MeshBasicMaterial({ color: 0x9A2438 });
+  const box = (parent, x, y, z, w, h, d, m) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(x, y, z); parent.add(b); };
+  for (const s of [-1, 1]) box(g, s * 1.85, 2.05, 0, 0.3, 4.1, 0.4, wood);
+  box(g, 0, 4.2, 0, 4.6, 0.3, 0.5, wood);
+  for (let i = 0; i < 4; i++) box(g, (i - 1.5) * 0.82, 3.45, 0.26, 0.76, 1.1, 0.04, red);
+  const panels = [-1, 1].map(s => {
+    const q = new THREE.Group();
+    box(q, 0, 1.95, 0, 1.6, 3.7, 0.05, paper);
+    for (const x of [-0.76, 0, 0.76]) box(q, x, 1.95, 0.04, 0.08, 3.7, 0.06, wood);
+    for (const y of [0.15, 1.4, 2.6]) box(q, 0, y, 0.04, 1.6, 0.08, 0.06, wood);
+    q.position.set(s * 0.82, 0, 0.08);
+    g.add(q);
+    return q;
+  });
+  g.add(_street());
+  g.position.set(DOOR_X, 0, DOOR_Z);
+  g.rotation.y = -Math.PI / 2;
+  scene.add(g);
+  _exitPanels = { panels, open: 0 };
+  track(g);
+
+  // Repère à part : un PNJ immobile tourne vers la sonde.
+  const anchor = new THREE.Object3D();
+  anchor.position.set(DOOR_X - 1, 0, DOOR_Z);
+  scene.add(anchor);
   const npc = {
-    mesh: group, name: 'Sortie',
+    mesh: anchor, name: 'Sortie',
     lines: [], lineIndex: 0, type: 'immobile', visible: true, gameModule: null,
     raceState: null, pacteState: null,
-    customOpen: () => { window._loadLevel(LV.CITY); },
+    customOpen: leave,
   };
   npcs.push(npc);
   return npc;
@@ -597,7 +659,9 @@ export function load(_scene) {
   _chefNPC   = makeChef(0, 15.5, 0, 'Chef Sushi');
   _chef2NPC  = makeChef(-15.5, 0, -Math.PI / 2, 'Chef Sushi');
   _hostNPC   = makeHost(15, -7);
-  _exitDoor  = makeExitDoor(18, 0);
+  _exitDoor  = makeExitDoor();
+  for (const [x, z, w, d] of [[0, -HALF - 3, HALF + 6, 3], [0, HALF + 3, HALF + 6, 3], [-HALF - 3, 0, 3, HALF + 6]]) addBoxCollider(x, z, w, d);
+  for (const [a, b] of [[-HALF, DOOR_Z - DOOR_W], [DOOR_Z + DOOR_W, HALF]]) addBoxCollider(HALF + 3, (a + b) / 2, 3, (b - a) / 2);
 
   // Réservé avant la dispersion des tables — bars, PNJ fixes et lampadaires.
   const reservedZones = [
@@ -605,7 +669,8 @@ export function load(_scene) {
     { x: 0, z: 17, r: 9 },
     { x: -17, z: 0, r: 9 },
     { x: 15, z: -7, r: 4 },
-    { x: 18, z: 0, r: 4 },
+    { x: 18, z: DOOR_Z, r: 4 },
+    { x: spawnPoint.x, z: spawnPoint.z, r: 3 },
     ...LAMP_POSITIONS.map(l => ({ x: l.x, z: l.z, r: 2 })),
   ];
   scatterTables(reservedZones);
@@ -663,21 +728,12 @@ export function animate(dt, now) {
     }
   }
 
-  // Sortie au contact — pas besoin de
-  // E. makePortal n'a aucun collider (cf city.js), donc une simple distance
-  // au centre suffit ici, pas besoin d'un anchor décalé comme pour la porte du
-  // restaurant dans city.js.
   if (_exitDoor) {
-    if (_exitCooldown > 0) {
-      _exitCooldown -= dt;
-    } else {
-      const p  = getPlayer().position;
-      const dx = p.x - _exitDoor.mesh.position.x;
-      const dz = p.z - _exitDoor.mesh.position.z;
-      if (Math.sqrt(dx * dx + dz * dz) < 2) {
-        _exitCooldown = 2;
-        window._loadLevel(LV.CITY);
-      }
-    }
+    const p = getPlayer().position, dx = DOOR_X - p.x, dz = p.z - DOOR_Z, near = Math.hypot(dx, dz);
+    _exitPanels.open += ((near < 6 ? 1 : 0) - _exitPanels.open) * Math.min(1, dt * 6);
+    _exitPanels.panels.forEach((q, i) => { q.position.x = (i ? 1 : -1) * (0.82 + 1.5 * _exitPanels.open); });
+    // Sortie au contact, sans appuyer sur E.
+    if (_exitCooldown > 0) _exitCooldown -= dt;
+    else if (dx < 1.2 && Math.abs(dz) < DOOR_W) { _exitCooldown = 2; leave(); }
   }
 }

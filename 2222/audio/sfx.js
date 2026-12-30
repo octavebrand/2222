@@ -237,6 +237,29 @@ export function playNoise(freq, { dur = 0.2, vol = 0.15, to = 0, q = 1, type = '
   src.stop(t + dur + 0.02);
 }
 
+// Droïde qui grommelle (le serveur du restaurant) : une dent de scie grave, hachée à 34 Hz, passée dans deux filtres qui
+// bougent comme une bouche. syl : [début, durée, hauteur, ouverture 0-1].
+export function playGrumble() {
+  const c = getSfxContext(), t0 = c.currentTime + 0.01, osc = c.createOscillator(), sub = c.createOscillator(), chop = c.createOscillator();
+  const depth = c.createGain(), ring = c.createGain(), env = c.createGain(), f1 = c.createBiquadFilter(), f2 = c.createBiquadFilter(), g2 = c.createGain();
+  osc.type = 'sawtooth'; sub.type = 'square'; chop.type = 'square'; chop.frequency.value = 34;
+  depth.gain.value = 0.32; ring.gain.value = 0.62; env.gain.value = 0;
+  f1.type = f2.type = 'bandpass'; f1.Q.value = 4; f2.Q.value = 7; g2.gain.value = 0.7;
+  chop.connect(depth).connect(ring.gain);
+  osc.connect(ring); sub.connect(ring);
+  ring.connect(f1).connect(env); ring.connect(f2).connect(g2).connect(env);
+  env.connect(_out());
+  const up = 0.92 + Math.random() * 0.18;
+  for (const [at, dur, hz, open] of [[0, 0.16, 150, 0.9], [0.19, 0.1, 118, 0.3], [0.31, 0.13, 132, 0.7], [0.47, 0.09, 104, 0.2], [0.58, 0.12, 122, 0.6], [0.73, 0.4, 96, 0.45]]) {
+    const t = t0 + at, end = t + dur, h = hz * up;
+    for (const [o, k] of [[osc, 1], [sub, 0.5]]) { o.frequency.setValueAtTime(h * k * 1.12, t); o.frequency.exponentialRampToValueAtTime(h * k * 0.84, end); }
+    f1.frequency.setValueAtTime(260 + 180 * open, t); f1.frequency.linearRampToValueAtTime(300 + 620 * open, t + dur * 0.4); f1.frequency.linearRampToValueAtTime(260, end);
+    f2.frequency.setValueAtTime(900, t); f2.frequency.linearRampToValueAtTime(1000 + 1300 * open, t + dur * 0.5); f2.frequency.linearRampToValueAtTime(820, end);
+    env.gain.setValueAtTime(0, t); env.gain.linearRampToValueAtTime(0.9, t + 0.015); env.gain.setValueAtTime(0.9, end - 0.05); env.gain.linearRampToValueAtTime(0, end);
+  }
+  for (const o of [osc, sub, chop]) { o.start(t0); o.stop(t0 + 1.2); }
+}
+
 export function playHoverClick()    { playSfx('hooverclic', 0.144); }
 export function playValidateClick() { playSfx('valiclic',   0.18); }
 export function playConfirmClick()  { playSfx('ok90',       0.18); }

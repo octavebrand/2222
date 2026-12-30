@@ -66,6 +66,7 @@ export const MISC     = { ...common.MISC, ...city.MISC };
 
 export { TRAVEL, RACE_LOBBY, RAIL, INVENTORY, MECANO, LOOKS, WALKMAN, LOADING, CREATOR } from './dialogues/common.js';
 export { GARDEN } from './dialogues/ocean.js';
+export { ENSEIGNES, PUBS } from './dialogues/city.js';
 export { CAPSULES } from './dialogues/island.js';
 export { PLATEAU } from './dialogues/plateau.js';
 // Mode de tir : textes de l'île, plus Pluie infinie (mission 7), propre à la montagne.

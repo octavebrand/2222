@@ -29,6 +29,7 @@ import { updateDesertLook }                              from './levels/desertLo
 import { updateSpores, resetSpores }                     from './minigames/spores.js';
 import { updateSporeRain }                               from './minigames/sporeRain.js';
 import { animateCity, animatePetals, updateRestaurantDoor } from './levels/city.js';
+import { updateCityLook, renderCityMirror } from './levels/cityLook.js';
 import { animateDesert, updateDesertQuest }              from './levels/desert.js';
 import { updateDesertWind }                              from './minigames/desertWind.js';
 import { animateIsland, finishIsland, isUnderwater, updateIslandProgram } from './levels/island.js';
@@ -570,6 +571,7 @@ function loop(t) {
   if (currentLevel === LV.MOUNTAINS) updateMountainsLook(dt);
   if (currentLevel === LV.SPACE) updateSpaceLook(dt);
   if (currentLevel === LV.DESERT) updateDesertLook(dt);
+  if (currentLevel === LV.CITY) updateCityLook(dt);
   // animateIsland() (island, île déserte) réécrit aussi scene.fog sans condition
   // (effet sous-marin) — updateRainAtmosphere() doit passer APRÈS pour avoir le
   // dernier mot sur ce niveau quand il pleut, sinon la pluie n'y change jamais rien.
@@ -623,6 +625,7 @@ function loop(t) {
   if (currentLevel !== LV.RUNNER) applyCamera(dt);
   if (currentLevel === LV.ISLAND || currentLevel === LV.ARENA || currentLevel === LV.GLACIER || currentLevel === LV.DUNGEON || currentLevel === LV.STATION || currentLevel === LV.TESTBED) afterCameraIslandShooter(dt);
   cartridgeBeforeRender();
+  if (currentLevel === LV.CITY) renderCityMirror();
   if (!(currentLevel === LV.RUNNER && renderRail())) renderer.render(scene, camera);
   const _trait = getTraitAvatar();
   if (_trait) _traitPass.render(renderer, scene, camera, _trait.hex, _trait.speedN, now);

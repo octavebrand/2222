@@ -66,6 +66,28 @@ export const VESTIGES = {
 // ── SPHÈRE ROUGE
 export const SPHERE_ROUGE = ['Si ça se trouve t\'en as déja trop dit. Ils vont revenir... On est foutus...'];
 
+// ── ENSEIGNES — les mots des façades, rangés par nombre de signes (une façade prend un mot de la longueur de son enseigne ;
+// levels/cityLook.js). En gras au-dessus de la porte du restaurant : `restaurant`.
+export const ENSEIGNES = {
+  restaurant: '鮨',
+  mots: {
+    1: ['湯', '酒', '花', '本', '夢'],
+    2: ['喫茶', '酒場', '旅館', '銭湯', '花屋', '写真', '薬局', '電気', '空室', '無人', '音楽', '月光'],
+    3: ['喫茶店', '映画館', '写真館', '水族館', '営業中', '音楽館'],
+    4: ['カラオケ', 'ラーメン', '二十四時', '天文台前'],
+    5: ['レコード店', '夜間営業中', '星空映画館'],
+    6: ['シンセサイザ', 'ビリヤード場', '本日貸切なし'],
+  },
+};
+
+// ── PUBS — ce qui s'écrit sur l'écran géant (levels/cityAds.js), dans l'ordre d'apparition
+export const PUBS = {
+  surimi: { delicieux: 'Toujours aussi délicieux.', nom: ['SURIMI', 'DREAM'], syllabes: ['tra', '-di', '-tio', '-nel'], tampon: 'COMPLET' },
+  cocktail: ['chez', 'SURIMI', 'DREAM'],
+  plateau: ['PRIME', 'ARENA'],
+  directeur: ['Une petite', 'course ?'],
+};
+
 // ── DIVERS
 export const MISC = {
   waiterShout: 'ON NE SAUTE PAAAAAS DANS LE RESTAURANT !!!!!',
