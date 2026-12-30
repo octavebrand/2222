@@ -29,7 +29,6 @@ export const TRANSMISSION_UI = {
   speakers:     { rapport: '', sonde: 'Sonde 7', helice: 'HELICE' },
   title:        'Transmission',
   gaugeLabel:   'Jauge de collecte',
-  recipient:    'Destinataire', // suivi de l'adresse de la pub HORIZONS (SEANCE.ad.coords, dialogues/space.js)
   send:         'Transmettre',
   done:         'Mission accomplie',
   historyLabel: 'Historique',

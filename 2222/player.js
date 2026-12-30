@@ -95,6 +95,9 @@ let phiRangeOverride = null;
 export function setPhiRangeOverride(range) { phiRangeOverride = range; }
 let camDistOverride = null;
 export function setCamDistOverride(v) { camDistOverride = v; }
+// Regard relevé au-dessus de la sonde (antenne : elle est basse dans l'image, le ciel est dégagé). 0 dans unload().
+let camLift = 0;
+export function setCamLift(v) { camLift = v; }
 export function setCamPhi(v) { camPhi = v; }
 // Permet à un appelant de rendre au joueur l'angle qu'il avait choisi après une
 // surcharge temporaire (cf. la vue d'ensemble de la Veillée), plutôt que de le
@@ -120,7 +123,7 @@ function _camPose(theta, pos, look) {
   let phi = camPhi, dist = camDistOverride ?? (CAM_DIST_LEVELS[upgrades.cameraZoomActive] ?? 7);
   if (a) { phi += (a.phi - DEFAULT_CAM_PHI) * k; dist += (a.dist - dist) * k; }
   pos.set(p.x + Math.sin(theta) * Math.cos(phi) * dist, p.y + 2.2 + Math.sin(phi) * dist, p.z + Math.cos(theta) * Math.cos(phi) * dist);
-  look.set(p.x, p.y + 1.1 + (a ? a.lift * k : 0), p.z);
+  look.set(p.x, p.y + 1.1 + camLift + (a ? a.lift * k : 0), p.z);
 }
 const camPos   = new THREE.Vector3(0, activeHeightFn(0,0) + 2.2 + Math.sin(.28) * 7, 7);
 const camLook  = new THREE.Vector3(0, activeHeightFn(0,0) + 1.1, 0);

@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { LV, STORY_ORDER } from './levelIds.js';
 import { isLite } from './quality.js';
 import { getDayPhase } from './worldClock.js';
+import { makeToyAntenna } from './levels/antennaShape.js';
 
 const D2R = Math.PI / 180;
 // Géographie de la planche : un continent, la mer de l'océan à l'ouest, l'île au sud. lon 0 face à la caméra.
@@ -138,15 +139,15 @@ function glowTex() {
 }
 
 const phong = (c, o = {}) => new THREE.MeshPhongMaterial({ color: c, shininess: 40, ...o });
+// La station liquide en miniature : son pont en paliers, vue de trois quarts ; elle dépasse du rond de la carte.
 function makeAntenna() {
-  const g = new THREE.Group();
-  g.add(new THREE.Mesh(new THREE.BoxGeometry(.05, .05, .07), phong(0xc4c8d2)));
-  for (const s of [-1, 1]) {
-    const p = new THREE.Mesh(new THREE.BoxGeometry(.15, .004, .05), phong(0x2d4ea6, { emissive: 0x0a1534 }));
-    p.position.x = s * .105; g.add(p);
+  const g = new THREE.Group(), s = new THREE.Group();
+  for (const [r, y, c] of [[17, -1.6, 0xffeeda], [15.4, -1.2, 0x8fe6d8], [14, -.9, 0x9080ff], [10.5, -.6, 0x4e36c4]]) {
+    const d = new THREE.Mesh(new THREE.CylinderGeometry(r, r * .94, 1.4, 40), phong(c)); d.position.y = y; s.add(d);
   }
-  const dish = new THREE.Mesh(new THREE.SphereGeometry(.05, 20, 8, 0, Math.PI * 2, 0, Math.PI / 2.6), phong(0xf4f4f8, { side: THREE.DoubleSide }));
-  dish.rotation.x = -Math.PI / 2; dish.position.z = .075; g.add(dish);
+  const a = makeToyAntenna(o => phong(o.color, { ...o, emissive: 0x1c0f55 })); a.head.rotation.x = .7; s.add(a.g);
+  s.scale.setScalar(.0082); s.rotation.x = .4; s.position.y = -.035;
+  g.add(s);
   return g;
 }
 // Le banc d'essai deviendra la première borne du plateau télé (PLATEAU.md) : une télé à oreilles de lapin.
@@ -279,7 +280,7 @@ export function makeGlobe(stage, { colors, sats, onFrame, clock = true }) {
     for (const o of orbits) {
       if (!view.busy) o.u += o.speed * dt;
       o.mesh.position.copy(o.e1).multiplyScalar(Math.cos(o.u) * o.r).addScaledVector(o.e2, Math.sin(o.u) * o.r);
-      if (o.lv === LV.ANTENNA) o.mesh.lookAt(0, 0, 0); else o.mesh.lookAt(cam.position);
+      o.mesh.lookAt(cam.position);
       o.mesh.rotateZ(Math.sin(t / 1.8 + o.u0) * .15);
     }
     planet.updateMatrixWorld();

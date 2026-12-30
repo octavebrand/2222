@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { scene, setGroupWireframe } from './world.js';
+import { scene } from './world.js';
+import { liquidFocal } from './levels/antennaLook.js';
 import { npcs } from './npc.js';
 import { getGauge, getGaugeMax } from './idle.js';
 import { enterVeillee, isVeilleeMode, TOWER_DEFS, tryBuyTower, getSignal, towerLabel,
@@ -15,87 +16,13 @@ import { openObservatory, isObservatoryOpen, isObservatoryUnlocked, takeObservat
 import { OBSERVATOIRE } from './dialogues.js';
 
 // ── 3D ───────────────────────────────────────────────────────────────────────
-// La station jouet (planche du 27/12) : pied rond, fourche, grande coupole en anneaux de couleur, foyer
-// lumineux sur trois jambes. Deux axes (_yaw autour du pied, _head autour de la fourche) : la coupole
-// suit un astre sans vriller. Le pied tient dans l'anneau de vie de la Veillée (board.js BASE_RING_R).
-let _group  = null;
+// Son dessin est dans levels/antennaLook.js (l'antenne liquide). Ici : le PNJ, la visée et le faisceau, les menus.
+let _group  = null; // vide : porte la position et le dialogue
 let _npc    = null;
 let _time   = 0;
-let _yaw    = null, _head = null, _bowl = null;
-let _waves  = []; // ondes qui quittent le foyer
-
-const DISH_R = 9, DISH_F = 6.4, FOCAL_Y = 7.6, NECK_Y = 6.6, HEAD_Y = 10.5;
-const _dishY = r => r * r / (4 * DISH_F);
-const DISH_RINGS = [0xFFFFFF, 0xCDEEF4, 0xA7D8F2, 0xA4B8F4, 0xB7A0EE, 0xE2A6DC];
-
-const _phong = (color, o = {}) => new THREE.MeshPhongMaterial({ color, shininess: 26, specular: 0x554466, ...o });
-const _mat = {
-  body: _phong(0xFFF2E4),
-  back: _phong(0xFFF2E4, { side: THREE.DoubleSide }),
-  trim: _phong(0xFF9A7A),
-  glow: new THREE.MeshBasicMaterial({ color: 0x9FF6FF }),
-  dish: _phong(0xFFFFFF, { vertexColors: true, side: THREE.DoubleSide, shininess: 50, emissive: 0x2A1C40 }),
-};
-
-function _add(parent, geo, mat, x = 0, y = 0, z = 0) {
-  const m = new THREE.Mesh(geo, mat);
-  m.position.set(x, y, z);
-  m.castShadow = m.receiveShadow = mat !== _mat.glow;
-  parent.add(m);
-  return m;
-}
-function _strut(parent, a, b, r, mat) {
-  const d = b.clone().sub(a), m = _add(parent, new THREE.CapsuleGeometry(r, d.length(), 4, 10), mat);
-  m.position.copy(a).addScaledVector(d, 0.5);
-  m.quaternion.setFromUnitVectors(_UP, d.normalize());
-}
-
-function _buildMast(g) {
-  const v = (x, y, z) => new THREE.Vector3(x, y, z);
-  const prof = [[3.9, 0], [3.85, 0.6], [3.2, 1.1], [2.5, 1.6], [1.9, 3.4], [1.65, 5.6], [2.2, 6.8], [0, 7.3]].map(p => new THREE.Vector2(...p));
-  _add(g, new THREE.LatheGeometry(new THREE.SplineCurve(prof).getPoints(48), 56), _mat.body);
-  _add(g, new THREE.TorusGeometry(3.6, 0.28, 12, 56), _mat.trim, 0, 0.8, 0).rotation.x = Math.PI / 2;
-  for (let i = -1; i < 2; i++) _add(g, new THREE.SphereGeometry(0.46, 18, 12), _mat.glow, Math.sin(i * 0.55) * 1.88, 3.3, Math.cos(i * 0.55) * 1.88).scale.z = 0.5;
-
-  _yaw = new THREE.Group(); _yaw.position.y = NECK_Y; g.add(_yaw);
-  for (const s of [-1, 1]) _strut(_yaw, v(s * 1.3, 0, 0), v(s * 2.5, HEAD_Y - NECK_Y, 0), 0.55, _mat.trim);
-  _head = new THREE.Group(); _head.position.y = HEAD_Y - NECK_Y; _yaw.add(_head);
-  _add(_head, new THREE.SphereGeometry(1.7, 28, 20), _mat.body);
-  _add(_head, new THREE.CapsuleGeometry(0.75, 4.6, 6, 16), _mat.trim).rotation.z = Math.PI / 2;
-
-  _bowl = new THREE.Group(); _bowl.position.y = 1.3; _head.add(_bowl);
-  const pts = [], out = [];
-  for (let i = 0; i <= 42; i++) { const r = i / 42 * DISH_R; pts.push(new THREE.Vector2(r, _dishY(r))); out.push(new THREE.Vector2(r, _dishY(r) - 0.38)); }
-  const inner = new THREE.LatheGeometry(pts, 80), pos = inner.attributes.position, col = [], pal = DISH_RINGS.map(c => new THREE.Color(c));
-  for (let i = 0; i < pos.count; i++) { // par rang du profil (43 points) : au rayon, l'arrondi dentelait les bords
-    const c = pal[Math.min(pal.length - 1, Math.floor((i % 43) / 42 * pal.length + 0.01))];
-    col.push(c.r, c.g, c.b);
-  }
-  inner.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  _add(_bowl, inner, _mat.dish).receiveShadow = false; // double face et mince : elle s'ombrait elle-même en moirage
-  _add(_bowl, new THREE.LatheGeometry(out, 80), _mat.back).receiveShadow = false;
-  _add(_bowl, new THREE.TorusGeometry(DISH_R, 0.36, 12, 96), _mat.trim, 0, _dishY(DISH_R) - 0.15, 0).rotation.x = Math.PI / 2;
-  for (let i = 0; i < 3; i++) {
-    const a = i / 3 * Math.PI * 2 + 0.5;
-    _strut(_bowl, v(Math.cos(a) * 7.4, _dishY(7.4), Math.sin(a) * 7.4), v(Math.cos(a) * 0.5, FOCAL_Y, Math.sin(a) * 0.5), 0.16, _mat.body);
-  }
-  _add(_bowl, new THREE.SphereGeometry(0.95, 28, 20), _mat.glow, 0, FOCAL_Y, 0);
-  const pl = new THREE.PointLight(0x9FF6FF, 2.2, 26); pl.position.y = FOCAL_Y; _bowl.add(pl);
-  _waves = [0, 1, 2].map(() => {
-    const w = _add(_bowl, new THREE.TorusGeometry(1, 0.035, 8, 56), new THREE.MeshBasicMaterial({ color: 0x9FF6FF, transparent: true, depthWrite: false }));
-    w.castShadow = w.receiveShadow = false;
-    w.rotation.x = Math.PI / 2;
-    return w;
-  });
-}
-
-// Orientation de la grande coupole, suivie par les petites paraboles du bord (levelAntenna.js).
-export function getDishQuaternion(q) { return _head ? _head.getWorldQuaternion(q) : q.identity(); }
 
 export function makeAntenna(x, z) {
   _group = new THREE.Group();
-  _buildMast(_group);
-
   _group.position.set(x, 0, z);
   scene.add(_group);
 
@@ -105,7 +32,8 @@ export function makeAntenna(x, z) {
     lines:      [''],
     lineIndex:  0,
     type:       'immobile',
-    hitR:       3.6,
+    // Le pied s'évase hors partie (antennaLook.js uSkirt).
+    get hitR() { return isVeilleeMode() ? 3.6 : 5; },
     // Pendant la Veillée, rester sous 7,55 : au-delà, E toucherait aussi les tourelles (anneau à 10,75, portée 3,2).
     get talkR() { return isVeilleeMode() ? 7.5 : 10; },
     visible:    true,
@@ -122,13 +50,7 @@ export function makeAntenna(x, z) {
 export function removeAntenna() {
   if (!_group) return;
   scene.remove(_group);
-  const shared = Object.values(_mat);
-  _group.traverse(c => {
-    if (c.geometry) c.geometry.dispose();
-    if (c.material && !shared.includes(c.material)) c.material.dispose();
-  });
-  _group = _yaw = _head = _bowl = null;
-  _waves = [];
+  _group = null;
   if (_beam) {
     scene.remove(_beam, _ret);
     for (const m of [_beam, _ret]) { m.geometry.dispose(); m.material.dispose(); }
@@ -141,19 +63,15 @@ export function removeAntenna() {
   _closeOverlay();
 }
 
-// Wireframe teinté de l'antenne elle-même — zones de la Veillée (Matrice
-// = vert, Éclipse = orange, cf levelAntenna.js _applyZone).
-export function setAntennaWireframe(on, hex) {
-  setGroupWireframe(_group, on, hex);
-}
-
 // ── OBSERVATOIRE : VISÉE ET FAISCEAU ──────────────────────────────────────────
 // pos : position monde de l'astre visé (suivie à chaque image), ou null pour le balayage.
 // Le faisceau : des points qui montent du foyer vers l'astre ; une impulsion dorée redescend
 // à chaque réponse (takeObservatoryArrival).
 const BEAM_N = 48;
 let _aimPos = null, _beam = null, _ret = null, _retT = 1, _beamT = 0;
-const _v = new THREE.Vector3(), _focal = new THREE.Vector3(), _UP = new THREE.Vector3(0, 1, 0);
+const _v = new THREE.Vector3(), _focal = new THREE.Vector3();
+const HEAD_Y = 8.6; // hauteur du pivot (antennaLook.js)
+export const antennaDir = new THREE.Vector3(.1, .67, .74).normalize(); // direction voulue, lissée par updateLiquid
 const _bd = new THREE.Object3D();
 export function setAntennaAim(pos) { _aimPos = pos; }
 
@@ -167,7 +85,7 @@ function _updateBeam(dt) {
     scene.add(_beam, _ret);
   }
   _beam.visible = true;
-  _bowl.localToWorld(_focal.set(0, FOCAL_Y + 1, 0));
+  liquidFocal(_focal);
   _beamT += dt;
   for (let i = 0; i < BEAM_N; i++) {
     const t = (i / BEAM_N + _beamT * 0.05) % 1;
@@ -191,26 +109,15 @@ export function animateAntenna(dt) {
   if (!_group) return;
   _time += dt;
   if (_aimPos) {
-    _head.getWorldPosition(_v).subVectors(_aimPos, _v);
-    _v.y = Math.max(_v.y, _v.length() * 0.25); // jamais pointée vers la plateforme
+    _v.copy(_group.position); _v.y += HEAD_Y; _v.subVectors(_aimPos, _v).normalize();
+    _v.y = Math.max(_v.y, 0.36); // plus bas, la couronne toucherait le sol
   } else {
     // Au repos : face concave vers le point d'arrivée (+Z), balancée de part et d'autre.
     const a = Math.sin(_time * 0.09) * 0.55 + 0.12;
     _v.set(Math.sin(a) * 0.8, 0.72, Math.cos(a) * 0.8);
   }
-  _v.normalize();
-  const k = 1 - Math.exp(-dt * 1.2), d = Math.atan2(_v.x, _v.z) - _yaw.rotation.y;
-  _yaw.rotation.y  += Math.atan2(Math.sin(d), Math.cos(d)) * k;
-  _head.rotation.x += (Math.acos(_v.y) - _head.rotation.x) * k;
-  _group.updateMatrixWorld();
+  antennaDir.copy(_v).normalize();
   _updateBeam(dt);
-
-  _waves.forEach((w, i) => {
-    const u = (_time * 0.22 + i / 3) % 1;
-    w.position.y = FOCAL_Y + u * 11;
-    w.scale.setScalar(1 + u * 4);
-    w.material.opacity = Math.sin(u * Math.PI) * 0.55;
-  });
 }
 
 // ── OVERLAY ──────────────────────────────────────────────────────────────────

@@ -19,13 +19,15 @@ const DIST = 250; // les astres, vus de la station
 // il passe derrière les voisines, et les pixels couverts par la station ne sont pas calculés.
 const FAR = 'gl_Position.z = gl_Position.w * .99999;';
 
+// Six voisines devant, de part et d'autre de Soft et bien dans l'image (14-30°) ; rien dans l'axe de l'arrivée, où
+// la couronne de l'antenne se découpe. Le reste derrière. La parabole les suit en azimut et s'arrête à 21° de hauteur (antenna.js).
 // Ordre = PLANET_CONFIGS de la maquette (space.js) : couleur, rayon, inclinaison, anneau, azimut, hauteur (°).
 const NEIGHBOURS = [
-  [0x4466BB, 17,  .42, 0x6699CC, -84, 27], [0xBB5522, 13, .2, 0, -50, 27], [0x66BBCC, 20, -.52, 0x99CCDD, 74, 24],
-  [0xCCAA44, 7,   .2, 0, -21, 36],         [0xAA66FF, 15, .55, 0x9955DD, 35, 26], [0xDDEEFF, 5, .2, 0, 17, 40],
-  [0x44AA66, 15,  .2, 0, 150, 30],         [0xFF8855, 6,  .2, 0, -112, 38],
+  [0x4466BB, 22,  .42, 0x6699CC, -50, 15], [0xBB5522, 13, .2, 0, -29, 23], [0x66BBCC, 14, -.52, 0x99CCDD, 45, 20],
+  [0xCCAA44, 7,   .2, 0, -64, 30],         [0xAA66FF, 9, .55, 0x9955DD, 36, 14], [0xDDEEFF, 6, .2, 0, 57, 16],
+  [0x44AA66, 17,  .2, 0, 152, 24],         [0xFF8855, 8,  .2, 0, -112, 26],
 ];
-const MOON = [0xE4E2F0, 10, .3, 0, -140, 34];
+const MOON = [0xE4E2F0, 12, .3, 0, -152, 25];
 
 export function glowTexture() {
   const c = document.createElement('canvas'); c.width = c.height = 128;
@@ -38,6 +40,10 @@ export function glowTexture() {
 let _root = null, _planets = null, _bodies = [], _moon = null, _hole = null;
 let _globe = null, _air = null, _sunBody = null, _u = null, _gt = null, _hub = null;
 const _dir = new THREE.Vector3(), _day = new THREE.Color(0xFFF2E0), _dusk = new THREE.Color(0xFFB48C);
+const _hemiDay = new THREE.Color(0xC9BAFF), _hemiNight = new THREE.Color(0x8478D8), _moonlit = new THREE.Color(0xA99BFF);
+// 0 le jour, 1 au cœur de la nuit : la station s'éclaire alors elle-même (antennaLook.js).
+let _night = 0;
+export const skyNight = () => _night;
 
 function _glow(color, s, opacity) {
   const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: _gt, color, transparent: true, opacity, depthWrite: false, fog: false, blending: THREE.AdditiveBlending }));
@@ -69,7 +75,7 @@ function _body([hex, r, tilt, ring, az, el], i, craters = false) {
     q.rotation.set(Math.PI / 2 - .32, tilt, 0);
     g.add(q);
   }
-  _bodies.push({ g, az, el, i });
+  _bodies.push({ g, az, el, i, mat: m.material });
   return g;
 }
 
@@ -81,7 +87,7 @@ function _blackHole() {
     q.rotation.set(Math.PI / 2 - .4, .5, 0);
     g.add(q);
   }
-  _bodies.push({ g, az: 110, el: 34, i: 9 });
+  _bodies.push({ g, az: 110, el: 28, i: 9 });
   return g;
 }
 
@@ -104,7 +110,7 @@ export function buildSky(hub) {
       void main() {
         vec3 p = normalize(d);
         vec3 c = mix(vec3(.19, .10, .40), vec3(.055, .035, .17), smoothstep(-.1, .75, p.y));
-        float band = exp(-pow(dot(p, normalize(vec3(.55, .62, .35))) * 2.6, 2.));
+        float bd = dot(p, normalize(vec3(.55, .62, .35))) * 2.6, band = exp(-bd * bd); // pas pow() : indéfini sur un négatif
         ${lite ? 'float w = n(p * 3.4);' : 'float w = fb(p * 2.6 + fb(p * 3.) * 1.2);'}
         c += band * smoothstep(.36, .8, w) * mix(vec3(.55, .24, .62), vec3(.20, .42, .72), n(p * 2. + 4.)) * .62;
         c += vec3(1., .55, .42) * pow(max(dot(p, uSun), 0.), 7.) * .42;
@@ -167,7 +173,6 @@ export function buildSky(hub) {
   starsMat.opacity = 0;
   renderer.setClearColor(0x160D38, 1);
   ambLight.color.setHex(0xB9A4FF); ambLight.intensity = .45;
-  hemiLight.color.setHex(0xC9BAFF); hemiLight.groundColor.setHex(0xFF9FB0);
   // Ombres resserrées sur la station : ±90 u sur la même carte donnait des bords grossiers.
   const c = sun.shadow.camera;
   c.left = c.bottom = -38; c.right = c.top = 38; c.updateProjectionMatrix();
@@ -204,9 +209,16 @@ export function updateSky(dt, t) {
   sun.position.set(sd.x * 60 - 14, 26 + Math.max(0, sd.y) * 46, 34 * day - 8).add(_hub);
   sun.intensity = .7 + 1.2 * day;
   sun.color.copy(_dusk).lerp(_day, day);
-  hemiLight.intensity = 1.05 + .25 * day;
+  _night = 1 - THREE.MathUtils.smoothstep(el / D2R, 0, 20);
+  // La lumière du ciel baisse, pour que celle de la station se voie.
+  sun.color.lerp(_moonlit, _night * .7);
+  sun.intensity *= 1 - .3 * _night;
+  hemiLight.groundColor.setHex(0xFF9FB0);
+  hemiLight.color.copy(_hemiDay).lerp(_hemiNight, _night);
+  hemiLight.intensity = (1.05 + .25 * day) * (1 - .3 * _night);
   // Une dérive lente et bornée : la composition ne se défait pas, la parabole a de quoi suivre.
   for (const b of _bodies) {
+    if (b.mat) b.mat.emissiveIntensity = .16 + .14 * _night;
     const a = (b.az + Math.sin(t * .02 + b.i * 1.7) * 5) * D2R, e = (b.el + Math.sin(t * .031 + b.i) * 2) * D2R;
     b.g.position.set(Math.sin(a) * Math.cos(e) * DIST, Math.sin(e) * DIST, -Math.cos(a) * Math.cos(e) * DIST);
   }

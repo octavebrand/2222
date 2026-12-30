@@ -4,11 +4,8 @@
 //  - scène : tout disparaît sauf la spirale, rapport puis dialogue sonde ↔
 //    HÉLICE au centre, même écriture que les monologues (monologue.js).
 // Textes dans dialogues.js (TRANSMISSION_SCENES / TRANSMISSION_UI).
-// L'adresse du destinataire y est montrée dès la première transmission, et pendant l'envoi avec la même ligne, la même
-// police et le même vert que le journal de la séance (cinematics/seance.js) : au planétarium, le joueur doit la
-// reconnaître dans la pub avant la sonde.
 import { startIntroVortex } from './introVortex.js';
-import { ANTENNA_TRANSMISSIONS, TRANSMISSION_SCENES, TRANSMISSION_UI as UI, SEANCE } from './dialogues.js';
+import { ANTENNA_TRANSMISSIONS, TRANSMISSION_SCENES, TRANSMISSION_UI as UI } from './dialogues.js';
 import { getGauge, getGaugeMax, getTransmissionCount, canTransmit, transmit } from './idle.js';
 import { playMonologueVoice, fadeMonologueVoice } from './monologue.js';
 import { playHoverClick, playValidateClick } from './audio/sfx.js';
@@ -56,11 +53,6 @@ function _build() {
     #tx-gauge-fill { height: 100%; border-radius: 10px; transition: width .3s ease;
                      background: linear-gradient(90deg, rgba(90,170,220,0.55), rgba(170,238,255,0.9));
                      box-shadow: 0 0 16px rgba(120,220,255,0.55); }
-    #tx-dest, #tx-addr { font-family: VT323, monospace !important; /* id : passe devant body.font-press */ color: #7DFFC0; text-shadow: 0 0 9px rgba(125,255,192,.5); }
-    #tx-dest { font-size: 25px; margin-bottom: 26px; }
-    #tx-addr { position: absolute; z-index: 1; top: 14%; left: 0; right: 0; text-align: center; font-size: 30px;
-               opacity: 0; transition: opacity .6s ease; pointer-events: none; }
-    #tx-screen.in-scene #tx-addr { opacity: 1; }
     #tx-send { width: 280px; padding: 14px 0; margin-bottom: 36px; cursor: pointer;
                font-family: inherit; font-size: 15px; letter-spacing: .3em; text-transform: uppercase;
                color: rgba(240,225,255,.95); background: rgba(150,40,230,.22);
@@ -113,14 +105,11 @@ function _build() {
       <div class="tx-label" id="tx-gauge-label"></div>
       <div id="tx-gauge-pct">0%</div>
       <div id="tx-gauge-wrap"><div id="tx-gauge-fill"></div></div>
-      <div class="tx-label" id="tx-dest-label"></div>
-      <div id="tx-dest"></div>
       <button id="tx-send"></button>
       <div class="tx-label" id="tx-history-label"></div>
       <div id="tx-history"></div>
       <span id="tx-back"></span>
     </div>
-    <div id="tx-addr"></div>
     <div id="tx-line"><div id="tx-speaker"></div><div id="tx-text"></div></div>
   `;
   document.body.appendChild(_el);
@@ -131,8 +120,6 @@ function _build() {
   document.getElementById('tx-title').textContent         = UI.title;
   document.getElementById('tx-gauge-label').textContent   = UI.gaugeLabel;
   document.getElementById('tx-history-label').textContent = UI.historyLabel;
-  document.getElementById('tx-dest-label').textContent    = UI.recipient;
-  document.getElementById('tx-dest').textContent          = SEANCE.ad.coords;
   document.getElementById('tx-back').textContent          = UI.back;
 
   document.getElementById('tx-send').addEventListener('click', () => {
@@ -188,7 +175,6 @@ function _playScene(n) {
   _el.classList.add('in-scene');
   _lines = [['rapport', ANTENNA_TRANSMISSIONS[n - 1]], ...(TRANSMISSION_SCENES[n - 1]?.lines ?? [])];
   _idx = 0;
-  document.getElementById('tx-addr').textContent = `${SEANCE.journal.row(n)} → ${SEANCE.ad.coords}`;
   _hub.style.opacity = '0';
   _hub.style.pointerEvents = 'none';
   _fadeT = setTimeout(() => { _fadeT = null; _playLine(); }, 700);

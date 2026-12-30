@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { isLite } from './quality.js';
+import { makeToyAntenna } from './levels/antennaShape.js';
 
 const CREAM = '#FFEBCF', SEA = '#6A50F0', DEEP = '#3A22B0', INK = '#3A2650', WHITE = '#FFF6F0';
 
@@ -252,23 +253,20 @@ const BUILD = {
     g.add(tree(-0.85, 0.45, 0.85, '#FFB3D6'), tree(0.95, 0.42, 0.72, '#FFC8E2'));
     return { g };
   },
+  // L'antenne liquide (levels/antennaLook.js) : la mer de Soft en paliers, la gerbe devenue parabole, les petites au bord.
   antenna() {
-    const g = group(0, 0, 0, ...strata(0), slab(1.49, 0.12, '#8FA6DC', -0.24, 0), ...contours('#B8CCEC', WHITE, 0));
-    g.add(cyl(0.2, 0.32, 0.38, '#8FA6DC', 0, 0.04, 0), ball(0.17, '#8FA6DC', 0, 0.46, 0));
-    const bowl = _mesh(new THREE.SphereGeometry(0.98, 44, 16, 0, Math.PI * 2, 0, 0.92), new THREE.MeshToonMaterial({ color: WHITE, gradientMap: _grad, side: THREE.DoubleSide }));
-    bowl.rotation.x = Math.PI; bowl.position.y = 0.98;
-    const tip = ball(0.075, _glow('#FF8E6B'), 0, 0.78, 0);
-    const head = group(0, 0.56, 0, bowl, cyl(0.02, 0.02, 0.76, INK, 0, 0, 0), tip);
-    const waves = [0, 1, 2].map(() => {
-      const w = _mesh(new THREE.TorusGeometry(0.2, 0.02, 8, 40), new THREE.MeshBasicMaterial({ color: '#AAEEFF', transparent: true }));
-      w.rotation.x = Math.PI / 2; w.castShadow = false;
-      head.add(w);
-      return w;
+    const g = group(0, 0, 0, ...strata(0), slab(1.49, 0.12, CREAM, -0.24, 0), slab(1.4, 0.045, '#8FE6D8', -0.135, 0.2), ...contours('#A99CFF', '#3E26B4', 0, 1.3, 6));
+    const toon = o => new THREE.MeshToonMaterial({ gradientMap: _grad, ...o });
+    const big = makeToyAntenna(toon); big.g.scale.setScalar(0.086); big.g.position.y = 0.02; g.add(big.g);
+    const minis = [0, 1, 2, 3, 4].map(i => {
+      const a = [0.35, 1.05, 2.05, 2.8, 4.1][i], m = makeToyAntenna(toon);
+      m.g.scale.setScalar(0.021); m.g.position.set(Math.cos(a) * 1.27, -0.06, Math.sin(a) * 1.27); g.add(m.g);
+      return m;
     });
-    head.rotation.set(0.5, 0, -0.32);
-    g.add(head);
-    for (let i = 0; i < 7; i++) { const a = i / 7 * Math.PI * 2 + 0.2; g.add(cyl(0.03, 0.04, 0.26, INK, Math.cos(a) * 1.2, -0.04, Math.sin(a) * 1.2), ball(0.055, _glow('#7FE3FF'), Math.cos(a) * 1.2, 0.26, Math.sin(a) * 1.2)); }
-    return { g, anim: t => { head.rotation.z = -0.32 + Math.sin(t * 0.5) * 0.12; waves.forEach((w, i) => { const u = (t * 0.45 + i / 3) % 1; w.position.y = 0.8 + u * 0.75; w.scale.setScalar(0.5 + u * 1.6); w.material.opacity = 1 - u; }); } };
+    return { g, anim: t => {
+      for (const m of [big, ...minis]) { m.head.rotation.set(0.42, 0, -0.24 + Math.sin(t * 0.4) * 0.14); m.bowl.rotation.y = t * 0.25; }
+      big.drops.forEach((d, i) => { d.position.y = d.userData.y + Math.sin(t * 0.9 + i * 2) * 0.5; });
+    } };
   },
   // Le hangar : l'île en carton à gauche, la Prime Arena à droite, le grill au-dessus, les gradins rouges devant.
   plateau() {

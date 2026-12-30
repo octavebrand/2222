@@ -109,6 +109,7 @@ let _fragmentsLooted = 0;
 let _kills = 0, _bossKills = 0; // bilan affiché à l'écran de fin
 
 export function isVeilleeMode() { return _veilleeMode; }
+export function isVeilleeOverview() { return _overview; }
 
 function _applySpeed() {
   const s = TIME_STEPS[_speedIdx];
@@ -615,7 +616,6 @@ function _setOverview(on) {
     setCamDistOverride(OVERVIEW_DIST);
   } else {
     setPhiRangeOverride(null);
-    setCamDistOverride(null);
     if (_phiBefore !== null) setCamPhi(_phiBefore);
     _phiBefore = null;
   }
